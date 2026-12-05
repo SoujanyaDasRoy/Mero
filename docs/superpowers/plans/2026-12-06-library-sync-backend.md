@@ -24,6 +24,7 @@
 - Group playlist tables and endpoints are untouched; the clean-up job never touches `groups`/`steps`.
 - Deploy: `wrangler pages deploy public --project-name meroapp --branch main` from `docs/share-site/cloudflare`. Commits end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Plan decision (not in the spec, which only says the site addresses a library by id): the separate bearer token, so an id that leaks (logs, screenshots) grants nothing.
+- The **sync code** (spec: "Sync code") is the library key `K` written for people; devices derive id and token from it exactly as above, so it needs **no server change**. Nothing in this plan stores or receives a sync code.
 
 ## Review Focus
 

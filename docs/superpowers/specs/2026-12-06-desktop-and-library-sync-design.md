@@ -16,8 +16,9 @@ friends' group playlists like a phone. Friends can install it too.
    names, descriptions, covers, which ones are group playlists), smart playlists, listening history (so
    recommendations learn from both), which songs are downloaded (each device downloads its own copy), and
    preferences that belong to the person (theme, accent, EQ presets and bands, lyrics size, display name).
-3. Linking a device needs no account: the PC shows a QR code, the phone's camera opens it, Mero asks
-   "Link this computer?". Unlinking is one tap.
+3. Linking a device needs no account, and happens once per device (it stays linked). Two ways: type your
+   **sync code** on the new device (no other device needed), or scan a QR the new device shows with your
+   phone's camera (no typing). Unlinking is one tap.
 4. **What you listen to stays private.** The README promises nothing about listening leaves the phone;
    library sync keeps that promise by end-to-end encryption. The share site stores only ciphertext it cannot
    read.
@@ -33,7 +34,10 @@ friends' group playlists like a phone. Friends can install it too.
 - The phone-only sound features: DynamicsProcessing DSP suite, bass booster, reverb, spatial modes, beat
   haptics, Android Auto, battery settings. The PC gets VLC's 10-band equalizer and preamp.
 - A website version (it would need ads or a server in the middle for audio; see Approaches).
-- Account recovery: losing every linked device loses the sync key (backups still work as today).
+- Mero accounts (email and password). Decided 2026-12-06: they would need a bought domain and an email
+  service for sign-up and password resets, make Mero hold passwords, and force a choice between the server
+  reading listening history and a forgotten password wiping the library. The sync code gives the same
+  "log in from any device" without any of that.
 
 ## Anti-goals
 
@@ -159,6 +163,15 @@ is useless without the phone's confirmation.
 An unlinked device keeps its own copy of the library but receives nothing new. "Unlink this device" on the
 device itself just forgets `K` locally and posts a `device` step with null.
 
+**Sync code (the "password", with no account).** Shown once when sync is turned on, and any time later in
+Settings → Sync & devices → **Show sync code** (behind the phone's screen lock). It is the library key `K`
+written for people: 52 characters in groups of four from the same unambiguous alphabet as share codes
+(`MERO-K7P4-…`), with a 2-character checksum so a typo is caught before anything is sent. Typing it on a new
+device (Settings → Sync & devices → **I have a sync code**) derives the library id and token and syncs: the
+site needs nothing new. Mero asks the person to save it (password manager, note, screenshot) and says
+plainly: anyone with this code can see and change your library; if you lose it and every device, synced data
+cannot be recovered (backups still work). Unlinking a device rotates the key and so shows a new sync code.
+
 **Backups.** The library key is not put in backup files (like the Spotify secret): a backup restored on a new
 phone brings the data back but not the link; link it again by QR. That keeps a backup file from being a key
 to someone's listening history.
@@ -216,7 +229,8 @@ link, as now.
 8. **What syncs** is the list in Goals 2; device settings (download folders, codecs, battery, update state,
    resume position, playback speed) stay per device.
 9. **Play history syncs the last 6 months** on first link (the same window the phone keeps).
-10. **Backups don't contain the sync key**; after restoring on a new phone you link it again.
+10. **Backups don't contain the sync key**; after restoring on a new phone you link it again (sync code or QR).
+11. **No Mero accounts**: a sync code instead (see Non-goals for why). Revisit if friends keep losing codes.
 
 ## Left to the builder
 
