@@ -11,6 +11,17 @@ public sealed class SettingsPage : ScrollPage
     public SettingsPage()
     {
         Body.Children.Add(Ui.Header("Settings"));
+        Body.Children.Add(Ui.Section("Window"));
+        var tray = new StackPanel { Orientation = Orientation.Horizontal };
+        void Tray()
+        {
+            tray.Children.Clear();
+            var on = Services.Library.GetString("close_to_tray", "on") == "on";
+            tray.Children.Add(Ui.Chip("Keep playing in the tray when closed", on, () => { Services.Library.SetString("close_to_tray", "on"); Tray(); }));
+            tray.Children.Add(Ui.Chip("Quit when closed", !on, () => { Services.Library.SetString("close_to_tray", "off"); Tray(); }));
+        }
+        Tray();
+        Body.Children.Add(tray);
         Body.Children.Add(Ui.Section("Mero ID"));
         Body.Children.Add(new MeroIdSettings());
         Appearance();

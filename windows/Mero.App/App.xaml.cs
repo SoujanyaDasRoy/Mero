@@ -5,6 +5,11 @@ namespace Mero.App;
 public partial class App : Application
 {
     private Window? _window;
+    private Mutex? _single;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] private static extern IntPtr FindWindow(string? cls, string title);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int cmd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
 
     public App()
     {
@@ -25,6 +30,14 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // One Mero at a time: a second launch just brings the first one forward.
+        _single = new Mutex(true, "Mero-single-instance", out var first);
+        if (!first)
+        {
+            var other = FindWindow(null, "Mero");
+            if (other != IntPtr.Zero) { ShowWindow(other, 5); SetForegroundWindow(other); }
+            Environment.Exit(0);
+        }
         try
         {
             Services.Start();

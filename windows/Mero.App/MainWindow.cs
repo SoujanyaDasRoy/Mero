@@ -20,6 +20,23 @@ public sealed class MainWindow : Window
     private readonly Dictionary<string, (Button Button, Type Page)> _items = [];
     private bool _compact;
     private Autoplay? _autoplay;
+    private Tray? _tray;
+    private bool _quitting;
+
+    public void ShowFromTray()
+    {
+        AppWindow.Show();
+        Activate();
+    }
+
+    /// <summary>Really quits: stops the music, removes the tray icon and ends the process.</summary>
+    public void Quit()
+    {
+        _quitting = true;
+        _tray?.Dispose();
+        Services.Player.Dispose();
+        Application.Current.Exit();
+    }
     private LoginView? _login;
 
     public static MainWindow Main => _instance!;
@@ -78,6 +95,14 @@ public sealed class MainWindow : Window
         Go("Home");
         ApplyTheme();
         _ = new Smtc(this);
+        _tray = new Tray(this);
+        AppWindow.Closing += (_, e) =>
+        {
+            // Closing the window keeps the music going from the tray, unless the person turned that off.
+            if (_quitting || Services.Library.GetString("close_to_tray", "on") != "on") { _tray?.Dispose(); return; }
+            e.Cancel = true;
+            AppWindow.Hide();
+        };
         _autoplay = new Autoplay(DispatcherQueue);
         if (Services.IdStore.State == Mero.Core.Sync.SyncState.Never && Services.IdStore.Account() == null) ShowLogin();
         Services.Syncer.Start(DispatcherQueue);
