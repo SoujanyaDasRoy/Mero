@@ -35,7 +35,7 @@ friends' group playlists like a phone. Friends can install it too.
 - Phone files and podcast subscriptions in sync (phone files are device-only; podcasts aren't in the library
   model today).
 - The phone-only sound features: DynamicsProcessing DSP suite, bass booster, reverb, spatial modes, beat
-  haptics, Android Auto, battery settings. The PC gets VLC's 10-band equalizer and preamp.
+  haptics, Android Auto, battery settings. The PC gets a 10-band equalizer and preamp.
 - A website version (it would need ads or a server in the middle for audio; see Approaches).
 - Email or phone-number accounts, one-time codes, "email me a reset link" (decided 2026-12-06: they need a
   bought domain, an email or SMS service, and India's DLT registration for SMS; the user asked for another way).
@@ -46,7 +46,7 @@ friends' group playlists like a phone. Friends can install it too.
 
 - Anything the share site could read about what a person listens to.
 - Any Google account, sign-in, or personal data (spec §3.1 stands).
-- The phone app getting worse, slower, or behaving differently because code moved into a shared module.
+- The phone app getting worse, slower, or behaving differently because of the Windows app.
 - Sync that loses a like, a playlist edit or a play from either device.
 
 ## Constraints
@@ -54,23 +54,21 @@ friends' group playlists like a phone. Friends can install it too.
 - Every device talks to YouTube itself (spec §3.2). The PC resolves streams on its own; no server in the middle.
 - Never persist a stream URL; media cache keys use the video id (CLAUDE.md 2, 5).
 - Never edit `innertube/` (plain Kotlin/JVM already, usable on desktop as is).
-- Mero stays GPL-3.0; libVLC (LGPL-2.1) and vlcj (GPL-3.0) are compatible. Licences shipped in `LICENSES/`.
+- Mero stays GPL-3.0; the Windows app's libraries are listed in its design. Licences shipped in `LICENSES/`.
 - Share site on Cloudflare's free tier (Pages Functions, D1, KV), per-sender rate limits as in 1.15.
 - minSdk 28 stays. Room schema migrations follow the existing chain and tests.
-- Hand-written DI (`AppContainer`) stays; the shared module gets its own small container.
+- Hand-written DI (`AppContainer`) stays.
 
 ## Approaches considered
 
 | | How | Verdict |
 |---|---|---|
-| **Kotlin Multiplatform + Compose for Desktop** | Move shared Kotlin (domain, data, sync, recommender, most screens) into a `:shared` module; `:app` (Android) and `:desktop` (Windows) depend on it | **Chosen**: one codebase, both stay in step |
-| Separate desktop app (Electron/Tauri/C#) | Rebuild UI, library, sync and YouTube client in another stack | Rejected: everything twice, drifts from the phone |
+| Kotlin Multiplatform + Compose for Desktop | A `:shared` module used by `:app` and `:desktop` | Rejected 2026-12-06: the user chose a native WinUI 3 / C# app |
+| **Separate native app (WinUI 3 / C#)** | Redraw the UI, rewrite the logic in C#, meet the phone at `docs/sync-format.md` | **Chosen by the user** |
 | Run the Android app on Windows | Windows Subsystem for Android | Rejected: Microsoft ended it in March 2025 |
 | Website / PWA | Browser app | Rejected: audio needs YouTube's player (ads) or a proxy server |
 
-**Desktop audio engine:** **VLC (vlcj + bundled libVLC)** chosen by the user: plays every format YouTube
-serves (Opus/WebM and AAC/M4A), has a 10-band equalizer, local-file playback for downloads. Costs ~70 MB of
-installer. JavaFX Media rejected: no Opus, no equalizer.
+**Desktop audio engine:** NAudio (see the Windows design); VLC was the earlier choice and is now the fallback.
 
 **Library sync model:** the server keeps the newest encrypted version of each item under an opaque slot name,
 numbered in server order; devices keep an outbox and ask for "everything after N" (the shape Firefox Sync
@@ -83,13 +81,8 @@ must be online together; Android kills background connections).
 
 ### Stages (each ships on its own)
 
-1. **Shared module** (1.16): move platform-independent code into `:shared` with no behaviour change on the
-   phone. Verified by the existing 343+ tests passing unchanged and a phone smoke test. First, so the sync
-   engine is written once, in shared code, for both platforms.
-2. **Mero ID and library sync** (1.17): the share-site backend, the sync engine in `:shared`, and the phone's
-   screens (sign up, log in, approve a login, change PIN, recovery). Two phones stay in step.
-3. **Windows app** (1.18): `:desktop` on Compose for Desktop + vlcj, Mero ID login (phone approval or
-   username + PIN), MSI installer, self-update.
+1. **Mero ID and library sync** (1.16): the share-site backend and the phone engine and screens. Two phones stay in step. Built on branch `mero-id`; backend deploy and release pending.
+2. **Windows app** (1.17): `windows/`, see `2026-12-06-mero-windows-design.md`.
 
 ### Library sync
 
@@ -208,37 +201,11 @@ Expired login requests are deleted when the next one is made; accounts are kept 
 them; no scheduled job. Unauthenticated routes have per-sender rate limits as in 1.15; library writes are
 limited per account per day instead, which costs no extra database write.
 
-### Shared module (`:shared`)
+### Windows app
 
-Kotlin Multiplatform with `androidTarget()` and `jvm("desktop")`. Moves: `domain/`, Room database and DAO
-(Room KMP, bundled SQLite driver on desktop), repositories, recommender, group and library sync, share links,
-lyrics, `innertube` dependency, and Compose screens that use no Android APIs (Material 3 Compose Multiplatform).
-Stays in `:app`: Media3 playback service, DSP suite, notifications, WorkManager workers, Android Auto,
-photo/file pickers, App Links intake, battery/OEM handling. Platform seams are small `expect`/`actual` or
-interfaces passed in: `Player` (play, pause, seek, queue events), `Downloads`, `Files` (covers dir, backups),
-`Settings` storage, `Http` (Ktor engine). DI: a `SharedContainer` built by each platform's container.
-
-Phone behaviour must not change. The Room schema version and migrations are unchanged by the move.
-
-### Windows app (`:desktop`)
-
-- **UI:** the shared screens in a resizable window, left navigation rail instead of the bottom bar on wide
-  windows, the same Now Playing sheet over it (CLAUDE.md 7: the player is never a navigation destination).
-- **Playback:** vlcj `MediaListPlayer` behind the shared `Player` seam. Streams resolved by the existing
-  `ResolvingDataSource` equivalent: the shared stream resolver turns `videoId` into a fresh URL at play time;
-  yt-dlp fallback uses a bundled `yt-dlp.exe`. Equalizer: VLC 10-band + preamp, presets shared with the phone
-  (bands mapped by frequency).
-- **Downloads:** to `%LOCALAPPDATA%\Mero\downloads`, keyed by video id; played from disk when present.
-- **Media keys and the Windows media overlay** (System Media Transport Controls) through JNA; tray icon with
-  play/pause/next; one instance at a time.
-- **Data:** `%APPDATA%\Mero` for the database, covers and settings; backups use the same zip format as the
-  phone, so a phone backup restores on the PC and back.
-- **Installer and updates:** Compose Desktop `jpackage` MSI (per-user, no admin), bundled Java runtime and
-  libVLC, ~150 MB. Published on the same GitHub release as `mero-<version>-windows-x64.msi`. On start the app
-  checks the latest release (as `UpdateRepository` does) and offers "Update now"; it downloads the MSI and runs
-  it. Unsigned for now: Windows SmartScreen shows "unrecognised app" on first install (release notes explain
-  "More info → Run anyway").
-- **Signing note:** code-signing certificates cost money; revisit if friends find SmartScreen too scary.
+Superseded 2026-12-06: the Windows app is a separate WinUI 3 / C# codebase, designed in
+`2026-12-06-mero-windows-design.md`. There is no shared Kotlin module; the phone and the PC meet only at the
+wire format in `docs/sync-format.md`.
 
 ### Privacy text
 
@@ -252,9 +219,9 @@ when and how much); group playlists remain readable to anyone with the link, as 
 2. **PIN by default, password optional**; 10 wrong tries lock new PIN logins for an hour, doubling up to a week.
 3. **The recovery code lives inside Mero's backups** automatically, as well as being shown once.
 4. **"Log in with your phone"** goes through the phone's own camera app (no scanner in Mero, no camera permission).
-5. **Stage order:** shared module (1.16), Mero ID and sync (1.17), Windows app (1.18).
+5. **Stage order:** Mero ID and sync (1.16), Windows app (1.17).
 6. **Windows only** for now; installer unsigned at first.
-7. **Phone-only sound features stay phone-only**; the PC gets VLC's equalizer.
+7. **Phone-only sound features stay phone-only**; the PC gets its own 10-band equalizer.
 8. **What syncs** is the list in Goals 2; device settings (download folders, codecs, battery, update state,
    resume position, playback speed) stay per device.
 9. **Play history syncs the last 6 months** when moving a library in (the same window the phone keeps).
@@ -265,7 +232,6 @@ when and how much); group playlists remain readable to anyone with the link, as 
 - Exact HKDF info strings, JSON field names, and item batching sizes inside the stated limits.
 - How screens split into shared and platform parts beyond the list above.
 - Window sizes, keyboard shortcuts, tray menu wording.
-- vlcj/libVLC versions and how libVLC is bundled (plugins subset to keep size down).
 - WorkManager constraints; the desktop timer's exact interval within "about 15 minutes".
 
 ## Revisit triggers
@@ -273,4 +239,3 @@ when and how much); group playlists remain readable to anyone with the link, as 
 - D1/KV storage past half the free tier: shorten the play history synced on moving in, or move covers to KV.
 - Friends ask for macOS: add the `jvm("desktop")` macOS packaging (the code already allows it).
 - SmartScreen stops friends installing: buy a code-signing certificate.
-- A phone-only sound feature is the top desktop request: port it to VLC's audio filter chain.
