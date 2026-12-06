@@ -124,6 +124,15 @@ def ids():
     st, me, _ = req("GET", "/api/id", token=a.token)
     check(len(me["sessions"]) == 2, f"two sessions after recovery login: {me}")
 
+    # a typed recovery code that no Mero ID has must not make one
+    typo = Device(name="Typo")
+    st, b, _ = req("POST", "/api/id", {"proof": typo.proof, "session": sha(typo.token), "name": "Typo", "existing": True})
+    check(st == 404 and b.get("error") == "unknown", f"existing sign-up with unknown proof: {st} {b}")
+    st, _, _ = req("GET", "/api/id", token=typo.token)
+    check(st == 401, f"no Mero ID was made for the typo: {st}")
+    st, _, _ = req("POST", "/api/id", {"proof": a.proof, "session": sha(rand()), "name": "Again", "existing": True})
+    check(st in (200, 201), f"existing sign-up with a known proof joins: {st}")
+
     # 2. bad input; choosing a username and PIN
     for body in ({"proof": "x" * 42, "session": sha("t")}, {"proof": rand(), "session": "nothex"}):
         st, _, _ = req("POST", "/api/id", body)

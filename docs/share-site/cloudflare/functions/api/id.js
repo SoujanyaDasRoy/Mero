@@ -2,18 +2,22 @@ import { json } from "../_lib.js";
 import { LIMITS, busy, overLimit, readJson } from "../_groups.js";
 import { HASH, KEY, MAX_ID_BODY, authed, deviceName, sha256hex } from "../_id.js";
 
-// POST /api/id  { proof, session, name }  ->  201 { username }
+// POST /api/id  { proof, session, name, existing? }  ->  201 { username }   404 { error: "unknown" } when `existing` is set and no such account
 // Proof of the recovery code is the credential. Makes the account if it's new (an updated phone does this by
 // itself), then adds the session. So it is sign-up, a retried sign-up and "log in with the recovery code".
 export async function onRequestPost({ request, env }) {
   const read = await readJson(request, MAX_ID_BODY);
   if (read.error) return read.error;
   if (await overLimit(env, request, "idCreate", LIMITS.idCreate)) return busy();
-  const { proof, session, name } = read.body || {};
+  const { proof, session, name, existing } = read.body || {};
   if (typeof proof !== "string" || !KEY.test(proof) || typeof session !== "string" || !HASH.test(session)) {
     return json({ error: "bad" }, 400);
   }
   const proofHash = await sha256hex(proof);
+  // Logging in with a typed recovery code must never invent an account: a typo would make an empty one.
+  if (existing === true && !(await env.DB.prepare("SELECT 1 FROM accounts WHERE proof = ?1").bind(proofHash).first())) {
+    return json({ error: "unknown" }, 404);
+  }
   const [, , row] = await env.DB.batch([
     env.DB.prepare("INSERT INTO accounts (proof) VALUES (?1) ON CONFLICT(proof) DO NOTHING").bind(proofHash),
     env.DB.prepare(

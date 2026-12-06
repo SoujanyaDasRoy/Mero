@@ -9,20 +9,28 @@ namespace Mero.Core.Sync;
 /// </summary>
 public sealed class MeroId(IMeroIdApi api, MeroIdStore store, Library library, LibrarySync sync, Func<string> deviceName)
 {
+    private readonly SemaphoreSlim _ensure = new(1, 1);
+
     public Account? Account => store.Account();
     public SyncState State => store.State;
 
     /// <summary>Makes the Mero ID on first run, unless the person turned sync off. Offline is simply tried again next start.</summary>
     public async Task Ensure(CancellationToken ct = default)
     {
-        if (store.State != SyncState.Never) return;
-        await Create(SyncCrypto.NewRecoveryCode(), ct);
+        await _ensure.WaitAsync(ct); // two callers at once (startup and a click) must not make two Mero IDs
+        try
+        {
+            if (store.State == SyncState.On && store.Account() == null) store.State = SyncState.Never; // secrets unreadable: start again
+            if (store.State != SyncState.Never) return;
+            await Create(SyncCrypto.NewRecoveryCode(), ct);
+        }
+        finally { _ensure.Release(); }
     }
 
     private async Task Create(string recoveryCode, CancellationToken ct)
     {
         var token = SyncCrypto.NewToken();
-        var username = await api.SignUp(SyncCrypto.Keys(recoveryCode).Proof, SyncCrypto.TokenHash(token), deviceName(), ct);
+        var username = await api.SignUp(SyncCrypto.Keys(recoveryCode).Proof, SyncCrypto.TokenHash(token), deviceName(), ct: ct);
         store.Save(new Account(recoveryCode, token, username));
     }
 
@@ -68,7 +76,7 @@ public sealed class MeroId(IMeroIdApi api, MeroIdStore store, Library library, L
         var recovery = code.Trim();
         if (recovery.Length != 24 || !recovery.All(c => SyncCrypto.Alphabet.Contains(c))) throw new WrongPin(null);
         var token = SyncCrypto.NewToken();
-        var username = await api.SignUp(SyncCrypto.Keys(recovery).Proof, SyncCrypto.TokenHash(token), deviceName(), ct);
+        var username = await api.SignUp(SyncCrypto.Keys(recovery).Proof, SyncCrypto.TokenHash(token), deviceName(), existing: true, ct: ct);
         await SwitchTo(new Account(recovery, token, username), ct);
     }
 
@@ -83,21 +91,21 @@ public sealed class MeroId(IMeroIdApi api, MeroIdStore store, Library library, L
     private async Task SwitchTo(Account next, CancellationToken ct)
     {
         var old = store.Account();
-        if (old != null && old.RecoveryCode == next.RecoveryCode)
-        {
-            store.Save(next);
-            return;
-        }
+        var same = old != null && old.RecoveryCode == next.RecoveryCode;
+        // Only a Mero ID this device is alone in is thrown away; if another device is logged into it, it stays.
+        var alone = old != null && !same && ((await Quietly(() => api.Me(old.Token, ct)))?.Sessions.Count ?? 2) <= 1;
         store.Save(next);
         store.Since = 0;
         library.ClearSyncState();
-        if (old != null) await Quietly(() => api.Delete(old.Token, ct));
+        if (alone) await Quietly(() => api.Delete(old!.Token, ct));
         if (await sync.Sync(ct) is { } e) throw e;
     }
 
-    private static async Task Quietly(Func<Task> action)
+    private static async Task Quietly(Func<Task> action) => await Quietly(async () => { await action(); return 0; });
+
+    private static async Task<T?> Quietly<T>(Func<Task<T>> action)
     {
-        try { await action(); } catch (Exception e) when (e is not OperationCanceledException) { }
+        try { return await action(); } catch (Exception e) when (e is not OperationCanceledException) { return default; }
     }
 
     public Task<Me> Me(CancellationToken ct = default) => api.Me((Account ?? throw new LoggedOut()).Token, ct);

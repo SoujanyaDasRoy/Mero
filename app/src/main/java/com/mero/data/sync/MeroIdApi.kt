@@ -21,6 +21,9 @@ class UsernameTaken : Exception("That username is taken")
 /** The day's sync allowance is used up; the rest goes tomorrow. */
 class Quota(val retryAt: Long) : Exception("Copying continues tomorrow")
 
+/** No Mero ID has that recovery code (a typo); nothing was created. */
+class UnknownCode : Exception("No Mero ID has that recovery code")
+
 class Gone : Exception("That code has expired or was already used")
 
 data class Session(val id: Long, val name: String, val seen: Long, val current: Boolean)
@@ -35,7 +38,8 @@ data class OutItem(val slot: String, val op: String, val blob: String)
 
 /** The Mero ID and library routes of the share site (docs/share-site/cloudflare/README.md). */
 interface MeroIdApi {
-    suspend fun signUp(proof: String, sessionHash: String, name: String): Result<String?>
+    /** [existing]: log in to an account that must already exist (a typed recovery code) instead of making one. */
+    suspend fun signUp(proof: String, sessionHash: String, name: String, existing: Boolean = false): Result<String?>
     suspend fun login(username: String, auth: String, sessionHash: String, name: String): Result<String>
     suspend fun setPin(proof: String, username: String, auth: String, wrapped: String): Result<Unit>
     suspend fun me(token: String): Result<Me>
@@ -51,8 +55,10 @@ interface MeroIdApi {
 object HttpMeroIdApi : MeroIdApi {
     private const val BASE = "https://${ShareLink.SHORT_HOST}"
 
-    override suspend fun signUp(proof: String, sessionHash: String, name: String) = call {
-        val r = request("POST", "/api/id", null, JSONObject().put("proof", proof).put("session", sessionHash).put("name", name))
+    override suspend fun signUp(proof: String, sessionHash: String, name: String, existing: Boolean) = call {
+        val body = JSONObject().put("proof", proof).put("session", sessionHash).put("name", name)
+        if (existing) body.put("existing", true)
+        val r = request("POST", "/api/id", null, body)
         JSONObject(r).let { if (it.isNull("username")) null else it.getString("username") }
     }
 
@@ -134,6 +140,7 @@ object HttpMeroIdApi : MeroIdApi {
                 code == 401 && err?.optString("error") == "unauthorised" -> throw LoggedOut()
                 code == 401 -> throw WrongPin(if (err?.has("left") == true) err.getInt("left") else null)
                 code == 409 -> throw UsernameTaken()
+                code == 404 && err?.optString("error") == "unknown" -> throw UnknownCode()
                 code == 404 -> throw Gone()
                 code == 429 && err?.optString("error") == "locked" -> throw Locked(err.getLong("retryAt"))
                 code == 429 && err?.optString("error") == "quota" -> throw Quota(err.getLong("retryAt"))

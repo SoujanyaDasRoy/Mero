@@ -58,6 +58,7 @@ import kotlinx.coroutines.launch
 internal fun meroIdProblem(e: Throwable): String = when (e) {
     is WrongPin -> if (e.left != null) "Wrong username or PIN. ${e.left} tries left before a lock." else "Wrong username, PIN or code."
     is Locked -> "Too many wrong tries. Try again " + DateUtils.getRelativeTimeSpanString(e.retryAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS) + "."
+    is com.mero.data.sync.UnknownCode -> "No Mero ID has that recovery code. Check it and try again."
     is UsernameTaken -> "That username is taken. Pick another."
     is LoggedOut -> "This phone isn't logged in to a Mero ID."
     is com.mero.data.sync.Gone -> "That code has expired or was already used."

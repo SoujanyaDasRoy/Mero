@@ -25,10 +25,11 @@ sealed class FakeSite : IMeroIdApi
     private Acct Of(string token) => Sessions.GetValueOrDefault(SyncCrypto.TokenHash(token)) ?? throw new LoggedOut();
     private void Guard() { if (Offline) throw new IOException("offline"); }
 
-    public Task<string?> SignUp(string proof, string sessionHash, string name, CancellationToken ct = default)
+    public Task<string?> SignUp(string proof, string sessionHash, string name, bool existing = false, CancellationToken ct = default)
     {
         Guard();
         var a = Accounts.FirstOrDefault(x => x.Proof == proof);
+        if (a == null && existing) throw new UnknownCode();
         if (a == null) Accounts.Add(a = new Acct(proof));
         Sessions[sessionHash] = a;
         return Task.FromResult(a.Username);
@@ -52,7 +53,7 @@ sealed class FakeSite : IMeroIdApi
         return Task.CompletedTask;
     }
 
-    public Task<Me> Me(string token, CancellationToken ct = default) { Guard(); return Task.FromResult(new Me(Of(token).Username, [])); }
+    public Task<Me> Me(string token, CancellationToken ct = default) { Guard(); var a = Of(token); return Task.FromResult(new Me(a.Username, Sessions.Where(s => s.Value == a).Select((s, i) => new Session(i, "device", 0, false)).ToList())); }
     public Task LogOut(string token, long sessionId, CancellationToken ct = default) { Guard(); Of(token); return Task.CompletedTask; }
     public Task LogOutOthers(string token, CancellationToken ct = default) { Guard(); Of(token); return Task.CompletedTask; }
 
@@ -348,5 +349,31 @@ public sealed class LibrarySyncTests : IDisposable
         Assert.Equal(["x", "z"], b.Likes());
         await Ok(a.Sync.Sync());
         Assert.Equal(["x", "z"], a.Likes());
+    }
+
+    [Fact] public async Task AMistypedRecoveryCodeMakesNoMeroIdAndKeepsTheDevicesOwn()
+    {
+        var b = NewDevice("b");
+        await b.Id.EnsureAndSync();
+        var mine = b.Store.Account()!.RecoveryCode;
+
+        await Assert.ThrowsAsync<UnknownCode>(() => b.Id.LogInWithRecoveryCode(SyncCrypto.NewRecoveryCode()));
+
+        Assert.Single(_site.Accounts);
+        Assert.Equal(mine, b.Store.Account()!.RecoveryCode);
+    }
+
+    [Fact] public async Task MovingKeepsTheOldMeroIdWhileAnotherDeviceIsStillInIt()
+    {
+        var a = NewDevice("a"); var b = NewDevice("b"); var c = NewDevice("c");
+        await a.Id.EnsureAndSync();
+        await c.Id.EnsureAndSync();
+        await b.Id.LogInWithRecoveryCode(c.Id.RecoveryCode()!); // c's Mero ID now has two devices
+        Assert.Equal(2, _site.Accounts.Count);
+
+        await b.Id.LogInWithRecoveryCode(a.Id.RecoveryCode()!);  // b leaves it for a's
+
+        Assert.Equal(2, _site.Accounts.Count); // c is still in its own
+        await Ok(c.Sync.Sync());
     }
 }

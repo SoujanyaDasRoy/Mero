@@ -168,8 +168,9 @@ class AppContainer(private val context: Context) {
     suspend fun startMeroId() {
         com.mero.data.Backup.restoredRecoveryCode(context.applicationContext)?.let { code ->
             val joined = meroId.adoptRestored(code)
-            if (joined.isSuccess) com.mero.data.Backup.clearRestoredRecoveryCode(context.applicationContext)
-            return
+            val unknown = joined.exceptionOrNull() is com.mero.data.sync.UnknownCode // that Mero ID was deleted since the backup
+            if (joined.isSuccess || unknown) com.mero.data.Backup.clearRestoredRecoveryCode(context.applicationContext)
+            if (!unknown) return
         }
         meroId.ensureAndSync()
     }

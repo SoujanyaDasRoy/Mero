@@ -29,6 +29,7 @@ public class MeroIdApiTests
     {
         var (api, stub) = Api(HttpStatusCode.Created, "{\"username\":null}");
         Assert.Null(await api.SignUp("p", "s", "My PC"));
+        Assert.Contains("\"existing\":false", stub.SeenBody);
         Assert.Equal("/api/id", stub.Seen!.RequestUri!.AbsolutePath);
         Assert.Contains("\"proof\":\"p\"", stub.SeenBody);
     }
@@ -62,6 +63,9 @@ public class MeroIdApiTests
 
     [Fact] public async Task Conflict409IsUsernameTaken() =>
         await Assert.ThrowsAsync<UsernameTaken>(() => Api(HttpStatusCode.Conflict, "{}").api.SetPin("p", "u", "a", "w"));
+
+    [Fact] public async Task UnknownRecoveryCodeIsNotAGenericGone() =>
+        await Assert.ThrowsAsync<UnknownCode>(() => Api(HttpStatusCode.NotFound, "{\"error\":\"unknown\"}").api.SignUp("p", "s", "PC", existing: true));
 
     [Fact] public async Task NotFound404IsGone() =>
         await Assert.ThrowsAsync<Gone>(() => Api(HttpStatusCode.NotFound, "{\"error\":\"gone\"}").api.LoginResult("tok", "ABCD2345"));

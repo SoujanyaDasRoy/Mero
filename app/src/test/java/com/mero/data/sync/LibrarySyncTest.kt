@@ -42,9 +42,9 @@ private class FakeSite : MeroIdApi {
     private fun acct(token: String) = sessions[SyncCrypto.tokenHash(token)] ?: throw LoggedOut()
     private fun guard() { if (offline) throw IOException("offline") }
 
-    override suspend fun signUp(proof: String, sessionHash: String, name: String) = runCatching {
+    override suspend fun signUp(proof: String, sessionHash: String, name: String, existing: Boolean) = runCatching {
         guard()
-        val a = accounts.firstOrNull { it.proof == proof } ?: Acct(proof).also { accounts += it }
+        val a = accounts.firstOrNull { it.proof == proof } ?: if (existing) throw UnknownCode() else Acct(proof).also { accounts += it }
         sessions[sessionHash] = a
         a.username
     }
@@ -64,7 +64,11 @@ private class FakeSite : MeroIdApi {
         a.username = username; a.auth = auth; a.wrapped = wrapped
     }
 
-    override suspend fun me(token: String) = runCatching { guard(); Me(acct(token).username, emptyList()) }
+    override suspend fun me(token: String) = runCatching {
+        guard()
+        val a = acct(token)
+        Me(a.username, sessions.filterValues { it === a }.keys.mapIndexed { i, _ -> Session(i.toLong(), "device", 0, false) })
+    }
     override suspend fun logOut(token: String, sessionId: Long) = runCatching { guard(); acct(token); Unit }
     override suspend fun logOutOthers(token: String) = runCatching { guard(); acct(token); Unit }
 
@@ -327,5 +331,55 @@ class LibrarySyncTest {
         assertEquals(listOf("x", "z"), b.likes())
         a.sync.sync().getOrThrow()
         assertEquals(listOf("x", "z"), a.likes())
+    }
+
+    @Test fun `a mistyped recovery code makes no account and leaves this phone's Mero ID alone`() = runBlocking {
+        val a = phone("a")
+        a.library.saveSongs(listOf(song("x")))
+        a.id.ensureAndSync().getOrThrow()
+        val accounts = site.accounts.size
+
+        val r = a.id.logInWithRecoveryCode(SyncCrypto.newRecoveryCode())
+
+        assertTrue(r.exceptionOrNull() is UnknownCode)
+        assertEquals(accounts, site.accounts.size)
+        assertEquals(MeroIdStore.State.ON, a.store.state)
+        assertNotNull(a.store.account())
+    }
+
+    @Test fun `moving to another Mero ID keeps the old one while another device is in it`() = runBlocking {
+        val a = phone("a"); val b = phone("b"); val other = phone("other")
+        a.id.ensureAndSync().getOrThrow()
+        b.id.logInWithRecoveryCode(a.id.recoveryCode()!!).getOrThrow() // b shares a's Mero ID
+        other.id.ensureAndSync().getOrThrow()
+
+        a.id.logInWithRecoveryCode(other.id.recoveryCode()!!).getOrThrow()
+
+        assertEquals("b still has its Mero ID", 2, site.accounts.size)
+        b.sync.sync().getOrThrow()
+        assertEquals(MeroIdStore.State.ON, b.store.state)
+    }
+
+    @Test fun `a phone alone in its Mero ID deletes it when it moves to another`() = runBlocking {
+        val a = phone("a"); val other = phone("other")
+        a.id.ensureAndSync().getOrThrow()
+        other.id.ensureAndSync().getOrThrow()
+
+        a.id.logInWithRecoveryCode(other.id.recoveryCode()!!).getOrThrow()
+
+        assertEquals(1, site.accounts.size)
+    }
+
+    @Test fun `a restored phone whose Mero ID secrets can't be opened starts a new one`() = runBlocking {
+        val a = phone("a")
+        a.library.saveSongs(listOf(song("x")))
+        a.library.toggleLiked(song("x"))
+        a.store.state = MeroIdStore.State.ON // as if restored: marked on, but no account it can read
+
+        a.id.ensureAndSync().getOrThrow()
+
+        assertNotNull(a.store.account())
+        assertEquals(listOf("x"), a.likes())
+        assertEquals(1, site.accounts.size)
     }
 }

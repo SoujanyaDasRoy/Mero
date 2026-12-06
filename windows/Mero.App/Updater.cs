@@ -7,7 +7,7 @@ namespace Mero.App;
 public static class Updater
 {
     private static readonly UpdateManager Manager = new(
-        new GithubSource("https://github.com/SoujanyaDasRoy/Mero", null, false),
+        new GithubSource("https://github.com/SoujanyaDasRoy/Mero", null, true),
         new UpdateOptions { ExplicitChannel = "win" });
 
     /// <summary>False when running from a build folder rather than an installed copy; nothing to update then.</summary>

@@ -12,6 +12,8 @@ public sealed class Locked(long retryAt) : Exception("Too many wrong tries") { p
 public sealed class UsernameTaken() : Exception("That username is taken");
 /// <summary>The day's sync allowance is used up; the rest goes tomorrow.</summary>
 public sealed class Quota(long retryAt) : Exception("Copying continues tomorrow") { public long RetryAt { get; } = retryAt; }
+/// <summary>No Mero ID has the recovery code that was typed (a log-in, not a sign-up).</summary>
+public sealed class UnknownCode() : Exception("No Mero ID has that recovery code");
 public sealed class Gone() : Exception("That code has expired or was already used");
 public sealed class SiteBusy(string message) : Exception(message);
 
@@ -26,7 +28,8 @@ public sealed record LoginApproved(string Sealed, string? Username);
 /// <summary>The Mero ID and library routes of the share site (docs/sync-format.md §7). Failures are typed exceptions.</summary>
 public interface IMeroIdApi
 {
-    Task<string?> SignUp(string proof, string sessionHash, string name, CancellationToken ct = default);
+    /// <summary>Makes a Mero ID, or with <paramref name="existing"/> only joins one: an unknown code is <see cref="UnknownCode"/>, never a new ID.</summary>
+    Task<string?> SignUp(string proof, string sessionHash, string name, bool existing = false, CancellationToken ct = default);
     Task<string> Login(string username, string auth, string sessionHash, string name, CancellationToken ct = default);
     Task SetPin(string proof, string username, string auth, string wrapped, CancellationToken ct = default);
     Task<Me> Me(string token, CancellationToken ct = default);
@@ -47,8 +50,8 @@ public sealed class HttpMeroIdApi(HttpClient http) : IMeroIdApi
 
     public static HttpMeroIdApi Create() => new(new HttpClient { BaseAddress = Site, Timeout = TimeSpan.FromSeconds(30) });
 
-    public async Task<string?> SignUp(string proof, string sessionHash, string name, CancellationToken ct = default) =>
-        (await Send(HttpMethod.Post, "/api/id", null, new { proof, session = sessionHash, name }, ct))?["username"]?.GetValue<string>();
+    public async Task<string?> SignUp(string proof, string sessionHash, string name, bool existing = false, CancellationToken ct = default) =>
+        (await Send(HttpMethod.Post, "/api/id", null, new { proof, session = sessionHash, name, existing }, ct))?["username"]?.GetValue<string>();
 
     public async Task<string> Login(string username, string auth, string sessionHash, string name, CancellationToken ct = default) =>
         (await Send(HttpMethod.Post, "/api/id/login", null, new { username, auth, session = sessionHash, name }, ct))!["wrapped"]!.GetValue<string>();
@@ -112,6 +115,7 @@ public sealed class HttpMeroIdApi(HttpClient http) : IMeroIdApi
             401 when error == "unauthorised" => new LoggedOut(),
             401 => new WrongPin(json?["left"]?.GetValue<int>()),
             409 => new UsernameTaken(),
+            404 when error == "unknown" => new UnknownCode(),
             404 => new Gone(),
             429 when error == "locked" => new Locked(json!["retryAt"]!.GetValue<long>()),
             429 when error == "quota" => new Quota(json!["retryAt"]!.GetValue<long>()),

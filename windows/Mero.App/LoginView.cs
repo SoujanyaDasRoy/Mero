@@ -150,6 +150,7 @@ public sealed class LoginView : UserControl
         Locked l => $"Too many wrong tries. Try again at {DateTimeOffset.FromUnixTimeMilliseconds(l.RetryAt).LocalDateTime:t}.",
         UsernameTaken => "That username is taken.",
         Quota => "Copying continues tomorrow.",
+        UnknownCode => "No Mero ID has that recovery code. Check it and try again.",
         Gone => "That code has expired or was already used.",
         LoggedOut => "This device was logged out.",
         HttpRequestException or TaskCanceledException or IOException => "Couldn't reach Mero. Check your connection and try again.",

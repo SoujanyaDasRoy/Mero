@@ -12,7 +12,7 @@ public class PhoneLoginTests
         public string? Sealed;
         public int Polls;
         public string? SeenToken;
-        public Task<string?> SignUp(string proof, string sessionHash, string name, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<string?> SignUp(string proof, string sessionHash, string name, bool existing = false, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<string> Login(string username, string auth, string sessionHash, string name, CancellationToken ct = default) => throw new NotSupportedException();
         public Task SetPin(string proof, string username, string auth, string wrapped, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<Me> Me(string token, CancellationToken ct = default) => throw new NotSupportedException();

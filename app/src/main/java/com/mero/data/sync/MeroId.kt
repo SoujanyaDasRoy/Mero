@@ -1,6 +1,7 @@
 package com.mero.data.sync
 
 import com.mero.data.db.MeroDao
+import kotlinx.coroutines.sync.withLock
 
 /**
  * This device's Mero ID: making it, logging in elsewhere, the PIN, the devices list, approving a PC.
@@ -23,10 +24,15 @@ class MeroId(
      * Makes the Mero ID on first run after the update, unless the person turned sync off. Quiet when offline:
      * it is simply tried again at the next start.
      */
-    suspend fun ensure(): Result<Unit> {
-        if (store.state != MeroIdStore.State.NEVER) return Result.success(Unit)
-        return create(SyncCrypto.newRecoveryCode())
+    suspend fun ensure(): Result<Unit> = ensureLock.withLock {
+        // Secrets that can no longer be opened (a restored phone has none of the old Keystore keys): start over.
+        // The library on this phone is untouched and is merged into the new Mero ID.
+        if (store.state == MeroIdStore.State.ON && store.account() == null) store.state = MeroIdStore.State.NEVER
+        if (store.state != MeroIdStore.State.NEVER) return@withLock Result.success(Unit)
+        create(SyncCrypto.newRecoveryCode())
     }
+
+    private val ensureLock = kotlinx.coroutines.sync.Mutex()
 
     private suspend fun create(recoveryCode: String): Result<Unit> {
         val token = SyncCrypto.newToken()
@@ -68,7 +74,7 @@ class MeroId(
         val recovery = code.trim()
         if (recovery.length != 24 || !recovery.all { it in SyncCrypto.ALPHABET }) return Result.failure(WrongPin(null))
         val token = SyncCrypto.newToken()
-        return api.signUp(SyncCrypto.keys(recovery).proof, SyncCrypto.tokenHash(token), deviceName())
+        return api.signUp(SyncCrypto.keys(recovery).proof, SyncCrypto.tokenHash(token), deviceName(), existing = true)
             .flatMap { username -> switchTo(Account(recovery, token, username)) }
     }
 
@@ -78,14 +84,16 @@ class MeroId(
      */
     private suspend fun switchTo(next: Account): Result<Unit> {
         val old = store.account()
-        if (old != null && old.recoveryCode == next.recoveryCode) {
-            store.save(next)
-            return Result.success(Unit)
-        }
+        // Same Mero ID again (a restored backup): the library may differ from what the baseline says, so
+        // start from the top and let the merge sort it out. Nothing is deleted.
+        val sameId = old != null && old.recoveryCode == next.recoveryCode
+        // The old Mero ID is deleted only when this device is the only one in it; if another device shares it,
+        // it is left alone (a second ID must not log the PC out and wipe its synced copy).
+        val alone = old != null && !sameId && (api.me(old.token).getOrNull()?.sessions?.size ?: 2) <= 1
         store.save(next)
         store.since = 0
         dao.clearSyncState()
-        old?.let { api.delete(it.token) }
+        if (alone) api.delete(old!!.token)
         return sync.sync()
     }
 

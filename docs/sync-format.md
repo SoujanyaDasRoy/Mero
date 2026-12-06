@@ -97,7 +97,7 @@ when it creates or joins an account, then uses `Authorization: Bearer <token>` f
 
 | | |
 |---|---|
-| `POST /api/id {proof, session, name}` | create (or join, if `proof` is known) → `{username: string\|null}` |
+| `POST /api/id {proof, session, name, existing?}` | create (or join, if `proof` is known) → `{username: string|null}`; with `existing:true` an unknown `proof` is 404 `{error:"unknown"}`, never a new Mero ID (a typed recovery code must not make an empty one) |
 | `GET /api/id` | `{username, sessions:[{id,name,seen,current}]}` |
 | `DELETE /api/id` | delete the Mero ID and all its data |
 | `POST /api/id/login {username, auth, session, name}` | → `{wrapped}`; 401 `{left}` wrong; 429 `{error:"locked", retryAt}` |
