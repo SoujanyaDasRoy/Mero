@@ -505,7 +505,7 @@ private fun MeroContent(
      * before you can start.
      */
     var lastSearchAt by remember { mutableLongStateOf(0L) }
-    var libraryTab by remember { mutableStateOf("Liked") }
+    var libraryTab by remember { mutableStateOf("Playlists") }
     /** Set when a full screen was opened from the expanded player. */
     var cameFromPlayer by remember { mutableStateOf(false) }
     var homeSections by remember { mutableStateOf(emptyList<HomeSection>()) }

@@ -1,6 +1,11 @@
 package com.mero.ui.library
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.PlaylistAdd
@@ -69,12 +73,23 @@ fun LibraryScreen(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val songs = when (selectedTab) {
+    fun songsOf(tab: String) = when (tab) {
         "Recent" -> recentlyPlayed
         "Most played" -> mostPlayed
         "Downloads" -> downloads
         "On this phone" -> onDevice
         else -> liked
+    }
+    // Swiping left and right moves between the tabs; the chips and the pages follow each other.
+    val pager = rememberPagerState(initialPage = LIBRARY_TABS.indexOf(selectedTab).coerceAtLeast(0)) { LIBRARY_TABS.size }
+    val chips = rememberLazyListState()
+    LaunchedEffect(selectedTab) {
+        val i = LIBRARY_TABS.indexOf(selectedTab)
+        if (i >= 0 && i != pager.currentPage) pager.animateScrollToPage(i)
+        if (i >= 0) chips.animateScrollToItem(i)
+    }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.collect { onTabChange(LIBRARY_TABS[it]) }
     }
 
     Column(modifier.fillMaxSize()) {
@@ -115,70 +130,74 @@ fun LibraryScreen(
             }
         }
 
-        Row(
-            Modifier
-                .horizontalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+        LazyRow(
+            state = chips,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            LIBRARY_TABS.forEach { tab ->
+            items(LIBRARY_TABS, key = { it }) { tab ->
                 MeroChip(tab, tab == selectedTab, onClick = { onTabChange(tab) })
             }
         }
 
-        if (selectedTab == "Playlists") {
-            com.mero.ui.playlist.PlaylistsTab(
-                playlists = playlists,
-                smartPlaylists = smartPlaylists,
-                onOpen = onOpenPlaylist,
-                onOpenSmart = onOpenSmartPlaylist,
-                onCreate = onCreatePlaylist,
-                onCreateSmart = onCreateSmartPlaylist,
-                contentPadding = contentPadding,
-            )
-        } else if (songs.isEmpty()) {
-            // An empty tab used to be a sentence alone in the middle of
-            // nothing. It now says what would fill it and offers the way there.
-            if (selectedTab == "On this phone") {
-                EmptyTab(
-                    message = "Music already on your phone plays here too —" + NL +
-                        "MP3s, FLAC, anything Android can open.",
-                    actionLabel = "Add music from this phone",
-                    onAction = onAddFromPhone,
+        HorizontalPager(pager, Modifier.weight(1f), key = { LIBRARY_TABS[it] }) { page ->
+            val tab = LIBRARY_TABS[page]
+            val songs = songsOf(tab)
+            if (tab == "Playlists") {
+                com.mero.ui.playlist.PlaylistsTab(
+                    playlists = playlists,
+                    smartPlaylists = smartPlaylists,
+                    onOpen = onOpenPlaylist,
+                    onOpenSmart = onOpenSmartPlaylist,
+                    onCreate = onCreatePlaylist,
+                    onCreateSmart = onCreateSmartPlaylist,
+                    contentPadding = contentPadding,
                 )
-            } else {
-                EmptyTab(
-                    message = when (selectedTab) {
-                        "Recent" -> "Nothing played yet."
-                        "Most played" -> "Play a few things and your favourites collect here."
-                        "Downloads" -> "Nothing downloaded yet." + NL +
-                            "Use the menu on a track to keep it offline."
-                        else -> "No liked songs yet." + NL +
-                            "Tap the heart on a track to save it here."
-                    },
-                    actionLabel = "Find something to play",
-                    onAction = onBrowse,
-                )
-            }
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
-            ) {
-                if (selectedTab == "On this phone") {
-                    item(key = "add-from-phone") {
-                        TextButton(
-                            onClick = onAddFromPhone,
-                            modifier = Modifier.padding(start = 8.dp),
-                        ) { Text("+ Add more from this phone") }
-                    }
-                }
-                items(songs, key = { it.id }) { song ->
-                    SongRow(
-                        song = song,
-                        highlighted = song.id == nowPlayingId,
-                        onClick = { onSongClick(song) },
-                        onMore = { onSongMore(song) },
+            } else if (songs.isEmpty()) {
+                // An empty tab used to be a sentence alone in the middle of
+                // nothing. It now says what would fill it and offers the way there.
+                if (tab == "On this phone") {
+                    EmptyTab(
+                        message = "Music already on your phone plays here too —" + NL +
+                            "MP3s, FLAC, anything Android can open.",
+                        actionLabel = "Add music from this phone",
+                        onAction = onAddFromPhone,
                     )
+                } else {
+                    EmptyTab(
+                        message = when (tab) {
+                            "Recent" -> "Nothing played yet."
+                            "Most played" -> "Play a few things and your favourites collect here."
+                            "Downloads" -> "Nothing downloaded yet." + NL +
+                                "Use the menu on a track to keep it offline."
+                            else -> "No liked songs yet." + NL +
+                                "Tap the heart on a track to save it here."
+                        },
+                        actionLabel = "Find something to play",
+                        onAction = onBrowse,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
+                ) {
+                    if (tab == "On this phone") {
+                        item(key = "add-from-phone") {
+                            TextButton(
+                                onClick = onAddFromPhone,
+                                modifier = Modifier.padding(start = 8.dp),
+                            ) { Text("+ Add more from this phone") }
+                        }
+                    }
+                    items(songs, key = { it.id }) { song ->
+                        SongRow(
+                            song = song,
+                            highlighted = song.id == nowPlayingId,
+                            onClick = { onSongClick(song) },
+                            onMore = { onSongMore(song) },
+                        )
+                    }
                 }
             }
         }
