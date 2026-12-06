@@ -1,6 +1,6 @@
 # Mero for Windows, and your library on every device: design
 
-**Status:** proposed, awaiting approval · **Date:** 2026-12-06 · **Builds on:** 1.15.0 (group playlists, share site)
+**Status:** approved 2026-12-06 (Mero ID revision; backend revised the same day) · **Date:** 2026-12-06 · **Builds on:** 1.15.0 (group playlists, share site)
 
 ## Intent
 
@@ -16,13 +16,16 @@ friends' group playlists like a phone. Friends can install it too.
    names, descriptions, covers, which ones are group playlists), smart playlists, listening history (so
    recommendations learn from both), which songs are downloaded (each device downloads its own copy), and
    preferences that belong to the person (theme, accent, EQ presets and bands, lyrics size, display name).
-3. Linking a device needs no account, and happens once per device (it stays linked). Two ways: type your
-   **sync code** on the new device (no other device needed), or scan a QR the new device shows with your
-   phone's camera (no typing). Unlinking is one tap.
-4. **What you listen to stays private.** The README promises nothing about listening leaves the phone;
+3. A **Mero ID** (username + 6-digit PIN, optional full password) with **no email and no OTP**. Log in once
+   per device and stay logged in. On a new PC the quickest way is **"Log in with your phone"**: scan a QR,
+   tap Approve, no typing. A forgotten PIN is reset from any logged-in device (screen lock) or with the
+   recovery code that Mero keeps inside its own backups.
+4. **What is already on a phone moves into the Mero ID automatically** when you sign up or log in, and two
+   devices' libraries are merged, never replaced. Mero keeps working exactly as today without a Mero ID.
+5. **What you listen to stays private.** The README promises nothing about listening leaves the phone;
    library sync keeps that promise by end-to-end encryption. The share site stores only ciphertext it cannot
    read.
-5. Distribution like the phone: a Windows installer on the same GitHub release, and the app updates itself.
+6. Distribution like the phone: a Windows installer on the same GitHub release, and the app updates itself.
 
 ## Non-goals
 
@@ -34,10 +37,10 @@ friends' group playlists like a phone. Friends can install it too.
 - The phone-only sound features: DynamicsProcessing DSP suite, bass booster, reverb, spatial modes, beat
   haptics, Android Auto, battery settings. The PC gets VLC's 10-band equalizer and preamp.
 - A website version (it would need ads or a server in the middle for audio; see Approaches).
-- Mero accounts (email and password). Decided 2026-12-06: they would need a bought domain and an email
-  service for sign-up and password resets, make Mero hold passwords, and force a choice between the server
-  reading listening history and a forgotten password wiping the library. The sync code gives the same
-  "log in from any device" without any of that.
+- Email or phone-number accounts, one-time codes, "email me a reset link" (decided 2026-12-06: they need a
+  bought domain, an email or SMS service, and India's DLT registration for SMS; the user asked for another way).
+- Passkeys (on Android they mostly go through Google Password Manager; the Windows app couldn't use them
+  easily). Revisit later.
 
 ## Anti-goals
 
@@ -69,8 +72,10 @@ friends' group playlists like a phone. Friends can install it too.
 serves (Opus/WebM and AAC/M4A), has a 10-band equalizer, local-file playback for downloads. Costs ~70 MB of
 installer. JavaFX Media rejected: no Opus, no equalizer.
 
-**Library sync model:** reuse the group-playlist design (server keeps an ordered log, devices keep an outbox,
-last step per item wins in server order), with every step encrypted on the device. Rejected alternatives:
+**Library sync model:** the server keeps the newest encrypted version of each item under an opaque slot name,
+numbered in server order; devices keep an outbox and ask for "everything after N" (the shape Firefox Sync
+uses). Chosen over the group playlists' append-only log, which grows with every edit and makes a new device
+download the whole history. Rejected alternatives:
 whole-library snapshot upload (two devices editing lose each other's changes), peer-to-peer (both devices
 must be online together; Android kills background connections).
 
@@ -78,103 +83,130 @@ must be online together; Android kills background connections).
 
 ### Stages (each ships on its own)
 
-1. **Library sync on Android** (1.16): two phones of the same person stay in step. Server work, encryption,
-   Android sync engine, linking by QR between two phones (one shows, the other's camera scans).
-2. **Shared module** (1.17): move platform-independent code into `:shared` with no behaviour change on the
-   phone. Verified by the existing 343+ tests passing unchanged and a phone smoke test.
-3. **Windows app** (1.18): `:desktop` on Compose for Desktop + vlcj, linking to a phone by QR, MSI installer,
-   self-update.
+1. **Shared module** (1.16): move platform-independent code into `:shared` with no behaviour change on the
+   phone. Verified by the existing 343+ tests passing unchanged and a phone smoke test. First, so the sync
+   engine is written once, in shared code, for both platforms.
+2. **Mero ID and library sync** (1.17): the share-site backend, the sync engine in `:shared`, and the phone's
+   screens (sign up, log in, approve a login, change PIN, recovery). Two phones stay in step.
+3. **Windows app** (1.18): `:desktop` on Compose for Desktop + vlcj, Mero ID login (phone approval or
+   username + PIN), MSI installer, self-update.
 
 ### Library sync
 
-**Identity and keys (no account).** A *library* is created by the first device that turns sync on: a random
-32-byte key `K`. The site addresses the library by `id = base64url(SHA-256("mero-lib" ‖ K))[0..22]`; `K` itself
-never leaves devices except inside a pairing exchange that is itself encrypted. Each device also has a random
-device id and its own long-term P-256 key pair (private key kept in Android Keystore / Windows DPAPI-protected
-storage), announced to the others by a `device` step with its name ("Pixel", "Soujanya's PC") and public key.
+**Mero ID.** A username (3–20 characters `a–z 0–9 _ .`, case-insensitive, unique) and a secret: a 6-digit
+**PIN** by default, or a password (Settings → Mero ID → **Use a password instead**). No email, no phone number.
 
-**Turning it on.** Settings → **Sync & devices** → **Link a device**. The first time, this creates the
-library (and uploads the snapshot, below) before showing the pairing screen.
+**Keys (the server never reads your library).** One secret is the root of everything: the **recovery code**
+`R`, 24 characters from the unambiguous share-code alphabet (140 bits), made on the device at sign-up. Every
+key comes from `R` by HKDF: the library encryption key, the slot key (below) and a **proof** that this device
+knows `R`. Each logged-in device holds `R` (Android Keystore / Windows DPAPI), so any of them can show the
+recovery code again and write it into Mero's backups.
 
-**Steps.** Every change is a step `{kind, key, value, at}`, serialised to JSON, encrypted with AES-256-GCM
-(key derived from `K` by HKDF, random 96-bit nonce), and stored by the site as `(id, seq, op_id, blob)`. The
-site sees only sizes, times and counts. Kinds:
+The PIN (or password) never leaves the device. It is stretched there (PBKDF2-SHA256, 310,000 rounds, salt
+`"mero-id:" + username`, so no round trip to fetch a salt) into an **auth key**, which the site checks, and a
+**wrap key**, which locks `R`. The site stores:
+- `HMAC(pepper, auth key)`, never the auth key itself,
+- the PIN-locked `R`, sealed again with the site's own secret (Cloudflare secret `PEPPER`, AES-GCM with the
+  username as associated data), and
+- `SHA-256(proof)`.
+A stolen copy of the database is useless without `PEPPER`: a 6-digit PIN can only be tried online, against
+the lock. Losing `PEPPER` locks nobody out for good: logged-in devices keep working, and new devices get in
+with a phone approval or the recovery code, which resets the PIN under the new secret.
+
+**Logging in** is one request: username + auth key → the PIN-locked `R`, which the device unlocks. **Every
+try counts against the account before it is checked** (so parallel guesses can't slip past); 10 wrong tries
+lock new PIN logins for an hour, doubling each time up to a week. A correct PIN resets the count. The lock
+never touches devices already logged in, "Log in with your phone" or the recovery code, so a friend
+mistyping someone's username on purpose can't lock them out of anything that matters.
+
+**Sessions.** The device makes its own session token (32 random bytes) and sends only its SHA-256 when it
+signs up, logs in or asks for a phone approval; the site never holds a usable token, and a request retried
+after a lost reply makes no second session.
+
+**Recovery code.** Shown at sign-up and any time later from a logged-in device (Settings → Mero ID →
+**Recovery code**, behind screen lock). Mero also writes it **into its own backups** (the automatic
+Drive/folder backup and "Back up your library"), so restoring a backup gets you back in without having saved
+anything yourself.
+
+**Forgot or change the PIN** are the same thing to the site: proof of `R` + the new auth key + `R` locked
+under the new PIN.
+1. On any device still logged in: Settings → Mero ID → **Change PIN**, confirmed by the phone's screen lock /
+   Windows Hello. The device already holds `R`.
+2. On a new device: **Forgot PIN?** → recovery code (typed, or read from a restored backup) → new PIN.
+3. The login fields allow Android and Windows password managers to save the PIN or password.
+Changing the PIN also clears a lock. If every device, backup and the code are gone, the synced copy can't be
+unlocked; every device keeps its own library and backups.
+
+**Log in with your phone** (the quickest way on a PC).
+1. The PC makes a P-256 key pair and a session token, and asks the site for a login request (8-character
+   code, 10 minutes). It shows a QR of `https://meroapp.pages.dev/login/<code>#<its public key>` and the
+   code in text. The part after `#` never reaches the site.
+2. The phone's camera opens it; App Links send it to Mero (`/login/` added to the manifest). Mero, logged in,
+   fetches the request's device name and public key, **refuses if the key differs from the one in the QR**,
+   and asks "Log in *Soujanya's PC* to your Mero ID? Only approve a computer you are sitting at." →
+   **Approve** (with screen lock).
+3. The phone posts `R` sealed to the PC's public key (ECDH P-256 + HKDF + AES-GCM); the site turns the PC's
+   session hash into a session in the same step. The PC collects the sealed `R` (it stays collectable until
+   the request expires, so a lost reply is retried) and is logged in. The site never sees `R`.
+No camera handy: Mero on the phone → Settings → Mero ID → **Approve a login** → type the code. Both screens
+then show a 4-digit check made from the PC's public key, and the phone asks "Does the PC show 4821?", so a
+substituted key is caught here too.
+
+**Devices and logging out.** Settings → Mero ID → **Devices** lists each session (name, last seen). **Log
+out** ends a session; **Log out everywhere else** ends all but this one. A logged-out device can't fetch or
+send anything more (the site refuses its token); it keeps its own copy of the library. **Delete my Mero ID**
+deletes the account, its library and every session from the site.
+
+**Items.** The synced library is a set of encrypted **items**, one per thing that can change. Each has a
+**slot**, `HMAC(slot key, kind + key)` cut to 22 characters, so the site can keep only the newest version of
+each thing without knowing what it is. Writing a slot replaces it and gives it the account's next sequence
+number; a device asks for "everything after number N" and gets each changed thing once, however often it
+changed. So the store never grows with edits (an old cover is replaced, not kept), and a new device downloads
+the library as it is now, not its history. Deleting is writing a tombstone (encrypted `null`). The value is
+`{kind, key, value, at}` as JSON, encrypted with AES-256-GCM (random 96-bit nonce). The site sees only slot
+names, sizes, times and counts. Kinds:
 
 | Kind | key | value | Merge |
 |---|---|---|---|
-| `like` | video id | song metadata (title, artist, album, duration, thumbnail) or null to unlike | last step wins |
-| `pl.meta` | playlist uid | name, description, created, group code (if a group) or null to delete | last wins |
-| `pl.songs` | playlist uid | add/remove of one video id (same as group steps) | `mergeGroup` rules |
-| `pl.cover` | playlist uid | cover JPEG (≤200 KB, inside the encrypted blob) | last wins |
-| `smart` | smart playlist id | its rule fields, or null to delete | last wins |
-| `play` | event id | one finished play event (track, artist key, listened ms, origin, skipped) | append-only, deduped by id |
-| `dl` | video id | wanted / not wanted on all devices | last wins; each device then downloads or removes its own copy |
-| `pref` | preference name | value | last wins; only the person-level keys listed in Goals 2 |
-| `device` | device id | name and public key, or null when unlinked | last wins |
-| `rekey` | new library id | the new key, boxed separately to each remaining device's public key | see Unlinking |
+| `like` | video id | song metadata (title, artist, album, duration, thumbnail) or null to unlike | newest wins |
+| `pl.meta` | playlist uid | name, description, created, group code (if a group) or null to delete | newest wins |
+| `pl.song` | playlist uid + video id | in or out (same as a group step) | `mergeGroup` rules; order is sequence order |
+| `pl.cover` | playlist uid | cover JPEG (≤200 KB, inside the encrypted value) or null | newest wins |
+| `smart` | smart playlist id | its rule fields, or null to delete | newest wins |
+| `plays` | device id + day | that device's finished plays that day (track, artist key, listened ms, origin, skipped), rewritten as the day goes on | only its own device writes it, so nothing to merge; union of all days |
+| `dl` | video id | wanted / not wanted on all devices | newest wins; each device then downloads or removes its own copy |
+| `pref` | preference name | value | newest wins; only the person-level keys listed in Goals 2 |
 
-Phone files and podcast episodes never become steps (no YouTube id): in a synced playlist they stay on the
+Plays are packed per device per day because the free database allows 100,000 row writes a day for the whole
+site: one item per play would make moving in a year of listening cost tens of thousands of writes.
+
+Phone files and podcast episodes never become items (no YouTube id): in a synced playlist they stay on the
 device that has them, as in group playlists.
 
 Playlists get a sync-wide uid (random) mapped to each device's local id. Group playlists stay in their group
 for their songs; the library only records that the playlist exists and its group code, so a newly linked
 device joins the same group automatically.
 
-**First link.** The device that already has data uploads a snapshot as steps (likes, playlists, smart
-playlists, the last 6 months of play events, downloads list, prefs) in 1,000-step batches. A newly linked
-device that already has its own library merges: both sides' items are kept (likes and playlists union; play
-events union by id; prefs take the existing library's). Never "replace".
+**Moving in what's already there.** On sign-up, the device uploads what it has as items (likes, playlists
+with covers, smart playlists, the last 6 months of plays, downloads list, prefs) in batches of at most 1,000
+items or 1 MB, showing "Copying your library to your Mero ID… 1,240 of 3,100" and resuming where it stopped
+if interrupted. A device logging in **downloads the account's items first**, then uploads only what the
+account lacks, and merges: likes and playlists union (same-named playlists from different devices are both
+kept), plays union, prefs take the account's. Never "replace"; nothing on the device is deleted. The site
+accepts at most 10,000 items per account per day (about 3,000 is a typical library); a bigger library
+finishes the next day ("Copying continues tomorrow"). Phone files and podcasts stay on the device.
 
 **Sync triggers.** As for groups: app start/foreground, a few seconds after a change (the `Debouncer`), every
 6 hours in the background on Android (WorkManager), every 15 minutes while open on the PC. Failure is quiet
 and retried; Settings shows "Last synced …" and "Not synced yet · Retry" (spec §9).
 
-**Server** (extends `docs/share-site/cloudflare`): D1 tables `libraries(id, head, created_at)`,
-`lib_steps(id, seq, op_id, blob, at)`, `pairings(code, pub, box, expires_at)`; `libraries.last_read` is
-updated at most once a day per library. Endpoints: create library,
-append steps (≤1,000), read steps since seq (paged 1,000), pairing (below), delete library (unlink-all). Same
-validation and per-sender rate limits as groups; blob size cap 300 KB (a cover step). Libraries are kept
-while any device syncs; a library no device has read for 365 days is deleted (it is ciphertext nobody can
-read; this is storage hygiene, not a product rule).
-
-**Linking a device (pairing).**
-1. The new device (the PC, or a second phone) makes a P-256 key pair and asks the site for a pairing code
-   (8 chars, expires in 10 minutes, one use). It shows a QR code of
-   `https://meroapp.pages.dev/link/<code>#<its public key>` and the code in text.
-2. On the phone that has the library, the camera app opens the link; App Links send it to Mero (verified
-   host, `/link/` added to the manifest). Mero shows "Link *Soujanya's PC*? It will see your likes, playlists
-   and listening." → **Link**. (No camera handy: Settings → Sync → **Link a device** → type the code; the
-   public key is then fetched from the site, so both paths work.)
-3. The phone encrypts `K` to the new device's public key (ECDH P-256 + HKDF + AES-GCM) and posts the box to
-   the pairing. The site never sees `K`.
-4. The new device collects the box, decrypts `K`, deletes the pairing, and syncs.
-
-The URL fragment (`#…`) is never sent to the site by browsers; Mero reads it from the intent. The code alone
-is useless without the phone's confirmation.
-
-**Unlinking.** Settings → Sync & devices → a device → **Unlink** rotates the key so that device is locked out:
-1. The unlinking device makes a new key `K'` and uploads a fresh snapshot under the new library id.
-2. It appends a `rekey` step to the old library: `K'` boxed separately to the public key of each device that
-   stays (from their `device` steps). The unlinked device can read that the step exists, but none of the
-   boxes are for its key, so it cannot open `K'`.
-3. Each remaining device, on its next sync of the old library, opens its box, switches to the new library,
-   and stops reading the old one. The old library is deleted after 30 days (time for every remaining device
-   to switch; one that was off longer re-links by QR).
-An unlinked device keeps its own copy of the library but receives nothing new. "Unlink this device" on the
-device itself just forgets `K` locally and posts a `device` step with null.
-
-**Sync code (the "password", with no account).** Shown once when sync is turned on, and any time later in
-Settings → Sync & devices → **Show sync code** (behind the phone's screen lock). It is the library key `K`
-written for people: 52 characters in groups of four from the same unambiguous alphabet as share codes
-(`MERO-K7P4-…`), with a 2-character checksum so a typo is caught before anything is sent. Typing it on a new
-device (Settings → Sync & devices → **I have a sync code**) derives the library id and token and syncs: the
-site needs nothing new. Mero asks the person to save it (password manager, note, screenshot) and says
-plainly: anyone with this code can see and change your library; if you lose it and every device, synced data
-cannot be recovered (backups still work). Unlinking a device rotates the key and so shows a new sync code.
-
-**Backups.** The library key is not put in backup files (like the Spotify secret): a backup restored on a new
-phone brings the data back but not the link; link it again by QR. That keeps a backup file from being a key
-to someone's listening history.
+**Server** (extends `docs/share-site/cloudflare`; plan: `docs/superpowers/plans/2026-12-06-library-sync-backend.md`):
+D1 tables `accounts` (username, peppered auth hash, sealed PIN-locked `R`, proof hash, try count, lock,
+today's item count), `sessions` (token hash, account, device name, last seen), `lib_items` (account, slot,
+seq, op id, blob) and `login_requests` (code, PC's token hash, public key, device name, expiry, sealed `R`).
+Expired login requests are deleted when the next one is made; accounts are kept until their owner deletes
+them; no scheduled job. Unauthenticated routes have per-sender rate limits as in 1.15; library writes are
+limited per account per day instead, which costs no extra database write.
 
 ### Shared module (`:shared`)
 
@@ -210,31 +242,27 @@ Phone behaviour must not change. The Room schema version and migrations are unch
 
 ### Privacy text
 
-README, SECURITY.md and release notes say plainly: library sync is end-to-end encrypted; Mero's share site
-stores only data it cannot read, plus when and how much; group playlists remain readable to anyone with the
-link, as now.
+README, SECURITY.md and release notes say plainly: a Mero ID is a username and PIN or password, nothing
+else; the synced library is end-to-end encrypted, so Mero's share site stores only data it cannot read (plus
+when and how much); group playlists remain readable to anyone with the link, as now.
 
 ## Calls made without asking (check these)
 
-1. **End-to-end encryption** for library sync, so the README's "nothing about what you listen to leaves the
-   phone" stays true in spirit (the site can't read it).
-2. **Pairing by the PC showing a QR** that the phone's own camera app opens (no scanner built into Mero; no
-   camera permission), with typing the code as the fallback.
-3. **Unlinking rotates the key**, so a lost or sold device stops receiving your library.
-4. **A library no device has read for a year is deleted** from the site (unreadable ciphertext; storage
-   hygiene). Group playlists are still never deleted.
-5. **Stage order:** phone-to-phone sync first (1.16), shared module (1.17), Windows app (1.18).
+1. **End-to-end encryption** even with a Mero ID, so the README's privacy promise stays true.
+2. **PIN by default, password optional**; 10 wrong tries lock new PIN logins for an hour, doubling up to a week.
+3. **The recovery code lives inside Mero's backups** automatically, as well as being shown once.
+4. **"Log in with your phone"** goes through the phone's own camera app (no scanner in Mero, no camera permission).
+5. **Stage order:** shared module (1.16), Mero ID and sync (1.17), Windows app (1.18).
 6. **Windows only** for now; installer unsigned at first.
 7. **Phone-only sound features stay phone-only**; the PC gets VLC's equalizer.
 8. **What syncs** is the list in Goals 2; device settings (download folders, codecs, battery, update state,
    resume position, playback speed) stay per device.
-9. **Play history syncs the last 6 months** on first link (the same window the phone keeps).
-10. **Backups don't contain the sync key**; after restoring on a new phone you link it again (sync code or QR).
-11. **No Mero accounts**: a sync code instead (see Non-goals for why). Revisit if friends keep losing codes.
+9. **Play history syncs the last 6 months** when moving a library in (the same window the phone keeps).
+10. **Mero keeps working without a Mero ID**, exactly as today.
 
 ## Left to the builder
 
-- Exact HKDF info strings, JSON field names, and step batching sizes inside the stated limits.
+- Exact HKDF info strings, JSON field names, and item batching sizes inside the stated limits.
 - How screens split into shared and platform parts beyond the list above.
 - Window sizes, keyboard shortcuts, tray menu wording.
 - vlcj/libVLC versions and how libVLC is bundled (plugins subset to keep size down).
@@ -242,7 +270,7 @@ link, as now.
 
 ## Revisit triggers
 
-- D1/KV storage past half the free tier: shorten the history window synced on first link, or compact steps.
+- D1/KV storage past half the free tier: shorten the play history synced on moving in, or move covers to KV.
 - Friends ask for macOS: add the `jvm("desktop")` macOS packaging (the code already allows it).
 - SmartScreen stops friends installing: buy a code-signing certificate.
 - A phone-only sound feature is the top desktop request: port it to VLC's audio filter chain.
