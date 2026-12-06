@@ -26,6 +26,8 @@ public sealed class NowPlayingView : UserControl
     private string _tab = "Lyrics";
     private CancellationTokenSource? _lyricsLoad;
     private readonly DispatcherTimerWrap _tick;
+    private readonly Grid _lyricsPage = new();
+    private const double BaseLyricSize = 26, MinScale = 0.7, MaxScale = 1.8;
 
     public event Action? Close;
 
@@ -44,6 +46,21 @@ public sealed class NowPlayingView : UserControl
         }
         Tabs();
         _lyricsScroll.Content = _lyrics;
+        // Ctrl + mouse wheel resizes, like the phone's pinch.
+        _lyricsScroll.AddHandler(UIElement.PointerWheelChangedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, e) =>
+        {
+            if (!e.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Control)) return;
+            Zoom(e.GetCurrentPoint(_lyricsScroll).Properties.MouseWheelDelta > 0 ? 0.1 : -0.1);
+            e.Handled = true;
+        }), true);
+        var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(0, 4, 0, 0) };
+        tools.Children.Add(Ui.IconButton(Ui.Collapse, "Smaller text", () => Zoom(-0.1), 36, 14, "OnSurfVar"));
+        tools.Children.Add(Ui.IconButton(Ui.Expand, "Larger text", () => Zoom(0.1), 36, 14, "OnSurfVar"));
+        tools.Children.Add(Ui.IconButton(Ui.Search, "Wrong lyrics? Search with your own words", WrongLyrics, 36, 14, "OnSurfVar"));
+        _lyricsPage.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _lyricsPage.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        _lyricsPage.Children.Add(tools);
+        Grid.SetRow(_lyricsScroll, 1); _lyricsPage.Children.Add(_lyricsScroll);
         var right = new Grid { Margin = new Thickness(24, 24, 32, 12) };
         right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -71,7 +88,7 @@ public sealed class NowPlayingView : UserControl
 
     private void ShowTab()
     {
-        if (_tab == "Lyrics") _page.Child = _lyricsScroll;
+        if (_tab == "Lyrics") _page.Child = _lyricsPage;
         else { BuildQueue(); _page.Child = _queue; }
     }
 
@@ -98,12 +115,47 @@ public sealed class NowPlayingView : UserControl
         catch (Exception) when (!ct.IsCancellationRequested) { l = Lyrics.None; }
         catch (OperationCanceledException) { return; }
         if (ct.IsCancellationRequested) return;
+        ShowLyrics(l);
+    }
+
+    private double Scale => double.TryParse(Services.Library.GetPrefJson("lyrics_scale") is { } j ? System.Text.Json.Nodes.JsonNode.Parse(j)?["v"]?.ToString() : null,
+        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var s) ? Math.Clamp(s, MinScale, MaxScale) : 1;
+
+    /// <summary>Resizes the lyrics and remembers it; the phone reads the same setting through sync.</summary>
+    private void Zoom(double by)
+    {
+        var scale = Math.Round(Math.Clamp(Scale + by, MinScale, MaxScale), 2);
+        Services.Library.PutPrefJson("lyrics_scale", new System.Text.Json.Nodes.JsonObject { ["t"] = "f", ["v"] = scale }.ToJsonString());
+        foreach (var (_, block) in _lines) block.FontSize = BaseLyricSize * scale;
+        Services.NotifyLibraryChanged();
+    }
+
+    private async void WrongLyrics()
+    {
+        if (Services.Player.Current is not { } song) return;
+        var q = new TextBox { Header = "Words from the song, or its title and artist", Text = song.Title + " " + song.Artist, MinWidth = 340 };
+        var dialog = new ContentDialog { Title = "Search lyrics", Content = q, PrimaryButtonText = "Search", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, Background = Ui.B("Surf2") };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary || q.Text.Trim().Length == 0) return;
+        _lyricsLoad?.Cancel();
+        _lyricsLoad = new CancellationTokenSource();
+        var ct = _lyricsLoad.Token;
         _lyrics.Children.Clear();
+        _lyrics.Children.Add(Ui.Text("Looking for lyrics…", 16, null, "OnSurfVar"));
+        try { ShowLyrics(await Services.Lyrics.Search(song, q.Text.Trim(), ct)); }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            if (!ct.IsCancellationRequested) { _lyrics.Children.Clear(); _lyrics.Children.Add(Ui.Text("Couldn't search. Check your connection.", 16, null, "OnSurfVar")); }
+        }
+    }
+
+    private void ShowLyrics(Lyrics l)
+    {
+        _lyrics.Children.Clear(); _lines.Clear(); _current = -1;
         _synced = l.Synced;
         if (l.IsEmpty) { _lyrics.Children.Add(Ui.Text("No lyrics for this one.", 16, null, "OnSurfVar")); return; }
         foreach (var line in l.Lines)
         {
-            var t = Ui.Text(line.Text.Length == 0 ? "♪" : line.Text, 26, FontWeights.Bold, "OnSurfVar", 4);
+            var t = Ui.Text(line.Text.Length == 0 ? "♪" : line.Text, BaseLyricSize * Scale, FontWeights.Bold, "OnSurfVar", 4);
             t.Opacity = l.Synced ? 0.5 : 0.9;
             if (l.Synced) t.Tapped += (_, _) => Services.Player.Seek(TimeSpan.FromMilliseconds(line.AtMs));
             _lyrics.Children.Add(t);

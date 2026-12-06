@@ -91,6 +91,11 @@ public static class Services
         var gains = Library.GetString("eq_gains", "").Split(',', StringSplitOptions.RemoveEmptyEntries);
         var saved = gains.Length == 10 ? gains.Select(g => float.TryParse(g, out var v) ? v : 0f).ToList() : EqPresets.Presets.GetValueOrDefault(Library.GetString("eq_preset", "Flat"))?.Select(g => (float)g).ToList();
         if (ResumeState.FromJson(Library.GetString(ResumeState.Key, "")) is { } resume) Player.Restore(resume); // paused where it was, until play is pressed
+        // A song that failed for lack of a connection starts again by itself when the connection is back.
+        System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += (_, e) =>
+        {
+            if (e.IsAvailable && Player.Status == PlayerStatus.Failed) _ = Player.RetryAsync();
+        };
         _resumeTimer = new Timer(_ => SaveResume(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
         if (saved != null) Player.SetEqualizer(saved, float.TryParse(Library.GetString("eq_preamp", "0"), out var pre) ? pre : 0f);
     }

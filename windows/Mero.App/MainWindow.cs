@@ -101,6 +101,7 @@ public sealed class MainWindow : Window
         Nav.Navigated += Highlight;
         SizeChanged += (_, e) => SetCompact(e.Size.Width < 900);
         Go("Home");
+        Shortcuts();
         ApplyTheme();
         _ = new Smtc(this);
         _tray = new Tray(this);
@@ -115,6 +116,32 @@ public sealed class MainWindow : Window
         _autoplay = new Autoplay(DispatcherQueue);
         if (Services.IdStore.State == Mero.Core.Sync.SyncState.Never && Services.IdStore.Account() == null && Services.Library.GetString("login_later", "") != "1") ShowLogin();
         Services.Syncer.Start(DispatcherQueue);
+    }
+
+    /// <summary>Space plays and pauses (unless typing or on a button); Ctrl+arrows skip; Ctrl+L likes; Ctrl+F searches.</summary>
+    private void Shortcuts()
+    {
+        void Key(Windows.System.VirtualKey key, Windows.System.VirtualKeyModifiers mod, Action act)
+        {
+            var a = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = key, Modifiers = mod };
+            a.Invoked += (_, e) => { act(); e.Handled = true; };
+            _root.KeyboardAccelerators.Add(a);
+        }
+        var ctrl = Windows.System.VirtualKeyModifiers.Control;
+        Key(Windows.System.VirtualKey.Right, ctrl, () => _ = Services.Player.NextAsync());
+        Key(Windows.System.VirtualKey.Left, ctrl, () => _ = Services.Player.PreviousAsync());
+        Key(Windows.System.VirtualKey.L, ctrl, () =>
+        {
+            if (Services.Player.Current is { } s) { Services.Library.ToggleLiked(s); Services.NotifyLibraryChanged(); }
+        });
+        Key(Windows.System.VirtualKey.F, ctrl, () => { Go("Search"); if (_now.Visibility == Visibility.Visible) ToggleNow(); });
+        _root.KeyDown += (_, e) =>
+        {
+            if (e.Key != Windows.System.VirtualKey.Space || e.Handled) return;
+            if (e.OriginalSource is TextBox or AutoSuggestBox or PasswordBox or Button or Slider or ComboBox or NumberBox or RichEditBox) return;
+            Services.Player.TogglePause();
+            e.Handled = true;
+        };
     }
 
     private void BuildRail()
