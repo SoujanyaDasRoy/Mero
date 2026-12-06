@@ -12,16 +12,40 @@ public interface IAudioSource
 /// ponytail: a song starts after its whole file arrives (about 300 ms for a 3.5 MB song); progressive playback
 /// only if long tracks are noticed.
 /// </summary>
-public sealed class AudioCache(string directory, IAudioSource source, long maxBytes = 1L << 30)
+public sealed class AudioCache(string directory, IAudioSource source, long maxBytes = 1L << 30, string? pinnedDirectory = null)
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public string PathFor(string videoId) => Path.Combine(directory, SafeName(videoId) + ".m4a");
 
-    public bool Has(string videoId) => File.Exists(PathFor(videoId));
+    public bool Has(string videoId) => File.Exists(PathFor(videoId)) || IsPinned(videoId);
+
+    // --- downloads: a kept copy that trimming never touches ---
+
+    private string? PinnedPath(string videoId) => pinnedDirectory == null ? null : Path.Combine(pinnedDirectory, SafeName(videoId) + ".m4a");
+
+    public bool IsPinned(string videoId) => PinnedPath(videoId) is { } p && File.Exists(p);
+
+    /// <summary>Keeps the song for offline play: downloads it if needed, then copies it out of the cache.</summary>
+    public async Task Pin(string videoId, CancellationToken ct = default)
+    {
+        if (pinnedDirectory == null || IsPinned(videoId)) return;
+        var from = await Get(videoId, ct);
+        Directory.CreateDirectory(pinnedDirectory);
+        var to = PinnedPath(videoId)!;
+        var temp = to + ".part";
+        File.Copy(from, temp, overwrite: true);
+        File.Move(temp, to, overwrite: true);
+    }
+
+    public void Unpin(string videoId)
+    {
+        if (PinnedPath(videoId) is { } p) try { File.Delete(p); } catch (IOException) { }
+    }
 
     public async Task<string> Get(string videoId, CancellationToken ct = default)
     {
+        if (PinnedPath(videoId) is { } kept && File.Exists(kept)) return kept;
         var path = PathFor(videoId);
         if (File.Exists(path))
         {

@@ -57,6 +57,9 @@ public sealed class Library(Db db)
         return !liked;
     }
 
+    public void SetDownloaded(string id, bool on) =>
+        Db.Exec("UPDATE songs SET downloaded_at = $1 WHERE id = $0", id, on ? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() : null);
+
     public bool IsLiked(string id) => Db.Scalar<long?>("SELECT liked_at FROM songs WHERE id = $0", id) != null;
 
     public void SetLiked(string id, bool liked, long? at) =>

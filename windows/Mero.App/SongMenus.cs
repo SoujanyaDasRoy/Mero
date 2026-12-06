@@ -23,6 +23,8 @@ public static class SongMenus
         m.Items.Add(pl);
         var liked = lib.IsLiked(song.Id);
         Add(m, liked ? "Remove from Liked" : "Like", liked ? Ui.HeartFill : Ui.Heart, () => { lib.ToggleLiked(song); Services.NotifyLibraryChanged(); });
+        var kept = Services.Cache.IsPinned(song.Id);
+        Add(m, kept ? "Remove download" : "Download", Ui.Download, () => _ = kept ? Unkeep(song) : Keep(song, anchor));
         m.Items.Add(new MenuFlyoutSeparator());
         Add(m, "Copy link", Ui.Share, () =>
         {
@@ -31,6 +33,29 @@ public static class SongMenus
             Clipboard.SetContent(pkg);
         });
         m.ShowAt(anchor);
+    }
+
+    private static Task Unkeep(Song song)
+    {
+        Services.Cache.Unpin(song.Id);
+        Services.Library.SetDownloaded(song.Id, false);
+        Services.NotifyLibraryChanged();
+        return Task.CompletedTask;
+    }
+
+    private static async Task Keep(Song song, FrameworkElement anchor)
+    {
+        try
+        {
+            Services.Library.EnsureSong(song);
+            await Services.Cache.Pin(song.Id);
+            Services.Library.SetDownloaded(song.Id, true);
+            Services.NotifyLibraryChanged();
+        }
+        catch (Exception e) when (e is IOException or HttpRequestException or Mero.Core.Music.ExtractionFailed)
+        {
+            await new ContentDialog { Title = "Couldn't download", Content = "Check your connection and try again.", CloseButtonText = "OK", XamlRoot = anchor.XamlRoot, Background = Ui.B("Surf2") }.ShowAsync();
+        }
     }
 
     private static void Add(MenuFlyout m, string text, string? glyph, Action click) => m.Items.Add(Item(text, glyph, click));

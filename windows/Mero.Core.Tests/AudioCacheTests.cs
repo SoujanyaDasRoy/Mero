@@ -28,6 +28,30 @@ public sealed class AudioCacheTests : IDisposable
         Assert.EndsWith("abc.m4a", a); // keyed by video id, not by a URL
     }
 
+    [Fact] public async Task ADownloadedSongPlaysFromItsKeptCopyAndSurvivesTheCacheBeingCleared()
+    {
+        var src = new FakeSource(_ => Bytes(100));
+        var kept = Path.Combine(_dir, "kept");
+        var cache = new AudioCache(Path.Combine(_dir, "cache"), src, pinnedDirectory: kept);
+        await cache.Pin("abc");
+        Assert.True(cache.IsPinned("abc"));
+        Directory.Delete(Path.Combine(_dir, "cache"), true); // the cache is only a cache
+        var path = await cache.Get("abc");
+        Assert.StartsWith(kept, path);
+        Assert.Equal(1, src.Opens);
+        cache.Unpin("abc");
+        Assert.False(cache.IsPinned("abc"));
+    }
+
+    [Fact] public async Task TrimmingNeverDeletesAKeptSong()
+    {
+        var src = new FakeSource(_ => Bytes(600));
+        var cache = new AudioCache(Path.Combine(_dir, "cache"), src, maxBytes: 700, pinnedDirectory: Path.Combine(_dir, "kept"));
+        await cache.Pin("keep");
+        await cache.Get("a"); await cache.Get("b"); await cache.Get("c");
+        Assert.True(cache.IsPinned("keep"));
+    }
+
     sealed class Broken : Stream
     {
         public override bool CanRead => true; public override bool CanSeek => false; public override bool CanWrite => false;

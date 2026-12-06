@@ -15,6 +15,7 @@ public static class Services
     public static InnerTubeClient Yt { get; private set; } = null!;
     public static LyricsRepository Lyrics { get; private set; } = null!;
     public static PlayerEngine Player { get; private set; } = null!;
+    public static AudioCache Cache { get; private set; } = null!;
     public static MeroIdStore IdStore { get; private set; } = null!;
     public static IMeroIdApi IdApi { get; private set; } = null!;
     public static MeroId Id { get; private set; } = null!;
@@ -40,7 +41,8 @@ public static class Services
         Library = new Library(Db);
         Yt = InnerTubeClient.Create();
         Lyrics = LyricsRepository.Create();
-        Player = new PlayerEngine(new AudioCache(Path.Combine(DataDir, "cache"), new StreamResolver()), new PlayRecorder(Library));
+        Cache = new AudioCache(Path.Combine(DataDir, "cache"), new StreamResolver(), pinnedDirectory: Path.Combine(DataDir, "downloads"));
+        Player = new PlayerEngine(Cache, new PlayRecorder(Library));
         var roaming = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Mero");
         IdStore = new MeroIdStore(Path.Combine(roaming, "mero-id.json"), new DpapiBox());
         // MERO_SITE points a development build at a local copy of the site (wrangler pages dev).
@@ -51,7 +53,8 @@ public static class Services
         var sync = new LibrarySync(Library, IdApi, state, IdStore);
         Id = new MeroId(IdApi, IdStore, Library, sync, () => DeviceName);
         Syncer = new SyncScheduler(sync);
-        var eq = Library.GetString("eq_preset", "Flat");
-        if (EqPresets.Presets.TryGetValue(eq, out var gains)) Player.SetEqualizer(gains.Select(g => (float)g).ToList(), 0f);
+        var gains = Library.GetString("eq_gains", "").Split(',', StringSplitOptions.RemoveEmptyEntries);
+        var saved = gains.Length == 10 ? gains.Select(g => float.TryParse(g, out var v) ? v : 0f).ToList() : EqPresets.Presets.GetValueOrDefault(Library.GetString("eq_preset", "Flat"))?.Select(g => (float)g).ToList();
+        if (saved != null) Player.SetEqualizer(saved, float.TryParse(Library.GetString("eq_preamp", "0"), out var pre) ? pre : 0f);
     }
 }

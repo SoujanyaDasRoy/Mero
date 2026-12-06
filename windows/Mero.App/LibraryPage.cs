@@ -46,7 +46,7 @@ public sealed class LibraryPage : ScrollPage
             case "Playlists": Playlists(); break;
             case "Songs": Songs(lib.AllSongs(), "Songs you like, add to playlists or play will show up here."); break;
             case "Liked": Songs(lib.Liked(), "Tap the heart on a song and it lands here."); break;
-            default: Songs(lib.DownloadedNow(), "Downloads show up here once you save songs for offline."); break;
+            default: Songs(lib.DownloadedNow(), "Right-click a song and choose Download to keep it for offline."); break;
         }
     }
 

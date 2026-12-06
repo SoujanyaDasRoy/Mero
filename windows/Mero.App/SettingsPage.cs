@@ -68,25 +68,9 @@ public sealed class SettingsPage : ScrollPage
     private void Sound()
     {
         Body.Children.Add(Ui.Section("Sound"));
-        Body.Children.Add(Ui.Text("Equalizer preset", 14, null, "OnSurfVar"));
-        var lib = Services.Library;
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0 };
-        var wrap = new ItemsControl();
-        var grid = new WrapPanel();
-        void Presets()
-        {
-            grid.Children.Clear();
-            var cur = lib.GetString("eq_preset", "Flat");
-            foreach (var name in EqPresets.Presets.Keys)
-                grid.Children.Add(Ui.Chip(name, name == cur, () =>
-                {
-                    lib.SetString("eq_preset", name);
-                    Services.Player.SetEqualizer(EqPresets.Presets[name].Select(g => (float)g).ToList(), 0f);
-                    Presets();
-                }));
-        }
-        Presets();
-        Body.Children.Add(grid);
+        var b = new Button { Content = "Equalizer", CornerRadius = new CornerRadius(18), Padding = new Thickness(16, 8, 16, 8), Background = Ui.B("Surf3") };
+        b.Click += (_, _) => Nav.To(typeof(EqualizerPage));
+        Body.Children.Add(b);
     }
 
     private void About()
