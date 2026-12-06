@@ -72,9 +72,40 @@ public sealed class LibraryPage : ScrollPage
         var grid = new WrapPanel();
         foreach (var c in cards) grid.Children.Add(c);
         var add = SecondaryButton("New playlist", Ui.Add, NewPlaylist);
-        add.Margin = new Thickness(0, 0, 0, 12);
-        _content.Children.Add(add);
+        var join = SecondaryButton("Join group playlist", Ui.Person, JoinGroup);
+        var buttons = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
+        add.Margin = new Thickness(0, 0, 8, 0);
+        buttons.Children.Add(add);
+        buttons.Children.Add(join);
+        _content.Children.Add(buttons);
         _content.Children.Add(grid);
+    }
+
+    private async void JoinGroup()
+    {
+        var link = new TextBox { PlaceholderText = "https://meroapp.pages.dev/g/…" };
+        var status = Ui.Text("", 13, null, "Error", 2);
+        var panel = new StackPanel { Spacing = 8 };
+        panel.Children.Add(link); panel.Children.Add(status);
+        var dialog = new ContentDialog { Title = "Join a group playlist", Content = panel, PrimaryButtonText = "Join", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, Background = Ui.B("Surf2") };
+        dialog.PrimaryButtonClick += async (_, e) =>
+        {
+            var deferral = e.GetDeferral();
+            try
+            {
+                var code = Mero.Core.Groups.GroupLink.Parse(link.Text);
+                if (code == null) { status.Text = "That isn't a group link."; e.Cancel = true; }
+                else
+                {
+                    await Services.Groups.Join(code);
+                    Services.NotifyLibraryChanged();
+                }
+            }
+            catch (Mero.Core.Groups.GroupGone) { status.Text = "That group doesn't exist any more."; e.Cancel = true; }
+            catch (Exception ex) when (ex is IOException or HttpRequestException or TaskCanceledException) { status.Text = "Couldn't reach Mero. Check your connection."; e.Cancel = true; }
+            finally { deferral.Complete(); }
+        };
+        await dialog.ShowAsync();
     }
 
     private async void NewPlaylist()

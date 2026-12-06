@@ -49,6 +49,12 @@ public sealed class Db : IDisposable
         CREATE TABLE sync_state (slot TEXT PRIMARY KEY, kind TEXT NOT NULL, key TEXT NOT NULL, hash TEXT NOT NULL);
         CREATE TABLE settings (key TEXT PRIMARY KEY, json TEXT NOT NULL);
         """,
+        // 2: edits to group playlists wait here until the share site accepts them
+        """
+        CREATE TABLE group_outbox (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT, op_id TEXT NOT NULL UNIQUE, playlist_id TEXT NOT NULL,
+            kind TEXT NOT NULL, value TEXT, created_at INTEGER NOT NULL);
+        """,
     ];
 
     private void Migrate()
@@ -91,13 +97,18 @@ public sealed class Db : IDisposable
         }
     }
 
+    private bool _inTx;
+
+    /// <summary>All or nothing. Nested calls join the outer transaction.</summary>
     public void Tx(Action body)
     {
         lock (_gate)
         {
+            if (_inTx) { body(); return; }
             using var tx = _c.BeginTransaction();
-            body();
-            tx.Commit();
+            _inTx = true;
+            try { body(); tx.Commit(); }
+            finally { _inTx = false; }
         }
     }
 

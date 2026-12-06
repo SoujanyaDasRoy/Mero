@@ -109,7 +109,7 @@ public sealed class LibraryState(Library library, ICoverStore covers, Func<strin
                 break;
             case "pl.song":
                 var parts = item.Key.Split('\n', 2);
-                if (v == null) library.RemoveFromPlaylist(parts[0], parts.ElementAtOrDefault(1) ?? "");
+                if (v == null) library.DeletePlaylistSong(parts[0], parts.ElementAtOrDefault(1) ?? "");
                 else
                 {
                     EnsureSong(parts[1], v);

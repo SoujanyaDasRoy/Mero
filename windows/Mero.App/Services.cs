@@ -1,4 +1,5 @@
 using Mero.Core.Data;
+using Mero.Core.Groups;
 using Mero.Core.Music;
 using Mero.Core.Playback;
 using Mero.Core.Sync;
@@ -15,6 +16,7 @@ public static class Services
     public static InnerTubeClient Yt { get; private set; } = null!;
     public static LyricsRepository Lyrics { get; private set; } = null!;
     public static PlayerEngine Player { get; private set; } = null!;
+    public static GroupSync Groups { get; private set; } = null!;
     public static RadioService Radio { get; private set; } = null!;
     public static AudioCache Cache { get; private set; } = null!;
     public static MeroIdStore IdStore { get; private set; } = null!;
@@ -35,6 +37,20 @@ public static class Services
     private static bool _quiet;
     public static bool IsQuiet => _quiet;
 
+    /// <summary>Title, artist and cover for songs known only by id (a friend added them to a group playlist).</summary>
+    private static async Task<IReadOnlyList<Song>> ResolveSongs(IReadOnlyList<string> ids)
+    {
+        using var gate = new SemaphoreSlim(4);
+        var found = await Task.WhenAll(ids.Select(async id =>
+        {
+            await gate.WaitAsync();
+            try { return (await Yt.Radio(id)).Songs.FirstOrDefault(s => s.Id == id); }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException) { return null; }
+            finally { gate.Release(); }
+        }));
+        return found.Where(s => s != null).Select(s => s!).ToList();
+    }
+
     public static void Start()
     {
         Directory.CreateDirectory(DataDir);
@@ -54,6 +70,8 @@ public static class Services
         var state = new LibraryState(Library, new FileCovers(Path.Combine(DataDir, "covers")), () => IdStore.DeviceId);
         var sync = new LibrarySync(Library, IdApi, state, IdStore);
         Id = new MeroId(IdApi, IdStore, Library, sync, () => DeviceName);
+        var groupSite = Environment.GetEnvironmentVariable("MERO_SITE") is { Length: > 0 } g ? new Uri(g) : null;
+        Groups = new GroupSync(Library, HttpGroupApi.Create(groupSite), ResolveSongs, new FileCovers(Path.Combine(DataDir, "covers")).Save);
         Syncer = new SyncScheduler(sync);
         var gains = Library.GetString("eq_gains", "").Split(',', StringSplitOptions.RemoveEmptyEntries);
         var saved = gains.Length == 10 ? gains.Select(g => float.TryParse(g, out var v) ? v : 0f).ToList() : EqPresets.Presets.GetValueOrDefault(Library.GetString("eq_preset", "Flat"))?.Select(g => (float)g).ToList();

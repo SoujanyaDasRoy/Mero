@@ -28,7 +28,7 @@ public sealed class SyncScheduler(LibrarySync sync)
 
     private void OnLocalChange()
     {
-        if (_running || Services.IsQuiet || Services.IdStore.Account() == null) return;
+        if (_running || Services.IsQuiet) return;
         _pending?.Cancel();
         var cts = _pending = new CancellationTokenSource();
         _ = Task.Delay(AfterChange, cts.Token).ContinueWith(t =>
@@ -39,12 +39,14 @@ public sealed class SyncScheduler(LibrarySync sync)
 
     public async Task Run()
     {
-        if (_running || Services.IdStore.Account() == null) return;
+        if (_running) return;
         _running = true;
         Done?.Invoke();
         try
         {
-            LastFailure = await sync.Sync();
+            LastFailure = Services.IdStore.Account() == null ? null : await sync.Sync();
+            // Group playlists (also those another device of this Mero ID just brought along) catch up with their friends.
+            try { await Services.Groups.SyncAll(); } catch (Exception e) when (e is IOException or HttpRequestException) { }
             // What other devices changed (and the accent or theme they chose) shows up without restarting.
             MainWindow.ApplyTheme();
             Services.NotifyLibraryChanged(quiet: true);

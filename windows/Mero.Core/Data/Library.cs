@@ -14,6 +14,8 @@ public sealed record PlayEvent(
     string TrackId, string ArtistKey, long StartedAtMs, long ListenedMs, long DurationMs,
     string Origin, bool Restarted, bool Finalized, string? Device = null);
 
+public sealed record OutboxStep(string OpId, string PlaylistId, string Kind, string? Value);
+
 public sealed record SyncRow(string Slot, string Kind, string Key, string Hash);
 
 /// <summary>Everything the person has made: likes, playlists, plays, settings. Plain SQL over <see cref="Db"/>.</summary>
@@ -45,6 +47,11 @@ public sealed class Library(Db db)
     public void EnsureSong(Song s) => Db.Exec(
         "INSERT OR IGNORE INTO songs (id, title, artist, album, duration_sec, thumbnail_url) VALUES ($0, $1, $2, $3, $4, $5)",
         s.Id, s.Title, s.Artist, s.Album, s.DurationSec, s.ThumbnailUrl);
+
+    /// <summary>Fills in a song that was only a placeholder; a song already known is left as it is.</summary>
+    public void FillPlaceholder(Song s) => Db.Exec(
+        "INSERT INTO songs (id, title, artist, album, duration_sec, thumbnail_url) VALUES ($0, $1, $2, $3, $4, $5) ON CONFLICT(id) DO UPDATE SET title = excluded.title, artist = excluded.artist, album = excluded.album, duration_sec = excluded.duration_sec, thumbnail_url = excluded.thumbnail_url WHERE songs.title = $6",
+        s.Id, s.Title, s.Artist, s.Album, s.DurationSec, s.ThumbnailUrl, UnavailableSong);
 
     public Song? GetSong(string id) =>
         Db.Query($"SELECT {SongCols} FROM songs WHERE id = $0", r => ReadSong(r), id).FirstOrDefault();
@@ -95,7 +102,12 @@ public sealed class Library(Db db)
         return s;
     }
 
-    public void RenamePlaylist(string id, string name) => Db.Exec("UPDATE playlists SET name = $1 WHERE id = $0", id, name.Trim());
+    public void RenamePlaylist(string id, string name)
+    {
+        name = name.Trim();
+        Db.Exec("UPDATE playlists SET name = $1 WHERE id = $0", id, name);
+        QueueIfGroup(id, "rename", name.Length > 80 ? name[..80] : name);
+    }
 
     public void DeletePlaylist(string id) => Db.Tx(() =>
     {
@@ -120,10 +132,19 @@ public sealed class Library(Db db)
         EnsureSong(song);
         var next = Db.Scalar<long?>("SELECT MAX(position) + 1 FROM playlist_songs WHERE playlist_id = $0", playlistId) ?? 0;
         Db.Exec("INSERT INTO playlist_songs (playlist_id, song_id, position) VALUES ($0, $1, $2)", playlistId, song.Id, next);
+        QueueIfGroup(playlistId, "add", song.Id);
         return true;
     }
 
-    public void RemoveFromPlaylist(string playlistId, string songId) =>
+    /// <summary>A person removing a song: in a group playlist this also goes to the group.</summary>
+    public void RemoveFromPlaylist(string playlistId, string songId)
+    {
+        DeletePlaylistSong(playlistId, songId);
+        QueueIfGroup(playlistId, "remove", songId);
+    }
+
+    /// <summary>Removes without telling any group: for changes that came from sync.</summary>
+    public void DeletePlaylistSong(string playlistId, string songId) =>
         Db.Exec("DELETE FROM playlist_songs WHERE playlist_id = $0 AND song_id = $1", playlistId, songId);
 
     public List<Song> PlaylistSongs(string playlistId) =>
@@ -140,6 +161,57 @@ public sealed class Library(Db db)
     public void PutPlaylist(PlaylistRow p) => Db.Exec(
         "INSERT OR REPLACE INTO playlists (id, name, description, created_at, cover_path, group_code, group_seq) VALUES ($0, $1, $2, $3, $4, $5, $6)",
         p.Id, p.Name, p.Description, p.CreatedAt, p.CoverPath, p.GroupCode, p.GroupSeq);
+
+    // --- group playlists ---
+
+    private void QueueIfGroup(string playlistId, string kind, string? value)
+    {
+        if (Db.Scalar<string>("SELECT group_code FROM playlists WHERE id = $0", playlistId) == null) return;
+        Db.Exec("INSERT INTO group_outbox (op_id, playlist_id, kind, value, created_at) VALUES ($0, $1, $2, $3, $4)",
+            Guid.NewGuid().ToString(), playlistId, kind, value, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+    }
+
+    public List<PlaylistRow> GroupPlaylists() =>
+        Db.Query("SELECT id, name, description, created_at, cover_path, group_code, group_seq FROM playlists WHERE group_code IS NOT NULL ORDER BY created_at", ReadPlaylist);
+
+    public PlaylistRow? PlaylistByGroup(string code) =>
+        Db.Query("SELECT id, name, description, created_at, cover_path, group_code, group_seq FROM playlists WHERE group_code = $0", ReadPlaylist, code).FirstOrDefault();
+
+    public List<string> PlaylistSongIds(string playlistId) =>
+        Db.Query("SELECT song_id FROM playlist_songs WHERE playlist_id = $0 ORDER BY position", r => r.GetString(0), playlistId);
+
+    public List<OutboxStep> Outbox(string playlistId) =>
+        Db.Query("SELECT op_id, playlist_id, kind, value FROM group_outbox WHERE playlist_id = $0 ORDER BY seq",
+            r => new OutboxStep(r.GetString(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3)), playlistId);
+
+    public void QueueStep(string playlistId, string kind, string? value) => QueueIfGroup(playlistId, kind, value);
+
+    public void DeleteOutbox(IEnumerable<string> opIds) => Db.Tx(() =>
+    {
+        foreach (var id in opIds) Db.Exec("DELETE FROM group_outbox WHERE op_id = $0", id);
+    });
+
+    public void DeleteOutboxOf(string playlistId) => Db.Exec("DELETE FROM group_outbox WHERE playlist_id = $0", playlistId);
+
+    public void SetGroup(string playlistId, string? code, long seq) =>
+        Db.Exec("UPDATE playlists SET group_code = $1, group_seq = $2 WHERE id = $0", playlistId, code, seq);
+
+    /// <summary>Does the song need details fetched: unknown here, or only a placeholder.</summary>
+    public bool SongNeedsDetails(string id) => GetSong(id) is not { } s || s.Title == UnavailableSong;
+
+    public const string UnavailableSong = "Unavailable song";
+
+    /// <summary>Writes a merged group playlist in one go: its songs in order, newest name, group code and position in the log.</summary>
+    public void ApplyGroupState(string playlistId, IReadOnlyList<string> songIds, string? name, string code, long seq) => Db.Tx(() =>
+    {
+        foreach (var id in songIds)
+            Db.Exec("INSERT OR IGNORE INTO songs (id, title, artist, album, duration_sec) VALUES ($0, $1, '', '', 0)", id, UnavailableSong);
+        Db.Exec("DELETE FROM playlist_songs WHERE playlist_id = $0", playlistId);
+        for (var i = 0; i < songIds.Count; i++)
+            Db.Exec("INSERT INTO playlist_songs (playlist_id, song_id, position) VALUES ($0, $1, $2)", playlistId, songIds[i], i);
+        if (name != null) Db.Exec("UPDATE playlists SET name = $1 WHERE id = $0", playlistId, name);
+        Db.Exec("UPDATE playlists SET group_code = $1, group_seq = $2 WHERE id = $0", playlistId, code, seq);
+    });
 
     // --- smart playlists ---
 

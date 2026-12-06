@@ -50,6 +50,23 @@ public sealed class CollectionPage : ScrollPage
         }
     }
 
+    private async void Share()
+    {
+        try
+        {
+            var link = await Services.Groups.MakeGroup(_ref.Id);
+            var pkg = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            pkg.SetText(link);
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
+            await new ContentDialog { Title = "Group link copied", Content = Ui.Text("Send it to friends. Anyone with the link can add and remove songs, and you all see the same playlist.", 14, null, "OnBg", 4), CloseButtonText = "OK", XamlRoot = XamlRoot, Background = Ui.B("Surf2") }.ShowAsync();
+            Services.NotifyLibraryChanged();
+        }
+        catch (Exception e) when (e is IOException or HttpRequestException or InvalidOperationException or Mero.Core.Groups.GroupRejected)
+        {
+            await new ContentDialog { Title = "Couldn't make the group", Content = e is InvalidOperationException ? e.Message : "Check your connection and try again.", CloseButtonText = "OK", XamlRoot = XamlRoot, Background = Ui.B("Surf2") }.ShowAsync();
+        }
+    }
+
     private void Show(string title, string subtitle, string? thumb, IReadOnlyList<Song> songs, bool editable)
     {
         var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 24, Margin = new Thickness(0, 0, 0, 16) };
@@ -67,6 +84,12 @@ public sealed class CollectionPage : ScrollPage
             Services.Player.Queue.SetShuffle(true);
         }));
         buttons.Children.Add(SecondaryButton("Add to queue", Ui.Queue, () => { if (songs.Count > 0) Services.Player.Queue.Add(songs); }));
+        if (editable)
+        {
+            var group = Services.Library.GetPlaylist(_ref.Id)?.GroupCode;
+            buttons.Children.Add(SecondaryButton(group == null ? "Share with friends" : "Copy group link", Ui.Share, () => Share()));
+            if (group != null) buttons.Children.Add(SecondaryButton("Leave group", Ui.Close, async () => { await Services.Groups.Leave(_ref.Id); Services.NotifyLibraryChanged(); }));
+        }
         if (editable)
             buttons.Children.Add(SecondaryButton("Delete", Ui.Delete, () =>
             {
