@@ -19,6 +19,24 @@ public sealed class MainWindow : Window
     private readonly NowPlayingView _now = new() { Visibility = Visibility.Collapsed };
     private readonly Dictionary<string, (Button Button, Type Page)> _items = [];
     private bool _compact;
+    private LoginView? _login;
+
+    public static MainWindow Main => _instance!;
+
+    /// <summary>First run, or Log in from Settings.</summary>
+    public void ShowLogin()
+    {
+        if (_login != null) return;
+        _login = new LoginView();
+        Grid.SetRowSpan(_login, 2); Grid.SetColumnSpan(_login, 2);
+        _root.Children.Add(_login);
+        _login.Finished += ok =>
+        {
+            _root.Children.Remove(_login);
+            _login = null;
+            if (ok) _ = Services.Syncer.Run();
+        };
+    }
 
     public MainWindow()
     {
@@ -59,6 +77,8 @@ public sealed class MainWindow : Window
         Go("Home");
         ApplyTheme();
         _ = new Smtc(this);
+        if (Services.IdStore.State == Mero.Core.Sync.SyncState.Never && Services.IdStore.Account() == null) ShowLogin();
+        Services.Syncer.Start(DispatcherQueue);
     }
 
     private void BuildRail()

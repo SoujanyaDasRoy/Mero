@@ -11,6 +11,8 @@ public sealed class SettingsPage : ScrollPage
     public SettingsPage()
     {
         Body.Children.Add(Ui.Header("Settings"));
+        Body.Children.Add(Ui.Section("Mero ID"));
+        Body.Children.Add(new MeroIdSettings());
         Appearance();
         Sound();
         About();
