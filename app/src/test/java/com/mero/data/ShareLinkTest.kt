@@ -24,6 +24,16 @@ class ShareLinkTest {
         assertNull(parseYouTubeLink("https://soujanyadasroy.github.io/song/"))
     }
 
+    @Test fun `a computer's login link carries its code and key`() {
+        val key = "B" + "A".repeat(86)
+        assertEquals(LoginLink("Ab3dEf5H", key), ShareLink.parseLogin("https://meroapp.pages.dev/login/Ab3dEf5H#$key"))
+        assertEquals(LoginLink("Ab3dEf5H", null), ShareLink.parseLogin("https://meroapp.pages.dev/login/Ab3dEf5H"))
+        assertEquals(LoginLink("Ab3dEf5H", null), ShareLink.parseLogin("https://meroapp.pages.dev/login/Ab3dEf5H#nonsense"))
+        assertNull(ShareLink.parseLogin("https://meroapp.pages.dev/login/short"))
+        assertNull(ShareLink.parseLogin("https://evil.example/login/Ab3dEf5H#$key"))
+        assertNull(ShareLink.parseLogin("https://meroapp.pages.dev/g/Ab3dEf5H"))
+    }
+
     @Test fun `a song short link is read back as that song`() {
         assertEquals("https://meroapp.pages.dev/s/$id", ShareLink.shortSong(id))
         assertEquals(YouTubeLink(id, null), parseYouTubeLink(ShareLink.shortSong(id)!!))

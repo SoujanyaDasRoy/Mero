@@ -16,7 +16,9 @@ class GroupSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
 
     override suspend fun doWork(): Result {
         // Failures are retried on the next run; a failed run is not worth WorkManager's backoff.
-        (applicationContext as MeroApplication).container.groupSync.syncAll()
+        val container = (applicationContext as MeroApplication).container
+        container.groupSync.syncAll()
+        container.startMeroId()
         return Result.success()
     }
 

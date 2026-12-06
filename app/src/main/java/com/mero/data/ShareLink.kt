@@ -40,6 +40,16 @@ object ShareLink {
     /** The group code in a link made by [shortGroup]; null for anything else. */
     fun parseGroup(url: String): String? = codeAfter("g", url)
 
+    /**
+     * A computer's "Log in with your phone" link, https://<short host>/login/<code>#<its public key>: the code,
+     * and the key after the "#" (null if the link has none, as when the code was typed). Null for anything else.
+     */
+    fun parseLogin(url: String): LoginLink? {
+        val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return null
+        val code = codeAfter("login", url) ?: return null
+        return LoginLink(code, uri.fragment?.takeIf { it.matches(Regex("B[A-Za-z0-9_-]{86}")) })
+    }
+
     /** Reads a link made by [shortPlaylist]; null for anything else. */
     fun parseShortPlaylist(url: String): ShortPlaylistLink? = codeAfter("p", url)?.let { ShortPlaylistLink(it) }
 
@@ -85,3 +95,6 @@ object ShareLink {
         return PlaylistLink(name, ids.distinct())
     }
 }
+
+/** A computer asking to be logged in by this phone. [publicKey] is null when only the code is known. */
+data class LoginLink(val code: String, val publicKey: String?)

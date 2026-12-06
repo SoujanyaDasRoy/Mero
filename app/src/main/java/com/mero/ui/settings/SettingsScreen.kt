@@ -415,6 +415,10 @@ fun SettingsScreen(
             }
 
             item {
+                SettingsGroup("Mero ID") { MeroIdRows() }
+            }
+
+            item {
                 SettingsGroup("Library") {
                     PreferenceRow(
                         Icons.Rounded.CloudDownload,

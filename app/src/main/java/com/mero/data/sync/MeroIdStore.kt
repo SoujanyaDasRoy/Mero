@@ -93,6 +93,11 @@ class MeroIdStore(context: Context, private val box: SecretBox, name: String = "
         get() = prefs.getLong("synced", 0)
         set(v) = prefs.edit().putLong("synced", v).apply()
 
+    /** Whether the person has seen the one-time "your library now syncs" notice. */
+    var noticed: Boolean
+        get() = prefs.getBoolean("noticed", false)
+        set(v) = prefs.edit().putBoolean("noticed", v).apply()
+
     /** Shown in Settings: why the last sync didn't finish, or null. */
     var lastError: String?
         get() = prefs.getString("error", null)

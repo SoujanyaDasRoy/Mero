@@ -73,7 +73,7 @@ internal fun BackupRows() {
             val ok = withContext(Dispatchers.IO) {
                 runCatching {
                     container.checkpointDatabase()
-                    context.contentResolver.openOutputStream(uri)!!.use { Backup.write(context, it) }
+                    context.contentResolver.openOutputStream(uri)!!.use { Backup.write(context, it, container.meroId.recoveryCode()) }
                 }.isSuccess
             }
             message = if (ok) "Saved. Keep that file somewhere safe: it has your whole library." else "Couldn't save the backup."
