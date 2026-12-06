@@ -89,5 +89,24 @@ public sealed class SettingsPage : ScrollPage
         Body.Children.Add(Ui.Section("About"));
         Body.Children.Add(Ui.Text("Mero for Windows · free and ad-free · GPL-3.0", 14, null, "OnSurfVar"));
         Body.Children.Add(Ui.Text("Music streams anonymously from YouTube Music. There is no Google sign-in.", 14, null, "OnSurfVar", 2));
+        Body.Children.Add(Ui.Text("Version " + Updater.Version, 14, null, "OnSurfVar", 2));
+        if (!Updater.Installed) return;
+        var status = Ui.Text("", 14, null, "OnSurfVar", 2);
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        var btn = Ui.Chip("Check for updates", false, async () =>
+        {
+            status.Text = "Checking…";
+            try
+            {
+                var v = await Updater.CheckAsync();
+                if (v == null) { status.Text = "Mero is up to date."; return; }
+                status.Text = "Version " + v + " is ready.";
+                row.Children.Add(Ui.Chip("Restart to update", true, Updater.ApplyAndRestart));
+            }
+            catch (Exception e) { status.Text = "Could not check: " + e.Message; }
+        });
+        row.Children.Add(btn);
+        Body.Children.Add(row);
+        Body.Children.Add(status);
     }
 }
