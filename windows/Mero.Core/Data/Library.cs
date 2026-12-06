@@ -176,6 +176,12 @@ public sealed class Library(Db db)
     public List<PlayEvent> OwnPlayEventsSince(long fromMs) =>
         Db.Query($"SELECT {PlayCols} FROM play_events WHERE device IS NULL AND finalized = 1 AND started_at_ms >= $0", ReadPlay, fromMs);
 
+    /// <summary>Every finished play from every device, the material for taste.</summary>
+    public List<PlayEvent> AllPlayEventsSince(long fromMs) =>
+        Db.Query($"SELECT {PlayCols} FROM play_events WHERE finalized = 1 AND started_at_ms >= $0", ReadPlay, fromMs);
+
+    public Song? SongById(string id) => GetSong(id);
+
     public List<PlayEvent> LastPlayEvents(int n) =>
         Db.Query($"SELECT {PlayCols} FROM play_events ORDER BY started_at_ms DESC LIMIT $0", ReadPlay, n);
 

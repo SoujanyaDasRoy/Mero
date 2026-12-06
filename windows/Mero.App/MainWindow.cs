@@ -19,6 +19,7 @@ public sealed class MainWindow : Window
     private readonly NowPlayingView _now = new() { Visibility = Visibility.Collapsed };
     private readonly Dictionary<string, (Button Button, Type Page)> _items = [];
     private bool _compact;
+    private Autoplay? _autoplay;
     private LoginView? _login;
 
     public static MainWindow Main => _instance!;
@@ -77,6 +78,7 @@ public sealed class MainWindow : Window
         Go("Home");
         ApplyTheme();
         _ = new Smtc(this);
+        _autoplay = new Autoplay(DispatcherQueue);
         if (Services.IdStore.State == Mero.Core.Sync.SyncState.Never && Services.IdStore.Account() == null) ShowLogin();
         Services.Syncer.Start(DispatcherQueue);
     }

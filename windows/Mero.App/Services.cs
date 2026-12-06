@@ -15,6 +15,7 @@ public static class Services
     public static InnerTubeClient Yt { get; private set; } = null!;
     public static LyricsRepository Lyrics { get; private set; } = null!;
     public static PlayerEngine Player { get; private set; } = null!;
+    public static RadioService Radio { get; private set; } = null!;
     public static AudioCache Cache { get; private set; } = null!;
     public static MeroIdStore IdStore { get; private set; } = null!;
     public static IMeroIdApi IdApi { get; private set; } = null!;
@@ -41,6 +42,7 @@ public static class Services
         Library = new Library(Db);
         Yt = InnerTubeClient.Create();
         Lyrics = LyricsRepository.Create();
+        Radio = new RadioService(Yt);
         Cache = new AudioCache(Path.Combine(DataDir, "cache"), new StreamResolver(), pinnedDirectory: Path.Combine(DataDir, "downloads"));
         Player = new PlayerEngine(Cache, new PlayRecorder(Library));
         var roaming = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Mero");
