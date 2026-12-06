@@ -505,7 +505,7 @@ private fun MeroContent(
      * before you can start.
      */
     var lastSearchAt by remember { mutableLongStateOf(0L) }
-    var libraryTab by remember { mutableStateOf("Liked") }
+    var libraryTab by remember { mutableStateOf("Playlists") }
     /** Set when a full screen was opened from the expanded player. */
     var cameFromPlayer by remember { mutableStateOf(false) }
     var homeSections by remember { mutableStateOf(emptyList<HomeSection>()) }
@@ -1081,6 +1081,43 @@ private fun MeroContent(
     val opened = openedAudio?.collectAsStateWithLifecycle()?.value
     var incomingPlaylist by remember { mutableStateOf<com.mero.data.PlaylistLink?>(null) }
     var incomingGroup by remember { mutableStateOf<Pair<String, com.mero.data.GroupPreview>?>(null) }
+    var incomingLogin by remember { mutableStateOf<com.mero.data.LoginLink?>(null) }
+    var showMeroIdNotice by remember { mutableStateOf(false) }
+    // The update makes the Mero ID in the background; tell the person once, when it exists.
+    LaunchedEffect(Unit) {
+        val store = container.meroIdStore
+        repeat(30) {
+            if (store.noticed) return@LaunchedEffect
+            if (store.state == com.mero.data.sync.MeroIdStore.State.ON) {
+                showMeroIdNotice = true
+                return@LaunchedEffect
+            }
+            if (store.state == com.mero.data.sync.MeroIdStore.State.OFF) return@LaunchedEffect
+            kotlinx.coroutines.delay(2000)
+        }
+    }
+    if (showMeroIdNotice) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { },
+            title = { androidx.compose.material3.Text("Your library now follows you") },
+            text = {
+                androidx.compose.material3.Text(
+                    "Mero made you a Mero ID. Your likes, playlists and listening taste are copied, encrypted, so " +
+                        "another phone or the Mero app on a computer can have them too. Nothing is lost or replaced, " +
+                        "and Mero works the same without it. Turn it off any time in Settings > Mero ID.",
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    container.meroIdStore.noticed = true
+                    showMeroIdNotice = false
+                }) { androidx.compose.material3.Text("Got it") }
+            },
+        )
+    }
+    incomingLogin?.let { link ->
+        com.mero.ui.settings.ApproveLoginDialog(link.code, link.publicKey, onDone = { incomingLogin = null })
+    }
     incomingGroup?.let { (code, group) ->
         val n = group.songIds.size
         androidx.compose.material3.AlertDialog(
@@ -1196,6 +1233,12 @@ private fun MeroContent(
     LaunchedEffect(opened, connection.controller != null) {
         val uri = opened ?: return@LaunchedEffect
         if (connection.controller == null) return@LaunchedEffect
+        // A computer asking to log in to this phone's Mero ID (its QR).
+        com.mero.data.ShareLink.parseLogin(uri.toString())?.let { link ->
+            incomingLogin = link
+            onOpenedHandled()
+            return@LaunchedEffect
+        }
         // A group playlist link: join it, or keep a copy.
         com.mero.data.ShareLink.parseGroup(uri.toString())?.let { code ->
             val existing = playlists.firstOrNull { it.groupCode == code }

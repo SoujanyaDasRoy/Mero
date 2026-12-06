@@ -99,6 +99,7 @@ class MainActivity : ComponentActivity() {
         container.settings.putLong(com.mero.data.SettingsStore.LAST_OPENED, System.currentTimeMillis())
         // Pick up what friends changed in group playlists while Mero was in the background.
         container.appScope.launch { container.groupSync.syncAll() }
+        container.appScope.launch { container.startMeroId() }
     }
 
     private fun wantsUpdate(intent: Intent?): Boolean =

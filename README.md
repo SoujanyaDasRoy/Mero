@@ -191,6 +191,7 @@ key, so installing over an older version keeps everything.
 - **No ads, no analytics, no tracking.**
 - The photo picker gives Mero only the one picture you choose; storage permission is never requested.
 - **Sharing a playlist is the one thing that leaves your phone:** its name, its song ids and, if you chose one, its cover are stored on Mero's own share site (Cloudflare) for **30 days**, then deleted automatically. Nothing about you, and no account, is sent. If the site can't be reached, Mero sends a long link that carries the songs itself.
+- **Mero ID (optional, phone 1.14+ and Windows)** keeps your likes, playlists and play history in step between your devices. It is not a Google account and uses no email. Everything is encrypted on your device with a key made from your recovery code; the share site only holds encrypted blobs it cannot read. Turn it off any time and your library stays where it is.
 - **Group playlists** are kept on the same site so everyone's copy stays the same: the name, the song ids and the cover. Nothing about the people in a group is stored, and there's no member list. Leaving a group keeps your songs as an ordinary playlist.
 
 ---

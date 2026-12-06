@@ -62,8 +62,7 @@ rotate immediately:
 
 `meroapp.pages.dev` (code in `docs/share-site/cloudflare`) stores playlists people chose to share: a name,
 YouTube video ids and an optional cover picture. Shared copies expire after 30 days; group playlists are kept
-so members' phones stay in step. There are no accounts and nothing about the people involved is stored. A
-playlist's random 8-character code is the only key, so anyone holding a group link can add and remove songs
+so members' phones stay in step. Nothing about the people involved is stored with them. A playlist's random 8-character code is the only key, so anyone holding a group link can add and remove songs
 in it. Treat a group link like a door key: send it only to people who should edit that playlist.
 
 Every endpoint validates what it receives (video id format, name length, JPEG header, sizes counted as the
@@ -71,6 +70,20 @@ body arrives, at most 1,000 steps per request). Writes are rate-limited per send
 300 change requests, 30 covers). A sender is counted by a salted hash of their address, bucket and hour; the
 address is never stored and the counters are deleted after the hour. The salt is a Cloudflare secret
 (`LIMIT_SALT`), not in this repository.
+
+**Mero ID and library sync.** A Mero ID is a recovery code made on the phone, and later, if the person picks
+them, a username and a PIN or password. The site never receives the recovery code, the PIN, or anything in the
+library in readable form:
+- The library is end-to-end encrypted on the device. The site stores encrypted items under random-looking slot
+  names, and sees only their sizes, counts and when they change.
+- For the PIN it stores an HMAC, keyed with a Cloudflare secret (`PEPPER`), of a key the device stretched from
+  the PIN; and the recovery code locked under the PIN, sealed again with `PEPPER`. A copy of the database
+  without that secret can't be used to try PINs. Every try is counted before it is checked; 10 wrong tries
+  lock PIN logins for an hour, doubling up to a week.
+- Session tokens are made on the device; the site keeps only their SHA-256.
+- "Log in with your phone" requests expire after 10 minutes. The computer's key travels in the part of the
+  link after `#`, which browsers never send, and the phone checks the key the site shows against it.
+- Deleting a Mero ID deletes its library, sessions and requests at once. Nothing else expires on its own.
 
 ## Reporting something real
 

@@ -2,4 +2,5 @@
 <!-- Android 11 and older. See data_extraction_rules.xml for why. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="spotify.xml" />
+    <exclude domain="sharedpref" path="meroid.xml" />
 </full-backup-content>

@@ -1,0 +1,82 @@
+using Mero.Core.Data;
+using Mero.Core.Groups;
+using Mero.Core.Music;
+using Mero.Core.Playback;
+using Mero.Core.Sync;
+
+namespace Mero.App;
+
+/// <summary>The app's few long-lived objects, built once at start (the phone's AppContainer).</summary>
+public static class Services
+{
+    public static string DataDir { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Mero");
+
+    public static Db Db { get; private set; } = null!;
+    public static Library Library { get; private set; } = null!;
+    public static InnerTubeClient Yt { get; private set; } = null!;
+    public static LyricsRepository Lyrics { get; private set; } = null!;
+    public static FileCovers Covers { get; private set; } = null!;
+    public static PlayerEngine Player { get; private set; } = null!;
+    public static GroupSync Groups { get; private set; } = null!;
+    public static RadioService Radio { get; private set; } = null!;
+    public static AudioCache Cache { get; private set; } = null!;
+    public static MeroIdStore IdStore { get; private set; } = null!;
+    public static IMeroIdApi IdApi { get; private set; } = null!;
+    public static MeroId Id { get; private set; } = null!;
+    public static SyncScheduler Syncer { get; private set; } = null!;
+    public static string DeviceName => Environment.MachineName + " (Windows)";
+
+    /// <summary>Raised on the UI thread after a local change to likes or playlists, so open screens redraw.</summary>
+    public static event Action? LibraryChanged;
+    public static void NotifyLibraryChanged(bool quiet = false)
+    {
+        // quiet: the change came from a sync, so it must not schedule another one
+        if (quiet) { _quiet = true; try { LibraryChanged?.Invoke(); } finally { _quiet = false; } }
+        else LibraryChanged?.Invoke();
+    }
+
+    private static bool _quiet;
+    public static bool IsQuiet => _quiet;
+
+    /// <summary>Title, artist and cover for songs known only by id (a friend added them to a group playlist).</summary>
+    private static async Task<IReadOnlyList<Song>> ResolveSongs(IReadOnlyList<string> ids)
+    {
+        using var gate = new SemaphoreSlim(4);
+        var found = await Task.WhenAll(ids.Select(async id =>
+        {
+            await gate.WaitAsync();
+            try { return (await Yt.Radio(id)).Songs.FirstOrDefault(s => s.Id == id); }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException) { return null; }
+            finally { gate.Release(); }
+        }));
+        return found.Where(s => s != null).Select(s => s!).ToList();
+    }
+
+    public static void Start()
+    {
+        Directory.CreateDirectory(DataDir);
+        Db = Db.Open(Path.Combine(DataDir, "library.db"));
+        Library = new Library(Db);
+        Yt = InnerTubeClient.Create();
+        Lyrics = LyricsRepository.Create();
+        Radio = new RadioService(Yt);
+        Cache = new AudioCache(Path.Combine(DataDir, "cache"), new StreamResolver(), pinnedDirectory: Path.Combine(DataDir, "downloads"));
+        Player = new PlayerEngine(Cache, new PlayRecorder(Library));
+        var roaming = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Mero");
+        IdStore = new MeroIdStore(Path.Combine(roaming, "mero-id.json"), new DpapiBox());
+        // MERO_SITE points a development build at a local copy of the site (wrangler pages dev).
+        IdApi = Environment.GetEnvironmentVariable("MERO_SITE") is { Length: > 0 } site
+            ? new HttpMeroIdApi(new HttpClient { BaseAddress = new Uri(site), Timeout = TimeSpan.FromSeconds(30) })
+            : HttpMeroIdApi.Create();
+        Covers = new FileCovers(Path.Combine(DataDir, "covers"));
+        var state = new LibraryState(Library, Covers, () => IdStore.DeviceId);
+        var sync = new LibrarySync(Library, IdApi, state, IdStore);
+        Id = new MeroId(IdApi, IdStore, Library, sync, () => DeviceName);
+        var groupSite = Environment.GetEnvironmentVariable("MERO_SITE") is { Length: > 0 } g ? new Uri(g) : null;
+        Groups = new GroupSync(Library, HttpGroupApi.Create(groupSite), ResolveSongs, Covers.Save);
+        Syncer = new SyncScheduler(sync);
+        var gains = Library.GetString("eq_gains", "").Split(',', StringSplitOptions.RemoveEmptyEntries);
+        var saved = gains.Length == 10 ? gains.Select(g => float.TryParse(g, out var v) ? v : 0f).ToList() : EqPresets.Presets.GetValueOrDefault(Library.GetString("eq_preset", "Flat"))?.Select(g => (float)g).ToList();
+        if (saved != null) Player.SetEqualizer(saved, float.TryParse(Library.GetString("eq_preamp", "0"), out var pre) ? pre : 0f);
+    }
+}

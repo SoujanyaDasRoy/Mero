@@ -72,7 +72,7 @@ export async function overLimit(env, request, bucket, max) {
   return row.n > max;
 }
 
-export const LIMITS = { create: 30, steps: 300, cover: 30 };
+export const LIMITS = { create: 30, steps: 300, cover: 30, idCreate: 20, idLogin: 60, idPin: 20, loginCreate: 20 };
 
 export function busy() {
   return json({ error: "busy" }, 429);

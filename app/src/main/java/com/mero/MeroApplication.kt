@@ -57,7 +57,7 @@ import java.util.Locale
  * dependency would cost more than it saves. See docs/architecture.md,
  * "Why a hand-written DI container".
  */
-class AppContainer(context: Context) {
+class AppContainer(private val context: Context) {
 
     private val database: MeroDatabase by lazy {
         // An older database is copied aside before Room migrates it, so a migration that goes wrong
@@ -120,6 +120,59 @@ class AppContainer(context: Context) {
             saveCover = { playlistId, bytes -> com.mero.data.PlaylistCovers.saveBytes(context.applicationContext, playlistId, bytes) },
             coverForUpload = com.mero.data.PlaylistCovers::forUpload,
         )
+    }
+
+    // --- Mero ID and library sync (see data/sync) ---
+
+    val meroIdStore: com.mero.data.sync.MeroIdStore by lazy {
+        com.mero.data.sync.MeroIdStore(context.applicationContext, com.mero.data.sync.KeystoreBox())
+    }
+
+    val librarySync: com.mero.data.sync.LibrarySync by lazy {
+        com.mero.data.sync.LibrarySync(
+            database.dao(),
+            com.mero.data.sync.HttpMeroIdApi,
+            com.mero.data.sync.LibraryState(context.applicationContext, database.dao(), settings) { meroIdStore.deviceId },
+            meroIdStore,
+        )
+    }
+
+    val meroId: com.mero.data.sync.MeroId by lazy {
+        com.mero.data.sync.MeroId(
+            com.mero.data.sync.HttpMeroIdApi, meroIdStore, database.dao(), librarySync,
+            deviceName = { android.os.Build.MODEL?.takeIf { it.isNotBlank() } ?: "Phone" },
+        )
+    }
+
+    private val librarySyncDebouncer by lazy { com.mero.Debouncer(appScope, 45_000) { librarySync.sync() } }
+
+    /**
+     * Library sync after a quiet moment: any change to what is synced asks for one, so a like or a new
+     * playlist reaches the other devices within about a minute. Watching the tables means no screen has to
+     * remember to ask. Does nothing until the Mero ID exists.
+     */
+    fun watchLibraryForSync() {
+        database.invalidationTracker.addObserver(
+            object : androidx.room.InvalidationTracker.Observer(arrayOf("songs", "playlists", "playlist_songs", "smart_playlists", "play_events")) {
+                override fun onInvalidated(tables: Set<String>) {
+                    if (meroIdStore.state == com.mero.data.sync.MeroIdStore.State.ON) librarySyncDebouncer.request("library")
+                }
+            },
+        )
+    }
+
+    /**
+     * On the first start after the update this makes the Mero ID and copies the library in, with nothing for
+     * the person to do. A backup restored since the last start brings its own Mero ID; this phone joins it.
+     */
+    suspend fun startMeroId() {
+        com.mero.data.Backup.restoredRecoveryCode(context.applicationContext)?.let { code ->
+            val joined = meroId.adoptRestored(code)
+            val unknown = joined.exceptionOrNull() is com.mero.data.sync.UnknownCode // that Mero ID was deleted since the backup
+            if (joined.isSuccess || unknown) com.mero.data.Backup.clearRestoredRecoveryCode(context.applicationContext)
+            if (!unknown) return
+        }
+        meroId.ensureAndSync()
     }
 
     val ytDlpApi: YtDlpPlayerApi by lazy { YtDlpPlayerApi(context.applicationContext) }
@@ -230,6 +283,7 @@ class MeroApplication : Application(), SingletonImageLoader.Factory {
         CoroutineScope(Dispatchers.IO).launch { container.ytDlpApi.prepare() }
         container.outputRoute.start()
         CoroutineScope(Dispatchers.IO).launch { container.libraryRepository.tidyPlayEvents() }
+        container.watchLibraryForSync()
         com.mero.data.SongReminderWorker.schedule(this)
         com.mero.data.GroupSyncWorker.schedule(this)
         com.mero.data.UpdateCheckWorker.schedule(this)

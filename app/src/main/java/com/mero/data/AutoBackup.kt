@@ -83,7 +83,7 @@ object AutoBackup {
                 (tree.findFile(FILE) ?: tree.createFile("application/zip", FILE))?.uri ?: return@withContext false
             }
             container.checkpointDatabase()
-            temp.outputStream().use { Backup.write(context, it) }
+            temp.outputStream().use { Backup.write(context, it, container.meroId.recoveryCode()) }
             val out = context.contentResolver.openOutputStream(target, "wt") ?: return@withContext false
             out.use { sink -> temp.inputStream().use { it.copyTo(sink) } }
             settings.putLong(SettingsStore.BACKUP_LAST, System.currentTimeMillis())

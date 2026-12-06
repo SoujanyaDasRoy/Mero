@@ -18,3 +18,6 @@ build/
 
 # Kotlin compiler daemon session files — build output, not source
 .kotlin/
+
+windows/publish/
+windows/Releases/

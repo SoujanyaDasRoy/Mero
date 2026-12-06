@@ -44,7 +44,12 @@ class PlayerConnection {
     fun play(songs: List<Song>, startIndex: Int) {
         val c = controller ?: return
         if (songs.isEmpty()) return
-        c.setMediaItems(songs.map(::mediaItemFor), startIndex.coerceIn(songs.indices), 0L)
+        // What has been played stays in front, so Previous goes back to it from anywhere. Not with shuffle on:
+        // the shuffle order covers the whole timeline and would deal the old songs out again as upcoming.
+        val played = if (c.shuffleModeEnabled || c.mediaItemCount == 0) emptyList()
+        else (0..c.currentMediaItemIndex.coerceAtMost(c.mediaItemCount - 1)).map(c::getMediaItemAt)
+        val q = queueWithHistory(played, songs.map(::mediaItemFor), startIndex) { it.mediaId }
+        c.setMediaItems(q.items, q.startIndex, 0L)
         c.prepare()
         c.play()
     }

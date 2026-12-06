@@ -22,12 +22,29 @@ object Backup {
     private val PREFS = listOf("settings", "quality", "search")
     private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
 
-    fun write(context: Context, out: OutputStream) {
+    /** The recovery code of the Mero ID, kept in the backup so restoring it gets back in (see MeroId). */
+    private const val RECOVERY = "meroid/recovery.txt"
+    private const val RESTORED_RECOVERY = "restored-recovery.txt"
+
+    /** A recovery code found in the last restored backup and not yet used, or null. */
+    fun restoredRecoveryCode(context: Context): String? =
+        File(context.filesDir, RESTORED_RECOVERY).takeIf { it.exists() }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun clearRestoredRecoveryCode(context: Context) {
+        File(context.filesDir, RESTORED_RECOVERY).delete()
+    }
+
+    fun write(context: Context, out: OutputStream, recoveryCode: String? = null) {
         ZipOutputStream(out).use { zip ->
             fun add(name: String, file: File) {
                 if (!file.exists()) return
                 zip.putNextEntry(ZipEntry(name))
                 file.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+            if (recoveryCode != null) {
+                zip.putNextEntry(ZipEntry(RECOVERY))
+                zip.write(recoveryCode.toByteArray())
                 zip.closeEntry()
             }
             add(DB, context.getDatabasePath(DB))
@@ -46,10 +63,13 @@ object Backup {
     fun restore(context: Context, input: InputStream, currentDbVersion: Int, beforeWrite: () -> Unit = {}): Boolean {
         val entries = HashMap<String, ByteArray>()
         val covers = HashMap<String, ByteArray>()
+        var recovery: String? = null
         ZipInputStream(input).use { zip ->
             while (true) {
                 val e = zip.nextEntry ?: break
-                if (e.name == DB || (e.name.startsWith("prefs/") && e.name.removePrefix("prefs/").removeSuffix(".xml") in PREFS)) {
+                if (e.name == RECOVERY) {
+                    recovery = String(zip.readBytes().take(100).toByteArray()).trim()
+                } else if (e.name == DB || (e.name.startsWith("prefs/") && e.name.removePrefix("prefs/").removeSuffix(".xml") in PREFS)) {
                     entries[e.name] = zip.readBytes()
                 } else if (e.name.startsWith("covers/") && PlaylistCovers.isSafeName(e.name.removePrefix("covers/"))) {
                     // Only a plain file name: an entry like "covers/../x" fails the check and is ignored.
@@ -76,6 +96,8 @@ object Backup {
         dir.listFiles()?.forEach { it.delete() }
         if (covers.isNotEmpty()) dir.mkdirs()
         covers.forEach { (name, bytes) -> File(dir, name).writeBytes(bytes) }
+        // The restored library is the one this phone now has: it joins the Mero ID the backup was made under.
+        recovery?.let { File(context.filesDir, RESTORED_RECOVERY).writeText(it) }
         return true
     }
 

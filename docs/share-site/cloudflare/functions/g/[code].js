@@ -21,5 +21,7 @@ export async function onRequestGet({ params, env, request }) {
     image: group.has_cover ? `${origin}/c/g/${params.code}.jpg` : origin + "/logo.png",
     heading: group.name,
     line: `${count}. Get Mero 1.15 or newer to join and add songs together.`,
+    // On a PC with Mero for Windows installed, this opens the app (it registers mero:// when installed).
+    action: { href: `mero://g/${params.code}`, label: "On a PC? Open in Mero for Windows" },
   });
 }
