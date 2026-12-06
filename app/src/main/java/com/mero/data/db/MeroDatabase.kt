@@ -78,6 +78,21 @@ data class PlayEventEntity(
     val restarted: Boolean,
     /** False while it is still playing, or if the process died before it ended. */
     val finalized: Boolean,
+    /** Null for a play on this phone; another device's id for a play synced from it (Mero ID). */
+    val device: String? = null,
+)
+
+/**
+ * What the share site holds for each library-sync slot, as far as this phone knows: the hash of the item's
+ * content. Sync compares the library as it is now with this, and sends only what differs.
+ */
+@Entity(tableName = "sync_state")
+data class SyncStateEntity(
+    @PrimaryKey val slot: String,
+    /** What the slot holds, so a deletion can be sent as a tombstone that names it. */
+    val kind: String,
+    val key: String,
+    val hash: String,
 )
 
 /**
@@ -133,6 +148,13 @@ data class SmartPlaylistEntity(
     val minPlayCount: Int = 0,
     val artistFilter: String = "",
     val createdAt: Long,
+)
+
+/** One song in one playlist, with the song, for library sync. */
+data class PlaylistEntryRow(
+    val playlistId: String,
+    val position: Int,
+    @Embedded val song: SongEntity,
 )
 
 /** A playlist plus the count and cover art the list screen needs, in one query. */
@@ -433,6 +455,47 @@ interface MeroDao {
     )
     fun playlistSongs(playlistId: String): Flow<List<SongEntity>>
 
+    // --- library sync ---
+
+    @Query("SELECT * FROM sync_state")
+    suspend fun syncState(): List<SyncStateEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putSyncState(rows: List<SyncStateEntity>)
+
+    @Query("DELETE FROM sync_state")
+    suspend fun clearSyncState()
+
+    @Query("SELECT * FROM songs WHERE liked = 1 AND sourceUri IS NULL")
+    suspend fun likedNow(): List<SongEntity>
+
+    @Query("SELECT * FROM songs WHERE downloadedAt IS NOT NULL AND sourceUri IS NULL")
+    suspend fun downloadedNow(): List<SongEntity>
+
+    @Query("SELECT * FROM playlists")
+    suspend fun playlistsNow(): List<PlaylistEntity>
+
+    @Query(
+        "SELECT ps.playlistId AS playlistId, ps.position AS position, s.* FROM playlist_songs ps " +
+            "JOIN songs s ON s.id = ps.songId WHERE s.sourceUri IS NULL",
+    )
+    suspend fun playlistEntriesNow(): List<PlaylistEntryRow>
+
+    @Query("SELECT * FROM smart_playlists")
+    suspend fun smartPlaylistsNow(): List<SmartPlaylistEntity>
+
+    @Query("SELECT * FROM play_events WHERE device IS NULL AND finalized = 1 AND startedAtMs >= :fromMs")
+    suspend fun ownPlayEventsSince(fromMs: Long): List<PlayEventEntity>
+
+    @Query("DELETE FROM play_events WHERE device = :device AND startedAtMs >= :fromMs AND startedAtMs < :toMs")
+    suspend fun deleteDevicePlays(device: String, fromMs: Long, toMs: Long)
+
+    @Insert
+    suspend fun insertPlayEvents(events: List<PlayEventEntity>)
+
+    @Query("DELETE FROM playlist_songs WHERE playlistId = :playlistId AND songId = :songId")
+    suspend fun deletePlaylistSong(playlistId: String, songId: String)
+
     @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_songs WHERE playlistId = :playlistId")
     suspend fun nextPositionIn(playlistId: String): Int
 
@@ -488,7 +551,7 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
  * [ALL_MIGRATIONS] and a schema file in app/schemas (the build writes it); MigrationChainTest fails
  * if either is missing, because a database that cannot be migrated is a library wiped on update.
  */
-const val DB_VERSION = 9
+const val DB_VERSION = 10
 
 @Database(
     entities = [
@@ -499,6 +562,7 @@ const val DB_VERSION = 9
         SmartPlaylistEntity::class,
         PlayEventEntity::class,
         GroupOutboxEntity::class,
+        SyncStateEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
@@ -599,6 +663,14 @@ val MIGRATION_8_9 = object : Migration(8, 9) {
     }
 }
 
+/** Library sync (Mero ID): where a play came from, and what the share site holds. Nothing existing changes. */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE play_events ADD COLUMN device TEXT")
+        db.execSQL("CREATE TABLE IF NOT EXISTS sync_state (slot TEXT NOT NULL PRIMARY KEY, kind TEXT NOT NULL, key TEXT NOT NULL, hash TEXT NOT NULL)")
+    }
+}
+
 /** Every migration, oldest first. The database is opened with exactly these; nothing is ever dropped to fit. */
 val ALL_MIGRATIONS: Array<Migration> = arrayOf(
     MIGRATION_1_2,
@@ -609,4 +681,5 @@ val ALL_MIGRATIONS: Array<Migration> = arrayOf(
     MIGRATION_6_7,
     MIGRATION_7_8,
     MIGRATION_8_9,
+    MIGRATION_9_10,
 )

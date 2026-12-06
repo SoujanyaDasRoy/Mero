@@ -197,7 +197,9 @@ class LibraryRepository(private val dao: MeroDao, private val useV2: () -> Boole
     fun playlist(playlistId: String): Flow<PlaylistEntity?> = dao.playlist(playlistId)
 
     suspend fun createPlaylist(name: String): String {
-        val id = "pl-" + System.currentTimeMillis().toString(36)
+        // Random as well as timed: with library sync, two devices making a playlist in the same millisecond
+        // must not get the same id.
+        val id = "pl-" + System.currentTimeMillis().toString(36) + "-" + java.util.UUID.randomUUID().toString().take(6)
         dao.insertPlaylist(PlaylistEntity(id, name.trim(), System.currentTimeMillis()))
         return id
     }

@@ -16,10 +16,10 @@ import android.content.SharedPreferences
  * credentials and recent searches here. A second persistence mechanism for
  * eight booleans would be ceremony.
  */
-class SettingsStore(context: Context) {
+class SettingsStore(context: Context, name: String = "settings") {
 
     private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        context.applicationContext.getSharedPreferences(name, Context.MODE_PRIVATE)
 
     fun boolean(key: String, default: Boolean): Boolean = prefs.getBoolean(key, default)
 
@@ -28,6 +28,22 @@ class SettingsStore(context: Context) {
     }
 
     fun string(key: String, default: String): String = prefs.getString(key, default) ?: default
+
+    /** A stored value of whatever type, or null. For library sync, which copies preferences as they are. */
+    fun raw(key: String): Any? = prefs.all[key]
+
+    fun putRaw(key: String, value: Any?) {
+        prefs.edit().apply {
+            when (value) {
+                null -> remove(key)
+                is Boolean -> putBoolean(key, value)
+                is Int -> putInt(key, value)
+                is Long -> putLong(key, value)
+                is Float -> putFloat(key, value)
+                else -> putString(key, value.toString())
+            }
+        }.apply()
+    }
 
     /** Whether anything was ever stored, as opposed to falling back to a default. */
     fun has(key: String): Boolean = prefs.contains(key)
