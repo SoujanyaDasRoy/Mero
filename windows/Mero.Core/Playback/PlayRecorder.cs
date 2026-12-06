@@ -90,6 +90,7 @@ public sealed class PlayRecorder(Library library, Func<long>? clock = null)
     private void Write(Playback p)
     {
         if (p.ListenedMs <= 0 && p.Anchor == null) return; // never actually heard
+        if (LocalSongs.IsLocal(p.Song.Id)) return; // a file on this PC is not taste, and never leaves it
         library.InsertPlayEvent(new PlayEvent(p.Song.Id, p.Song.ArtistKey(), p.StartedAt, p.ListenedMs, p.DurationMs, p.Origin, p.Restarted, true));
     }
 }

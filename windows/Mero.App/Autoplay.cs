@@ -17,7 +17,7 @@ public sealed class Autoplay
     {
         var p = Services.Player;
         var cur = p.Current;
-        if (cur == null || p.Status != PlayerStatus.Playing || p.Queue.PeekNext() != null || p.Queue.Repeat != RepeatMode.Off) return;
+        if (cur == null || Mero.Core.Data.LocalSongs.IsLocal(cur.Id) || p.Status != PlayerStatus.Playing || p.Queue.PeekNext() != null || p.Queue.Repeat != RepeatMode.Off) return;
         if (_extendedFor == cur.Id) return;
         _extendedFor = cur.Id;
         try

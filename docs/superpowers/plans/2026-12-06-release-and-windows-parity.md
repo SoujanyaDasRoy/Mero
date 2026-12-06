@@ -87,8 +87,13 @@ Merging and releasing are separate things: merging puts the work on `main` (safe
 
 Each phase ends with something running, tested where logic has edge cases, and committed.
 
-- **9 Everyday library and listening:** resume; recently/most played; playlist description; smart playlists (rules
+- **9 Everyday library and listening (done, branch `windows-parity`):** resume; recently/most played; playlist description; smart playlists (rules
   from `SmartPlaylistRow`); On this PC; paste-a-link; lyrics tap/zoom/search; reconnect on network loss; keyboard shortcuts.
+  Built: Recent / Most played tabs, smart playlists (create, open, delete), playlist description + rename + remove-song, resume
+  (queue and spot, saved every 5 s), paste a YouTube link in Search, lyrics A−/A+/Ctrl+wheel and search with your own words,
+  On this PC (add files/folder, play in place, never synced), Open-with-Mero for audio files, Space / Ctrl+←→ / Ctrl+L / Ctrl+F,
+  retry when the network returns. "Resume after other audio" is **PC form**: WASAPI shared mode mixes with other apps, nothing pauses us.
+  Not done: file association registration (Open with works; double-click default does not).
 - **10 Import, share, export:** YouTube Music playlist import; Spotify import (own client id in Settings, like the phone);
   copy links; library export/import file.
 - **11 Home like the phone:** port the shelf builders from `HomeRepository`/`Recommender.kt`.

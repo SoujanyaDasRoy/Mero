@@ -10,7 +10,7 @@ namespace Mero.App;
 public static class SongMenus
 {
     /// <param name="removeFromPlaylist">Given inside one of your playlists: adds "Remove from this playlist".</param>
-    public static void Show(Song song, FrameworkElement anchor, Action? removeFromPlaylist = null)
+    public static void Show(Song song, FrameworkElement anchor, Action? removeFromPlaylist = null, string removeLabel = "Remove from this playlist")
     {
         var lib = Services.Library;
         var q = Services.Player.Queue;
@@ -24,16 +24,21 @@ public static class SongMenus
         m.Items.Add(pl);
         var liked = lib.IsLiked(song.Id);
         Add(m, liked ? "Remove from Liked" : "Like", liked ? Ui.HeartFill : Ui.Heart, () => { lib.ToggleLiked(song); Services.NotifyLibraryChanged(); });
-        var kept = Services.Cache.IsPinned(song.Id);
-        Add(m, kept ? "Remove download" : "Download", Ui.Download, () => _ = kept ? Unkeep(song) : Keep(song, anchor));
-        m.Items.Add(new MenuFlyoutSeparator());
-        if (removeFromPlaylist != null) Add(m, "Remove from this playlist", Ui.Delete, removeFromPlaylist);
-        Add(m, "Copy link", Ui.Share, () =>
+        var local = LocalSongs.IsLocal(song.Id); // a file on this PC: already offline, and has no link
+        if (!local)
         {
-            var pkg = new DataPackage();
-            pkg.SetText("https://music.youtube.com/watch?v=" + song.Id);
-            Clipboard.SetContent(pkg);
-        });
+            var kept = Services.Cache.IsPinned(song.Id);
+            Add(m, kept ? "Remove download" : "Download", Ui.Download, () => _ = kept ? Unkeep(song) : Keep(song, anchor));
+        }
+        m.Items.Add(new MenuFlyoutSeparator());
+        if (removeFromPlaylist != null) Add(m, removeLabel, Ui.Delete, removeFromPlaylist);
+        if (!local)
+            Add(m, "Copy link", Ui.Share, () =>
+            {
+                var pkg = new DataPackage();
+                pkg.SetText("https://music.youtube.com/watch?v=" + song.Id);
+                Clipboard.SetContent(pkg);
+            });
         m.ShowAt(anchor);
     }
 

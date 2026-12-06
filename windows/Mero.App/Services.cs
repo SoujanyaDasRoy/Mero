@@ -73,7 +73,7 @@ public static class Services
         Yt = InnerTubeClient.Create();
         Lyrics = LyricsRepository.Create();
         Radio = new RadioService(Yt);
-        Cache = new AudioCache(Path.Combine(DataDir, "cache"), new StreamResolver(), pinnedDirectory: Path.Combine(DataDir, "downloads"));
+        Cache = new AudioCache(Path.Combine(DataDir, "cache"), new StreamResolver(), pinnedDirectory: Path.Combine(DataDir, "downloads"), localPath: id => LocalSongs.IsLocal(id) ? Library.SourcePath(id) : null);
         Player = new PlayerEngine(Cache, new PlayRecorder(Library));
         var roaming = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Mero");
         IdStore = new MeroIdStore(Path.Combine(roaming, "mero-id.json"), new DpapiBox());

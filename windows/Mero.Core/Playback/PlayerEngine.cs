@@ -119,7 +119,7 @@ public sealed class PlayerEngine : IDisposable
         catch (Exception e)
         {
             if (cts.IsCancellationRequested) return;
-            Error = e is ExtractionFailed ? "Couldn't get this song from YouTube." : e is IOException or HttpRequestException ? "Couldn't download this song. Check your connection." : "This song couldn't be played.";
+            Error = e is FileNotFoundException ? "That file isn't on this computer any more." : e is ExtractionFailed ? "Couldn't get this song from YouTube." : e is IOException or HttpRequestException ? "Couldn't download this song. Check your connection." : "This song couldn't be played.";
             SetStatus(PlayerStatus.Failed);
         }
     }

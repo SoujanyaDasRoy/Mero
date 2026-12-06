@@ -27,13 +27,13 @@ public sealed class LibraryState(Library library, ICoverStore covers, Func<strin
     {
         var now = nowMs ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var items = new List<SyncItem>();
-        foreach (var (s, at) in library.LikedNow())
+        foreach (var (s, at) in library.LikedNow().Where(l => !LocalSongs.IsLocal(l.Song.Id)))
         {
             var o = SongJson(s);
             o["at"] = at;
             items.Add(new("like", s.Id, Json.Text(o)));
         }
-        foreach (var s in library.DownloadedNow()) items.Add(new("dl", s.Id, Json.Text(SongJson(s))));
+        foreach (var s in library.DownloadedNow().Where(s => !LocalSongs.IsLocal(s.Id))) items.Add(new("dl", s.Id, Json.Text(SongJson(s))));
         var playlists = library.Playlists();
         foreach (var p in playlists)
         {
@@ -45,7 +45,7 @@ public sealed class LibraryState(Library library, ICoverStore covers, Func<strin
                 items.Add(new("pl.cover", p.Id, Json.Text(new JsonObject { ["jpeg"] = SyncCrypto.B64(jpeg) })));
         }
         var grouped = playlists.Where(p => p.GroupCode != null).Select(p => p.Id).ToHashSet();
-        foreach (var e in library.PlaylistEntriesNow().Where(e => !grouped.Contains(e.PlaylistId)))
+        foreach (var e in library.PlaylistEntriesNow().Where(e => !grouped.Contains(e.PlaylistId) && !LocalSongs.IsLocal(e.Song.Id)))
         {
             var o = SongJson(e.Song);
             o["pos"] = e.Position;

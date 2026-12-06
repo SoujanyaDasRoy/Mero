@@ -1,4 +1,4 @@
-using Microsoft.UI.Windowing;
+﻿using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -23,10 +23,16 @@ public sealed class MainWindow : Window
     private Tray? _tray;
     private bool _quitting;
 
-    /// <summary>A mero://g/CODE link arrived: shows the window and asks before joining (a link from outside is never acted on blindly).</summary>
-    public void OpenLink(string link)
+    /// <summary>A mero://g/CODE link arrived (asks before joining: a link from outside is never acted on blindly), or an audio file to play.</summary>
+    public async void OpenLink(string link)
     {
         ShowFromTray();
+        if (!link.StartsWith("mero:", StringComparison.OrdinalIgnoreCase))
+        {
+            // "Open with Mero" on an audio file: it joins "On this PC" and plays.
+            if (await LocalImport.AddFiles([link]) is [{ } song, ..]) await Services.Player.PlayAsync([song], 0);
+            return;
+        }
         if (_root.XamlRoot != null) JoinDialog.Show(_root.XamlRoot, link);
     }
 
@@ -118,7 +124,7 @@ public sealed class MainWindow : Window
         Services.Syncer.Start(DispatcherQueue);
     }
 
-    /// <summary>Space plays and pauses (unless typing or on a button); Ctrl+arrows skip; Ctrl+L likes; Ctrl+F searches.</summary>
+    /// <summary>Space plays and pauses (unless typing); Ctrl+arrows skip; Ctrl+L likes; Ctrl+F searches.</summary>
     private void Shortcuts()
     {
         void Key(Windows.System.VirtualKey key, Windows.System.VirtualKeyModifiers mod, Action act)
@@ -127,6 +133,7 @@ public sealed class MainWindow : Window
             a.Invoked += (_, e) => { act(); e.Handled = true; };
             _root.KeyboardAccelerators.Add(a);
         }
+        _root.KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden; // no tooltip popping up beside the cursor
         var ctrl = Windows.System.VirtualKeyModifiers.Control;
         Key(Windows.System.VirtualKey.Right, ctrl, () => _ = Services.Player.NextAsync());
         Key(Windows.System.VirtualKey.Left, ctrl, () => _ = Services.Player.PreviousAsync());
@@ -135,10 +142,10 @@ public sealed class MainWindow : Window
             if (Services.Player.Current is { } s) { Services.Library.ToggleLiked(s); Services.NotifyLibraryChanged(); }
         });
         Key(Windows.System.VirtualKey.F, ctrl, () => { Go("Search"); if (_now.Visibility == Visibility.Visible) ToggleNow(); });
-        _root.KeyDown += (_, e) =>
+        // Preview: Space reaches here before a focused button would take it. Typing in a box keeps its spaces.
+        _root.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key != Windows.System.VirtualKey.Space || e.Handled) return;
-            if (e.OriginalSource is TextBox or AutoSuggestBox or PasswordBox or Button or Slider or ComboBox or NumberBox or RichEditBox) return;
+            if (e.Key != Windows.System.VirtualKey.Space || e.OriginalSource is TextBox or AutoSuggestBox or PasswordBox or ComboBox or NumberBox or RichEditBox) return;
             Services.Player.TogglePause();
             e.Handled = true;
         };

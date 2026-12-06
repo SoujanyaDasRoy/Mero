@@ -82,6 +82,32 @@ public sealed class Library(Db db)
     public List<Song> DownloadedNow() =>
         Db.Query($"SELECT {SongCols} FROM songs WHERE downloaded_at IS NOT NULL", r => ReadSong(r));
 
+    // --- On this PC ---
+
+    /// <summary>Adds (or refreshes) a file on this computer as a song; returns it.</summary>
+    public Song AddLocal(string path, string title, string artist, string album, int durationSec)
+    {
+        var song = new Song(LocalSongs.IdFor(path), title, artist, album, durationSec, null);
+        Db.Tx(() =>
+        {
+            Upsert(song);
+            Db.Exec("UPDATE songs SET source_path = $1 WHERE id = $0", song.Id, Path.GetFullPath(path));
+        });
+        return song;
+    }
+
+    public string? SourcePath(string id) => Db.Scalar<string>("SELECT source_path FROM songs WHERE id = $0", id);
+
+    public List<Song> LocalNow() =>
+        Db.Query($"SELECT {SongCols} FROM songs WHERE source_path IS NOT NULL ORDER BY title COLLATE NOCASE", r => ReadSong(r));
+
+    /// <summary>Forgets a local file (the file itself is never touched).</summary>
+    public void RemoveLocal(string id) => Db.Tx(() =>
+    {
+        Db.Exec("DELETE FROM playlist_songs WHERE song_id = $0", id);
+        Db.Exec("DELETE FROM songs WHERE id = $0 AND source_path IS NOT NULL", id);
+    });
+
     // --- playlists ---
 
     public string CreatePlaylist(string name, long? now = null)

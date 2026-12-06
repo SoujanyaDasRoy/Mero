@@ -5,10 +5,10 @@ using Microsoft.UI.Xaml.Input;
 
 namespace Mero.App;
 
-/// <summary>Opens on Playlists, like the phone; tabs Playlists · Songs · Liked · Recent · Most played · Downloads, moved with the arrow keys.</summary>
+/// <summary>Opens on Playlists, like the phone; tabs Playlists · Songs · Liked · Recent · Most played · Downloads · On this PC, moved with the arrow keys.</summary>
 public sealed class LibraryPage : ScrollPage
 {
-    private static readonly string[] Tabs = ["Playlists", "Songs", "Liked", "Recent", "Most played", "Downloads"];
+    private static readonly string[] Tabs = ["Playlists", "Songs", "Liked", "Recent", "Most played", "Downloads", "On this PC"];
     private static int _tab;
     private readonly StackPanel _chips = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
     private readonly StackPanel _content = new();
@@ -48,6 +48,7 @@ public sealed class LibraryPage : ScrollPage
             case "Liked": Songs(lib.Liked(), "Tap the heart on a song and it lands here."); break;
             case "Recent": Songs(lib.RecentlyPlayed(), "Songs you play show up here, newest first."); break;
             case "Most played": Songs(lib.MostPlayed(), "Play a few songs and your favourites rise to the top."); break;
+            case "On this PC": OnThisPc(); break;
             default: Songs(lib.DownloadedNow(), "Right-click a song and choose Download to keep it for offline."); break;
         }
     }
@@ -56,6 +57,21 @@ public sealed class LibraryPage : ScrollPage
     {
         if (songs.Count == 0) { _content.Children.Add(Ui.Text(empty, 14, null, "OnSurfVar", 2)); return; }
         _content.Children.Add(SongList(songs));
+    }
+
+    private void OnThisPc()
+    {
+        var buttons = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
+        buttons.Children.Add(SecondaryButton("Add files", Ui.Add, async () => await LocalImport.PickFiles()));
+        buttons.Children.Add(SecondaryButton("Add folder", Ui.Music, async () => await LocalImport.PickFolder()));
+        _content.Children.Add(buttons);
+        var songs = Services.Library.LocalNow();
+        if (songs.Count == 0)
+        {
+            _content.Children.Add(Ui.Text("Add music files from this computer. They play right where they are and stay on this PC: they are not synced to your other devices.", 14, null, "OnSurfVar", 3));
+            return;
+        }
+        _content.Children.Add(SongList(songs, remove: s => { Services.Library.RemoveLocal(s.Id); Services.NotifyLibraryChanged(); }, removeLabel: "Remove from Mero"));
     }
 
     private void Playlists()

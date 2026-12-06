@@ -54,8 +54,8 @@ public sealed class NowPlayingView : UserControl
             e.Handled = true;
         }), true);
         var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(0, 4, 0, 0) };
-        tools.Children.Add(Ui.IconButton(Ui.Collapse, "Smaller text", () => Zoom(-0.1), 36, 14, "OnSurfVar"));
-        tools.Children.Add(Ui.IconButton(Ui.Expand, "Larger text", () => Zoom(0.1), 36, 14, "OnSurfVar"));
+        tools.Children.Add(TextTool("A−", "Smaller text", () => Zoom(-0.1)));
+        tools.Children.Add(TextTool("A+", "Larger text", () => Zoom(0.1)));
         tools.Children.Add(Ui.IconButton(Ui.Search, "Wrong lyrics? Search with your own words", WrongLyrics, 36, 14, "OnSurfVar"));
         _lyricsPage.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _lyricsPage.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -84,6 +84,15 @@ public sealed class NowPlayingView : UserControl
         Services.Player.Queue.Changed += () => DispatcherQueue.TryEnqueue(() => { Refresh(); BuildQueue(); });
         _tick = new DispatcherTimerWrap(DispatcherQueue, TimeSpan.FromMilliseconds(250), Tick);
         ShowTab();
+    }
+
+    private static Button TextTool(string text, string tip, Action click)
+    {
+        var b = new Button { Content = Ui.Text(text, 14, FontWeights.SemiBold, "OnSurfVar"), Width = 36, Height = 36, Padding = new Thickness(0), CornerRadius = new CornerRadius(18), Background = Ui.B("Clear"), BorderThickness = new Thickness(0) };
+        ToolTipService.SetToolTip(b, tip);
+        AutomationHelper.Name(b, tip);
+        b.Click += (_, _) => click();
+        return b;
     }
 
     private void ShowTab()

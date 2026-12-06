@@ -55,6 +55,8 @@ public sealed class Db : IDisposable
             seq INTEGER PRIMARY KEY AUTOINCREMENT, op_id TEXT NOT NULL UNIQUE, playlist_id TEXT NOT NULL,
             kind TEXT NOT NULL, value TEXT, created_at INTEGER NOT NULL);
         """,
+        // 3: songs played from a file on this computer ("On this PC")
+        "ALTER TABLE songs ADD COLUMN source_path TEXT;",
     ];
 
     private void Migrate()

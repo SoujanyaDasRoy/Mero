@@ -10,7 +10,7 @@ public static class Program
     private const uint WmCopyData = 0x004A;
     private static Mutex? _single;
 
-    /// <summary>A mero://g/CODE link this launch was started with, opened once the window is up.</summary>
+    /// <summary>A mero://g/CODE link, or an audio file ("Open with Mero"), this launch was started with, opened once the window is up.</summary>
     public static string? StartupLink { get; private set; }
 
     [StructLayout(LayoutKind.Sequential)] private struct CopyData { public IntPtr Id; public int Size; public IntPtr Data; }
@@ -27,7 +27,7 @@ public static class Program
             .OnAfterUpdateFastCallback(_ => RegisterLinks())
             .OnBeforeUninstallFastCallback(_ => UnregisterLinks())
             .Run();
-        StartupLink = args.FirstOrDefault(a => a.StartsWith("mero:", StringComparison.OrdinalIgnoreCase));
+        StartupLink = args.FirstOrDefault(a => a.StartsWith("mero:", StringComparison.OrdinalIgnoreCase) || File.Exists(a) && Mero.Core.Data.LocalSongs.IsAudioFile(a));
 
         // One Mero at a time: a second launch brings the first one forward (and hands it the link, if any).
         _single = new Mutex(true, "Mero-single-instance", out var first);
