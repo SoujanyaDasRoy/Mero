@@ -39,6 +39,10 @@ public sealed class AudioCache(string directory, IAudioSource source, long maxBy
                 await using (var net = await source.Open(videoId, ct))
                 await using (var file = File.Create(temp))
                     await net.CopyToAsync(file, ct);
+                // Some tracks carry an edit list Media Foundation cannot play; see Mp4Fix.
+                var bytes = await File.ReadAllBytesAsync(temp, ct);
+                var playable = Mp4Fix.StripEditLists(bytes);
+                if (!ReferenceEquals(bytes, playable)) await File.WriteAllBytesAsync(temp, playable, ct);
                 File.Move(temp, path, overwrite: true);
             }
             catch

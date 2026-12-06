@@ -94,6 +94,9 @@ public sealed class PlayQueue
         return Step.Moved;
     }
 
+    /// <summary>The song that plays after this one (for warming its audio), or null at the end.</summary>
+    public Song? PeekNext() => _pos >= 0 && _pos + 1 < _order.Count ? _items[_order[_pos + 1]] : null;
+
     public Step Previous(long positionMs)
     {
         if (_pos < 0 || positionMs > RestartAfterMs) return Step.Restart;
