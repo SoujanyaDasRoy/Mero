@@ -86,7 +86,7 @@ test-first in `Mero.Core`; screens are verified by running them. No mocks that a
 
 ## Phases (each ends with something that runs and is committed)
 
-0. **Spike (decides the engine):** solution skeleton builds; WinUI window opens; resolve one song with
+0. **Spike (done 2026-12-06: NAudio chosen).** Result: YoutubeExplode resolves AAC/M4A (mp4a.40.2, ~128 kbit/s) and Opus/WebM in ~1 s; NAudio 3 `StreamMediaFoundationReader` plays the AAC with seek and a measurable non-silent signal; **it fails (0x8000FFFF) on YoutubeExplode's own streaming `Stream`, so a song is downloaded first (a 3.5 MB song took ~300 ms) into `%LOCALAPPDATA%Merocache<videoId>.m4a` and played from the file** (ceiling: very long tracks wait for the whole file; add progressive playback only if it is noticed). WinUI 3 unpackaged self-contained builds with `dotnet build` and launches. NAudio's own equalizer is gone in v3, so the 10-band EQ is Mero's own biquad chain (port of `Biquad.kt`). Original plan: solution skeleton builds; WinUI window opens; resolve one song with
    YoutubeExplode and play it with NAudio, seek, and apply a 10-band EQ. Output: yes/no on the engine.
 1. **Crypto and Mero ID client** in `Mero.Core`, against the vectors in `docs/sync-format.md`.
 2. **Library store and sync engine**: SQLite schema, LibraryState snapshot/apply, LibrarySync with the fake site (port of the phone's 13 tests), DPAPI store. A live round trip against a local `wrangler pages dev` with the phone's test script's account.
