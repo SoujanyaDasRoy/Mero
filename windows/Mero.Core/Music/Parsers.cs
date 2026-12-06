@@ -186,6 +186,10 @@ public static class Parsers
         return new HomePage(shelves);
     }
 
+    /// <summary>The token that fetches the next page of Home shelves, or null on the last page.</summary>
+    public static string? HomeContinuation(JsonNode response) =>
+        response.Find("nextContinuationData").Select(n => n["continuation"]?.GetValue<string>()).FirstOrDefault(c => !string.IsNullOrEmpty(c));
+
     public static string Clock(int seconds) => seconds >= 3600
         ? $"{seconds / 3600}:{seconds % 3600 / 60:D2}:{seconds % 60:D2}"
         : $"{seconds / 60}:{seconds % 60:D2}";

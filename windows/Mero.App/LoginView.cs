@@ -61,7 +61,7 @@ public sealed class LoginView : UserControl
         _card.Children.Add(Wide("Username and PIN", Pin));
         _card.Children.Add(Wide("Recovery code", Recovery));
         var later = new Button { Content = "Not now", HorizontalAlignment = HorizontalAlignment.Center, Background = Ui.B("Clear"), BorderThickness = new Thickness(0) };
-        later.Click += (_, _) => { _wait?.Cancel(); Finished?.Invoke(false); };
+        later.Click += (_, _) => { _wait?.Cancel(); Services.Library.SetString("login_later", "1"); Finished?.Invoke(false); }; // asked once; Settings → Mero ID stays open for later
         _card.Children.Add(later);
         _card.Children.Add(_error);
     }

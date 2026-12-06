@@ -36,13 +36,13 @@ public sealed class InnerTubeClient(HttpClient http)
         }
     }
 
-    private async Task<JsonNode> Post(string endpoint, JsonObject body, CancellationToken ct)
+    private async Task<JsonNode> Post(string endpoint, JsonObject body, CancellationToken ct, string query = "")
     {
         body["context"] = new JsonObject
         {
             ["client"] = new JsonObject { ["clientName"] = "WEB_REMIX", ["clientVersion"] = ClientVersion, ["gl"] = Region, ["hl"] = "en" },
         };
-        using var req = new HttpRequestMessage(HttpMethod.Post, $"{endpoint}?key={ApiKey}&prettyPrint=false") { Content = JsonContent.Create(body) };
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{endpoint}?key={ApiKey}&prettyPrint=false{query}") { Content = JsonContent.Create(body) };
         req.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
         req.Headers.TryAddWithoutValidation("Referer", "https://music.youtube.com/");
         req.Headers.TryAddWithoutValidation("x-origin", "https://music.youtube.com");
@@ -77,6 +77,17 @@ public sealed class InnerTubeClient(HttpClient http)
     public async Task<CollectionPage> Playlist(string playlistId, CancellationToken ct = default) =>
         Parsers.Collection(playlistId, await Post("browse", new JsonObject { ["browseId"] = "VL" + playlistId }, ct));
 
-    public async Task<HomePage> Home(CancellationToken ct = default) =>
-        Parsers.Home(await Post("browse", new JsonObject { ["browseId"] = "FEmusic_home" }, ct));
+    /// <summary>Home shelves: the first page, then up to `extraPages` more that YouTube Music offers (anonymous Home is only one shelf on page one).</summary>
+    public async Task<HomePage> Home(int extraPages = 3, CancellationToken ct = default)
+    {
+        var page = await Post("browse", new JsonObject { ["browseId"] = "FEmusic_home" }, ct);
+        var shelves = Parsers.Home(page).Shelves.ToList();
+        for (var i = 0; i < extraPages && Parsers.HomeContinuation(page) is { } token; i++)
+        {
+            try { page = await Post("browse", new JsonObject { ["continuation"] = token }, ct, $"&ctoken={Uri.EscapeDataString(token)}&continuation={Uri.EscapeDataString(token)}&type=next"); }
+            catch (HttpRequestException) { break; } // the first page is still worth showing
+            shelves.AddRange(Parsers.Home(page).Shelves);
+        }
+        return new HomePage(shelves);
+    }
 }

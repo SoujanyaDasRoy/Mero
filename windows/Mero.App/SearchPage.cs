@@ -45,6 +45,9 @@ public sealed class SearchPage : ScrollPage
         query = query.Trim();
         if (query.Length == 0) return;
         _last = query;
+        _suggest?.Cancel();          // a suggestion still on its way must not reopen the list over the results
+        _box.ItemsSource = null;
+        _box.IsSuggestionListOpen = false;
         var mine = ++_version;
         _results.Children.Clear();
         _results.Children.Add(Ui.Text("Searching…", 14, null, "OnSurfVar"));

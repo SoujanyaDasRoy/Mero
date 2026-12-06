@@ -69,6 +69,13 @@ public class ParserTests
         Assert.Equal(242, pl.Songs[1].DurationSec);
     }
 
+    [Fact] public void HomeFindsTheTokenForTheNextPageOfShelves()
+    {
+        var page = System.Text.Json.Nodes.JsonNode.Parse("{\"continuationContents\":{\"sectionListContinuation\":{\"contents\":[],\"continuations\":[{\"nextContinuationData\":{\"continuation\":\"TOKEN1\"}}]}}}")!;
+        Assert.Equal("TOKEN1", Parsers.HomeContinuation(page));
+        Assert.Null(Parsers.HomeContinuation(System.Text.Json.Nodes.JsonNode.Parse("{}")!));
+    }
+
     [Fact] public void HomeGivesTitledShelvesOfOpenableItems()
     {
         var home = Parsers.Home(Fixture("browse-home.json"));

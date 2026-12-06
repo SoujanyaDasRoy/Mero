@@ -112,7 +112,7 @@ public sealed class MainWindow : Window
             AppWindow.Hide();
         };
         _autoplay = new Autoplay(DispatcherQueue);
-        if (Services.IdStore.State == Mero.Core.Sync.SyncState.Never && Services.IdStore.Account() == null) ShowLogin();
+        if (Services.IdStore.State == Mero.Core.Sync.SyncState.Never && Services.IdStore.Account() == null && Services.Library.GetString("login_later", "") != "1") ShowLogin();
         Services.Syncer.Start(DispatcherQueue);
     }
 
