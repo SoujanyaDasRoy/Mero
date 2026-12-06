@@ -97,11 +97,16 @@ public static class GroupLink
 {
     private static readonly System.Text.RegularExpressions.Regex Code = new("^[A-Za-z0-9]{8}$");
 
-    /// <summary>The group code in https://meroapp.pages.dev/g/&lt;code&gt;, or null for anything else.</summary>
+    /// <summary>The group code in https://meroapp.pages.dev/g/&lt;code&gt; or mero://g/&lt;code&gt; (what the site's "Open in Mero" button uses), or null for anything else.</summary>
     public static string? Parse(string text)
     {
-        if (!Uri.TryCreate(text.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != "https" || !uri.Host.Equals("meroapp.pages.dev", StringComparison.OrdinalIgnoreCase)) return null;
-        var parts = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (!Uri.TryCreate(text.Trim(), UriKind.Absolute, out var uri)) return null;
+        string[] parts;
+        if (uri.Scheme == "https" && uri.Host.Equals("meroapp.pages.dev", StringComparison.OrdinalIgnoreCase))
+            parts = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        else if (uri.Scheme == "mero") // mero://g/CODE: "g" is the host
+            parts = [uri.Host, .. uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)];
+        else return null;
         return parts is ["g", var code] && Code.IsMatch(code) ? code : null;
     }
 }

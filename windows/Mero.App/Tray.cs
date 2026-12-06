@@ -69,6 +69,11 @@ public sealed class Tray : IDisposable
             else if (e == WmRButtonUp) ShowMenu();
             return IntPtr.Zero;
         }
+        if (msg == 0x004A && Program.ReadLink(lParam) is { } link) // another Mero was started with a mero:// link
+        {
+            _window.DispatcherQueue.TryEnqueue(() => _window.OpenLink(link));
+            return (IntPtr)1;
+        }
         return DefSubclassProc(hWnd, msg, wParam, lParam);
     }
 

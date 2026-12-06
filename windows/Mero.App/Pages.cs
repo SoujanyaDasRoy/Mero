@@ -110,7 +110,7 @@ public abstract class ScrollPage : UserControl
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         content.Children.Add(Ui.Glyph(glyph, 16, "OnAccent"));
         content.Children.Add(Ui.Text(text, 14, Microsoft.UI.Text.FontWeights.SemiBold, "OnAccent"));
-        var b = new Button { Content = content, Background = Ui.B("Accent"), CornerRadius = new CornerRadius(20), Padding = new Thickness(20, 10, 20, 10) };
+        var b = new Button { Content = content, Background = Ui.B("Accent"), CornerRadius = new CornerRadius(20), Padding = new Thickness(20, 10, 20, 10), Margin = new Thickness(0, 0, 8, 8) };
         b.Click += (_, _) => click();
         return b;
     }
@@ -120,7 +120,7 @@ public abstract class ScrollPage : UserControl
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         content.Children.Add(Ui.Glyph(glyph, 16, "OnBg"));
         content.Children.Add(Ui.Text(text, 14, Microsoft.UI.Text.FontWeights.SemiBold, "OnBg"));
-        var b = new Button { Content = content, Background = Ui.B("Surf3"), CornerRadius = new CornerRadius(20), Padding = new Thickness(20, 10, 20, 10) };
+        var b = new Button { Content = content, Background = Ui.B("Surf3"), CornerRadius = new CornerRadius(20), Padding = new Thickness(20, 10, 20, 10), Margin = new Thickness(0, 0, 8, 8) };
         b.Click += (_, _) => click();
         return b;
     }

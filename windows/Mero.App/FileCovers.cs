@@ -14,17 +14,21 @@ public sealed class FileCovers(string directory) : ICoverStore
         return info.Length <= MaxBytes ? File.ReadAllBytes(path) : null; // ponytail: bigger pictures are left out until the PC can make covers
     }
 
+    // A new file name each time, so the picture on screen never keeps showing the old one from the image cache.
     public string? Save(string playlistId, byte[] jpeg)
     {
         Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, Safe(playlistId) + ".jpg");
+        Delete(playlistId);
+        var path = Path.Combine(directory, $"{Safe(playlistId)}-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}.jpg");
         File.WriteAllBytes(path, jpeg);
         return path;
     }
 
     public void Delete(string playlistId)
     {
-        try { File.Delete(Path.Combine(directory, Safe(playlistId) + ".jpg")); } catch (IOException) { }
+        if (!Directory.Exists(directory)) return;
+        foreach (var f in Directory.EnumerateFiles(directory, Safe(playlistId) + "-*.jpg"))
+            try { File.Delete(f); } catch (IOException) { }
     }
 
     private static string Safe(string id) => string.Concat(id.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));

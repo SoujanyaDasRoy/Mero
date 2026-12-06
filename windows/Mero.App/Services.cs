@@ -15,6 +15,7 @@ public static class Services
     public static Library Library { get; private set; } = null!;
     public static InnerTubeClient Yt { get; private set; } = null!;
     public static LyricsRepository Lyrics { get; private set; } = null!;
+    public static FileCovers Covers { get; private set; } = null!;
     public static PlayerEngine Player { get; private set; } = null!;
     public static GroupSync Groups { get; private set; } = null!;
     public static RadioService Radio { get; private set; } = null!;
@@ -67,11 +68,12 @@ public static class Services
         IdApi = Environment.GetEnvironmentVariable("MERO_SITE") is { Length: > 0 } site
             ? new HttpMeroIdApi(new HttpClient { BaseAddress = new Uri(site), Timeout = TimeSpan.FromSeconds(30) })
             : HttpMeroIdApi.Create();
-        var state = new LibraryState(Library, new FileCovers(Path.Combine(DataDir, "covers")), () => IdStore.DeviceId);
+        Covers = new FileCovers(Path.Combine(DataDir, "covers"));
+        var state = new LibraryState(Library, Covers, () => IdStore.DeviceId);
         var sync = new LibrarySync(Library, IdApi, state, IdStore);
         Id = new MeroId(IdApi, IdStore, Library, sync, () => DeviceName);
         var groupSite = Environment.GetEnvironmentVariable("MERO_SITE") is { Length: > 0 } g ? new Uri(g) : null;
-        Groups = new GroupSync(Library, HttpGroupApi.Create(groupSite), ResolveSongs, new FileCovers(Path.Combine(DataDir, "covers")).Save);
+        Groups = new GroupSync(Library, HttpGroupApi.Create(groupSite), ResolveSongs, Covers.Save);
         Syncer = new SyncScheduler(sync);
         var gains = Library.GetString("eq_gains", "").Split(',', StringSplitOptions.RemoveEmptyEntries);
         var saved = gains.Length == 10 ? gains.Select(g => float.TryParse(g, out var v) ? v : 0f).ToList() : EqPresets.Presets.GetValueOrDefault(Library.GetString("eq_preset", "Flat"))?.Select(g => (float)g).ToList();

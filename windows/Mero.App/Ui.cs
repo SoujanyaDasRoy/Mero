@@ -20,7 +20,7 @@ public static class Ui
         RepeatOne = "", Heart = "", HeartFill = "", Volume = "", Mute = "", Queue = "", Home = "",
         Search = "", Library = "", Settings = "", Back = "", More = "", Expand = "", Collapse = "",
         Download = "", Add = "", Lyrics = "", Close = "", Music = "", Person = "", Album = "",
-        Delete = "", Share = "", Check = "", Sync = "", Eq = "", Refresh = "";
+        Delete = "", Share = "", Check = "", Sync = "", Eq = "", Image = "", Refresh = "";
 
     public static Brush B(string key) => Theme.Brush(key);
 
@@ -59,6 +59,10 @@ public static class Ui
         SetCover(box, url, px > 0 ? px : (int)Math.Ceiling(size * 2));
         return box;
     }
+
+    /// <summary>A playlist's own picture (chosen, synced or from its group) if it has one, else its first song's art.</summary>
+    public static string? PlaylistArt(Mero.Core.Data.PlaylistRow p, IReadOnlyList<Song> songs) =>
+        p.CoverPath is { } path && File.Exists(path) ? path : songs.FirstOrDefault()?.ThumbnailUrl;
 
     public static void SetCover(Border box, string? url, int px)
     {

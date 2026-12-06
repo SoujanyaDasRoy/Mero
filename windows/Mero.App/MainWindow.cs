@@ -23,6 +23,13 @@ public sealed class MainWindow : Window
     private Tray? _tray;
     private bool _quitting;
 
+    /// <summary>A mero://g/CODE link arrived: shows the window and asks before joining (a link from outside is never acted on blindly).</summary>
+    public void OpenLink(string link)
+    {
+        ShowFromTray();
+        if (_root.XamlRoot != null) JoinDialog.Show(_root.XamlRoot, link);
+    }
+
     public void ShowFromTray()
     {
         AppWindow.Show();
@@ -96,6 +103,7 @@ public sealed class MainWindow : Window
         ApplyTheme();
         _ = new Smtc(this);
         _tray = new Tray(this);
+        if (Program.StartupLink is { } startup) _root.Loaded += (_, _) => OpenLink(startup); // the dialog needs a loaded window
         AppWindow.Closing += (_, e) =>
         {
             // Closing the window keeps the music going from the tray, unless the person turned that off.

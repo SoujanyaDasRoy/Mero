@@ -358,6 +358,9 @@ public class GroupLinkTests
     [InlineData("http://meroapp.pages.dev/g/ABCD2345", null)]
     [InlineData("https://evil.example/g/ABCD2345", null)]
     [InlineData("https://meroapp.pages.dev/g/short", null)]
+    [InlineData("mero://g/ABCD2345", "ABCD2345")]
+    [InlineData("mero://p/ABCD2345", null)]
+    [InlineData("mero://g/short", null)]
     [InlineData("not a link", null)]
     public void OnlyMerosOwnGroupLinksAreRecognised(string text, string? code) => Assert.Equal(code, GroupLink.Parse(text));
 }

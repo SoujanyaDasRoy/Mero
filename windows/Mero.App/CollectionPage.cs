@@ -32,7 +32,7 @@ public sealed class CollectionPage : ScrollPage
                     var p = Services.Library.GetPlaylist(_ref.Id);
                     if (p == null) { Nav.Back(); return; }
                     var songs = Services.Library.PlaylistSongs(p.Id);
-                    Show(p.Name, $"{songs.Count} songs", songs.FirstOrDefault()?.ThumbnailUrl, songs, true);
+                    Show(p.Name, $"{songs.Count} songs", Ui.PlaylistArt(p, songs), songs, true);
                     break;
                 default:
                     Body.Children.Add(Ui.Text("Loading…", 14, null, "OnSurfVar"));
@@ -69,13 +69,19 @@ public sealed class CollectionPage : ScrollPage
 
     private void Show(string title, string subtitle, string? thumb, IReadOnlyList<Song> songs, bool editable)
     {
-        var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 24, Margin = new Thickness(0, 0, 0, 16) };
+        // A grid, not a row: the info column gets the width that is left, so the buttons wrap instead of running off the window.
+        var head = new Grid { ColumnSpacing = 24, Margin = new Thickness(0, 0, 0, 16) };
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         if (Nav.CanGoBack) head.Children.Add(Ui.IconButton(Ui.Back, "Back", Nav.Back, 40, 18));
-        head.Children.Add(Ui.Cover(thumb, 200, 24, 400));
+        var coverView = Ui.Cover(thumb, 200, 24, 400);
+        Grid.SetColumn(coverView, 1);
+        head.Children.Add(coverView);
         var info = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Spacing = 8 };
         info.Children.Add(Ui.Text(title, 34, Microsoft.UI.Text.FontWeights.SemiBold, "OnBg", 2));
         info.Children.Add(Ui.Text(subtitle, 14, null, "OnSurfVar"));
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 8, 0, 0) };
+        var buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         buttons.Children.Add(PrimaryButton("Play", Ui.Play, () => { if (songs.Count > 0) PlaySongs(songs, 0); }));
         buttons.Children.Add(SecondaryButton("Shuffle", Ui.Shuffle, () =>
         {
@@ -90,6 +96,13 @@ public sealed class CollectionPage : ScrollPage
             buttons.Children.Add(SecondaryButton(group == null ? "Share with friends" : "Copy group link", Ui.Share, () => Share()));
             if (group != null) buttons.Children.Add(SecondaryButton("Leave group", Ui.Close, async () => { await Services.Groups.Leave(_ref.Id); Services.NotifyLibraryChanged(); }));
         }
+        if (editable && Services.Library.GetPlaylist(_ref.Id)?.GroupCode == null)
+            buttons.Children.Add(SecondaryButton("Change cover", Ui.Image, async () =>
+            {
+                if (await CoverPicker.Pick() is not { } jpeg) return;
+                if (Services.Covers.Save(_ref.Id, jpeg) is { } path) Services.Library.SetPlaylistCover(_ref.Id, path);
+                Services.NotifyLibraryChanged();
+            }));
         if (editable)
             buttons.Children.Add(SecondaryButton("Delete", Ui.Delete, () =>
             {
@@ -98,6 +111,7 @@ public sealed class CollectionPage : ScrollPage
                 Nav.Back();
             }));
         info.Children.Add(buttons);
+        Grid.SetColumn(info, 2);
         head.Children.Add(info);
         Body.Children.Add(head);
         Body.Children.Add(songs.Count == 0 ? Ui.Text("No songs yet.", 14, null, "OnSurfVar") : SongList(songs, numbered: true));
