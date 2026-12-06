@@ -24,4 +24,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Mero.Core\Mero.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

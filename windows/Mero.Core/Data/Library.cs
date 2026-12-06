@@ -57,6 +57,8 @@ public sealed class Library(Db db)
         return !liked;
     }
 
+    public bool IsLiked(string id) => Db.Scalar<long?>("SELECT liked_at FROM songs WHERE id = $0", id) != null;
+
     public void SetLiked(string id, bool liked, long? at) =>
         Db.Exec("UPDATE songs SET liked_at = $1 WHERE id = $0", id, liked ? at ?? 0 : null);
 
@@ -64,6 +66,8 @@ public sealed class Library(Db db)
 
     public List<(Song Song, long LikedAt)> LikedNow() =>
         Db.Query($"SELECT {SongCols}, liked_at FROM songs WHERE liked_at IS NOT NULL", r => (ReadSong(r), r.GetInt64(6)));
+
+    public List<Song> AllSongs() => Db.Query($"SELECT {SongCols} FROM songs ORDER BY title COLLATE NOCASE", r => ReadSong(r));
 
     public List<Song> DownloadedNow() =>
         Db.Query($"SELECT {SongCols} FROM songs WHERE downloaded_at IS NOT NULL", r => ReadSong(r));

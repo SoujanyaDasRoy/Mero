@@ -1,0 +1,125 @@
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Text;
+
+namespace Mero.App;
+
+/// <summary>
+/// Rail on the left, navigation Frame on the right, player bar under both, Now Playing as an overlay over the
+/// Frame. The player lives outside the Frame so navigating never touches it (CLAUDE.md constraint 7).
+/// </summary>
+public sealed class MainWindow : Window
+{
+    private static MainWindow? _instance;
+    private readonly Grid _root = new();
+    private readonly StackPanel _rail = new() { Spacing = 4, Padding = new Thickness(8, 40, 8, 8), Width = 208 };
+    private readonly ContentControl _frame = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+    private readonly NowPlayingView _now = new() { Visibility = Visibility.Collapsed };
+    private readonly Dictionary<string, (Button Button, Type Page)> _items = [];
+    private bool _compact;
+
+    public MainWindow()
+    {
+        _instance = this;
+        Title = "Mero";
+        SystemBackdrop = new MicaBackdrop();
+        ExtendsContentIntoTitleBar = true;
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+        var w = Math.Min(1280, area.Width - 64); var h = Math.Min(820, area.Height - 64);
+        AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h));
+
+        _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        BuildRail();
+        _root.Children.Add(_rail);
+
+        var content = new Grid();
+        content.Children.Add(new Border { Background = Ui.B("Bg"), CornerRadius = new CornerRadius(20, 0, 0, 0), Child = _frame });
+        content.Children.Add(_now);
+        Grid.SetColumn(content, 1);
+        _root.Children.Add(content);
+
+        var bar = new PlayerBar();
+        bar.Expand += ToggleNow;
+        bar.ToggleQueue += () => ToggleNow();
+        _now.Close += ToggleNow;
+        Grid.SetRow(bar, 1); Grid.SetColumnSpan(bar, 2);
+        _root.Children.Add(bar);
+
+        Content = _root;
+        SetTitleBar(new Border { Height = 32, Background = Ui.B("Clear"), VerticalAlignment = VerticalAlignment.Top });
+        Nav.Init(_frame);
+        Nav.Navigated += Highlight;
+        SizeChanged += (_, e) => SetCompact(e.Size.Width < 900);
+        Go("Home");
+        ApplyTheme();
+        _ = new Smtc(this);
+    }
+
+    private void BuildRail()
+    {
+        var brand = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(12, 0, 0, 20) };
+        brand.Children.Add(new Image { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory, "Assets", "mero_mark.png"))), Width = 28, Height = 28 });
+        brand.Children.Add(Ui.Text("Mero", 22, FontWeights.Bold));
+        _rail.Children.Add(brand);
+        Add("Home", Ui.Home, typeof(HomePage));
+        Add("Search", Ui.Search, typeof(SearchPage));
+        Add("Library", Ui.Library, typeof(LibraryPage));
+        Add("Settings", Ui.Settings, typeof(SettingsPage));
+    }
+
+    private void Add(string name, string glyph, Type page)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
+        row.Children.Add(Ui.Glyph(glyph, 18, "OnBg"));
+        row.Children.Add(Ui.Text(name, 15, FontWeights.Medium));
+        var b = new Button { Content = row, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(14, 12, 14, 12), CornerRadius = new CornerRadius(24), Background = Ui.B("Clear"), BorderThickness = new Thickness(0), UseSystemFocusVisuals = false };
+        ToolTipService.SetToolTip(b, name);
+        b.Click += (_, _) => { Go(name); if (_now.Visibility == Visibility.Visible) ToggleNow(); };
+        _items[name] = (b, page);
+        _rail.Children.Add(b);
+    }
+
+    private void Go(string name)
+    {
+        var (_, page) = _items[name];
+        Nav.Root(page);
+    }
+
+    private void Highlight(Type page)
+    {
+        foreach (var (b, p) in _items.Values)
+        {
+            var on = p == page;
+            b.Background = Ui.B(on ? "SecContainer" : "Clear");
+        }
+    }
+
+    private void SetCompact(bool compact)
+    {
+        if (compact == _compact) return;
+        _compact = compact;
+        _rail.Width = compact ? 72 : 208;
+        foreach (var (b, _) in _items.Values)
+            if (b.Content is StackPanel s) s.Children[1].Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        if (_rail.Children[0] is StackPanel brand) brand.Children[1].Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void ToggleNow() => _now.Visibility = _now.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>Reads the accent and mode settings and recolours everything.</summary>
+    public static void ApplyTheme()
+    {
+        var lib = Services.Library;
+        var mode = lib.GetString("theme_mode", "Dark");
+        var dark = mode.Equals("Dark", StringComparison.OrdinalIgnoreCase)
+            || mode.Equals("System", StringComparison.OrdinalIgnoreCase) && Application.Current.RequestedTheme == ApplicationTheme.Dark;
+        Theme.Apply(lib.GetString("accent", "amber"), dark);
+        if (_instance?.Content is FrameworkElement root) root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
+    }
+}
