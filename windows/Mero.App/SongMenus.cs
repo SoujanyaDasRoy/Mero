@@ -9,7 +9,8 @@ namespace Mero.App;
 /// <summary>The song menu: play next, add to queue, add to playlist, like, copy link.</summary>
 public static class SongMenus
 {
-    public static void Show(Song song, FrameworkElement anchor)
+    /// <param name="removeFromPlaylist">Given inside one of your playlists: adds "Remove from this playlist".</param>
+    public static void Show(Song song, FrameworkElement anchor, Action? removeFromPlaylist = null)
     {
         var lib = Services.Library;
         var q = Services.Player.Queue;
@@ -26,6 +27,7 @@ public static class SongMenus
         var kept = Services.Cache.IsPinned(song.Id);
         Add(m, kept ? "Remove download" : "Download", Ui.Download, () => _ = kept ? Unkeep(song) : Keep(song, anchor));
         m.Items.Add(new MenuFlyoutSeparator());
+        if (removeFromPlaylist != null) Add(m, "Remove from this playlist", Ui.Delete, removeFromPlaylist);
         Add(m, "Copy link", Ui.Share, () =>
         {
             var pkg = new DataPackage();

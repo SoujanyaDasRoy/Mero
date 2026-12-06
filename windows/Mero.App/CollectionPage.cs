@@ -16,7 +16,7 @@ public sealed class CollectionPage : ScrollPage
         Build();
     }
 
-    protected override void Rebuild() { if (_ref.Kind is "mine" or "liked") Build(); }
+    protected override void Rebuild() { if (_ref.Kind is "mine" or "liked" or "smart") Build(); }
 
     private async void Build()
     {
@@ -32,7 +32,13 @@ public sealed class CollectionPage : ScrollPage
                     var p = Services.Library.GetPlaylist(_ref.Id);
                     if (p == null) { Nav.Back(); return; }
                     var songs = Services.Library.PlaylistSongs(p.Id);
-                    Show(p.Name, $"{songs.Count} songs", Ui.PlaylistArt(p, songs), songs, true);
+                    Show(p.Name, $"{songs.Count} songs", Ui.PlaylistArt(p, songs), songs, true, p.Description);
+                    break;
+                case "smart":
+                    var sp = Services.Library.SmartPlaylists().FirstOrDefault(s => s.Id == _ref.Id);
+                    if (sp == null) { Nav.Back(); return; }
+                    var found = Services.Library.SmartSongs(sp);
+                    Show(sp.Name, $"Smart playlist · {found.Count} songs", found.FirstOrDefault()?.ThumbnailUrl, found, false);
                     break;
                 default:
                     Body.Children.Add(Ui.Text("Loading…", 14, null, "OnSurfVar"));
@@ -48,6 +54,28 @@ public sealed class CollectionPage : ScrollPage
             BackHeader("Couldn't load this");
             Body.Children.Add(Ui.Failure("Couldn't reach YouTube Music.", Build));
         }
+    }
+
+    private void RemoveSong(Song s)
+    {
+        Services.Library.RemoveFromPlaylist(_ref.Id, s.Id);
+        Services.NotifyLibraryChanged();
+    }
+
+    private async void EditDetails()
+    {
+        var p = Services.Library.GetPlaylist(_ref.Id);
+        if (p == null) return;
+        var name = new TextBox { Header = "Name", Text = p.Name, MaxLength = 80 };
+        var desc = new TextBox { Header = "Description", Text = p.Description ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 80, MaxLength = 300 };
+        var form = new StackPanel { Spacing = 10, MinWidth = 340 };
+        form.Children.Add(name);
+        form.Children.Add(desc);
+        var dialog = new ContentDialog { Title = "Edit playlist", Content = form, PrimaryButtonText = "Save", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot, Background = Ui.B("Surf2") };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        if (name.Text.Trim().Length > 0 && name.Text.Trim() != p.Name) Services.Library.RenamePlaylist(p.Id, name.Text);
+        Services.Library.SetPlaylistDescription(p.Id, desc.Text);
+        Services.NotifyLibraryChanged();
     }
 
     private async void Share()
@@ -67,7 +95,7 @@ public sealed class CollectionPage : ScrollPage
         }
     }
 
-    private void Show(string title, string subtitle, string? thumb, IReadOnlyList<Song> songs, bool editable)
+    private void Show(string title, string subtitle, string? thumb, IReadOnlyList<Song> songs, bool editable, string? description = null)
     {
         // A grid, not a row: the info column gets the width that is left, so the buttons wrap instead of running off the window.
         var head = new Grid { ColumnSpacing = 24, Margin = new Thickness(0, 0, 0, 16) };
@@ -81,6 +109,7 @@ public sealed class CollectionPage : ScrollPage
         var info = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Spacing = 8 };
         info.Children.Add(Ui.Text(title, 34, Microsoft.UI.Text.FontWeights.SemiBold, "OnBg", 2));
         info.Children.Add(Ui.Text(subtitle, 14, null, "OnSurfVar"));
+        if (!string.IsNullOrWhiteSpace(description)) info.Children.Add(Ui.Text(description, 14, null, "OnBg", 3));
         var buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         buttons.Children.Add(PrimaryButton("Play", Ui.Play, () => { if (songs.Count > 0) PlaySongs(songs, 0); }));
         buttons.Children.Add(SecondaryButton("Shuffle", Ui.Shuffle, () =>
@@ -103,10 +132,11 @@ public sealed class CollectionPage : ScrollPage
                 if (Services.Covers.Save(_ref.Id, jpeg) is { } path) Services.Library.SetPlaylistCover(_ref.Id, path);
                 Services.NotifyLibraryChanged();
             }));
-        if (editable)
+        if (editable) buttons.Children.Add(SecondaryButton("Edit details", Ui.Settings, EditDetails));
+        if (editable || _ref.Kind == "smart")
             buttons.Children.Add(SecondaryButton("Delete", Ui.Delete, () =>
             {
-                Services.Library.DeletePlaylist(_ref.Id);
+                if (_ref.Kind == "smart") Services.Library.DeleteSmartPlaylist(_ref.Id); else Services.Library.DeletePlaylist(_ref.Id);
                 Services.NotifyLibraryChanged();
                 Nav.Back();
             }));
@@ -114,6 +144,6 @@ public sealed class CollectionPage : ScrollPage
         Grid.SetColumn(info, 2);
         head.Children.Add(info);
         Body.Children.Add(head);
-        Body.Children.Add(songs.Count == 0 ? Ui.Text("No songs yet.", 14, null, "OnSurfVar") : SongList(songs, numbered: true));
+        Body.Children.Add(songs.Count == 0 ? Ui.Text("No songs yet.", 14, null, "OnSurfVar") : SongList(songs, numbered: true, remove: editable ? RemoveSong : null));
     }
 }

@@ -115,6 +115,9 @@ public sealed class Library(Db db)
         Db.Exec("DELETE FROM playlists WHERE id = $0", id);
     });
 
+    public void SetPlaylistDescription(string id, string? text) =>
+        Db.Exec("UPDATE playlists SET description = $1 WHERE id = $0", id, string.IsNullOrWhiteSpace(text) ? null : text.Trim());
+
     public void SetPlaylistCover(string id, string? path) => Db.Exec("UPDATE playlists SET cover_path = $1 WHERE id = $0", id, path);
 
     public PlaylistRow? GetPlaylist(string id) => Db.Query("SELECT id, name, description, created_at, cover_path, group_code, group_seq FROM playlists WHERE id = $0", ReadPlaylist, id).FirstOrDefault();
@@ -226,6 +229,36 @@ public sealed class Library(Db db)
     public void DeleteSmartPlaylist(string id) => Db.Exec("DELETE FROM smart_playlists WHERE id = $0", id);
 
     // --- plays ---
+
+    /// <summary>One row per song with its finished plays from every device: times started, and when last.</summary>
+    private List<(Song Song, int Plays, long Last, bool Liked, bool Downloaded)> Stats() => Db.Query(
+        $"""
+        SELECT s.id, s.title, s.artist, s.album, s.duration_sec, s.thumbnail_url, COALESCE(p.c, 0), COALESCE(p.last, 0), s.liked_at IS NOT NULL, s.downloaded_at IS NOT NULL
+        FROM songs s LEFT JOIN (SELECT track_id, COUNT(*) c, MAX(started_at_ms) last FROM play_events WHERE finalized = 1 GROUP BY track_id) p ON p.track_id = s.id
+        """, r => (ReadSong(r), r.GetInt32(6), r.GetInt64(7), r.GetInt32(8) != 0, r.GetInt32(9) != 0));
+
+    public List<Song> MostPlayed(int limit = 50) =>
+        Stats().Where(x => x.Plays > 0).OrderByDescending(x => x.Plays).ThenByDescending(x => x.Last).Take(limit).Select(x => x.Song).ToList();
+
+    public List<Song> RecentlyPlayed(int limit = 50) =>
+        Stats().Where(x => x.Plays > 0).OrderByDescending(x => x.Last).Take(limit).Select(x => x.Song).ToList();
+
+    /// <summary>The songs a smart playlist currently holds (the phone's rules: most, recent, liked, downloads, custom).</summary>
+    public List<Song> SmartSongs(SmartPlaylistRow rule)
+    {
+        var all = Stats();
+        var hits = rule.Rule switch
+        {
+            "most" => all.Where(x => x.Plays > 0).OrderByDescending(x => x.Plays).ThenByDescending(x => x.Last),
+            "recent" => all.Where(x => x.Plays > 0).OrderByDescending(x => x.Last),
+            "liked" => all.Where(x => x.Liked).OrderByDescending(x => x.Last),
+            "downloads" => all.Where(x => x.Downloaded).OrderByDescending(x => x.Last),
+            _ => all.Where(x => (rule.MinPlayCount == 0 || x.Plays >= rule.MinPlayCount)
+                    && (rule.ArtistFilter.Length == 0 || x.Song.Artist.Contains(rule.ArtistFilter, StringComparison.OrdinalIgnoreCase)))
+                .OrderByDescending(x => x.Last),
+        };
+        return hits.Select(x => x.Song).ToList();
+    }
 
     public void InsertPlayEvent(PlayEvent e) => InsertPlayEvents([e]);
 

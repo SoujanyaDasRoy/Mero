@@ -125,14 +125,14 @@ public abstract class ScrollPage : UserControl
         return b;
     }
 
-    protected UIElement SongList(IReadOnlyList<Song> songs, bool numbered = false)
+    protected UIElement SongList(IReadOnlyList<Song> songs, bool numbered = false, Action<Song>? remove = null)
     {
         var list = new StackPanel { Spacing = 2 };
         var currentId = Services.Player.Current?.Id;
         for (var i = 0; i < songs.Count; i++)
         {
             var idx = i; var song = songs[i];
-            list.Children.Add(Ui.SongRow(song, () => PlaySongs(songs, idx), a => SongMenus.Show(song, a), number: numbered ? i + 1 : null, current: song.Id == currentId));
+            list.Children.Add(Ui.SongRow(song, () => PlaySongs(songs, idx), a => SongMenus.Show(song, a, remove == null ? null : () => remove(song)), number: numbered ? i + 1 : null, current: song.Id == currentId));
         }
         return list;
     }
