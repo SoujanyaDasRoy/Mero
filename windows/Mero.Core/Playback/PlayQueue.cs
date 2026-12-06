@@ -59,6 +59,17 @@ public sealed class PlayQueue
         Changed?.Invoke();
     }
 
+    /// <summary>Puts a saved queue back with <paramref name="index"/> current, in list order (shuffle is off after a restart).</summary>
+    public void Restore(IReadOnlyList<Song> items, int index)
+    {
+        if (items.Count == 0) return;
+        _items.Clear();
+        _items.AddRange(items);
+        Shuffle = false;
+        Reorder(Math.Clamp(index, 0, items.Count - 1));
+        Changed?.Invoke();
+    }
+
     private void Reorder(int current)
     {
         if (Shuffle)

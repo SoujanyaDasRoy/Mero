@@ -40,6 +40,7 @@ public sealed class MainWindow : Window
     public void Quit()
     {
         _quitting = true;
+        Services.SaveResume();
         _tray?.Dispose();
         Services.Player.Dispose();
         Application.Current.Exit();
@@ -107,7 +108,7 @@ public sealed class MainWindow : Window
         AppWindow.Closing += (_, e) =>
         {
             // Closing the window keeps the music going from the tray, unless the person turned that off.
-            if (_quitting || Services.Library.GetString("close_to_tray", "on") != "on") { _tray?.Dispose(); return; }
+            if (_quitting || Services.Library.GetString("close_to_tray", "on") != "on") { Services.SaveResume(); _tray?.Dispose(); return; }
             e.Cancel = true;
             AppWindow.Hide();
         };

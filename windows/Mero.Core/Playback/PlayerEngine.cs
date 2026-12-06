@@ -43,7 +43,13 @@ public sealed class PlayerEngine : IDisposable
 
     public event Action? StateChanged;
 
-    public TimeSpan Position => _reader?.CurrentTime ?? TimeSpan.Zero;
+    /// <summary>Where a restored song starts when play is first pressed; also what the seek bar shows until then.</summary>
+    private (string SongId, TimeSpan At)? _resume;
+
+    /// <summary>The saved spot, but only while the restored song is still the current one.</summary>
+    private TimeSpan? ResumeAt => _resume is { } r && r.SongId == Current?.Id ? r.At : null;
+
+    public TimeSpan Position => _reader?.CurrentTime ?? ResumeAt ?? TimeSpan.Zero;
     public TimeSpan Duration => _reader?.TotalTime ?? TimeSpan.FromSeconds(Current?.DurationSec ?? 0);
 
     public float Volume
@@ -62,6 +68,15 @@ public sealed class PlayerEngine : IDisposable
         _eqGains = [.. gainsDb];
         _preampDb = preampDb;
         _eq?.Configure(_eqGains, _preampDb);
+    }
+
+    /// <summary>Brings back last session's queue paused on the song, ready for play. Nothing is fetched until then.</summary>
+    public void Restore(ResumeState state)
+    {
+        if (Queue.Current != null) return;
+        Queue.Restore(state.Items, state.Index);
+        _resume = (Queue.Current!.Id, TimeSpan.FromMilliseconds(state.PositionMs));
+        SetStatus(PlayerStatus.Idle);
     }
 
     private void Raise() => StateChanged?.Invoke();
@@ -114,6 +129,8 @@ public sealed class PlayerEngine : IDisposable
     private void Start(string path)
     {
         var reader = new MediaFoundationReader(path);
+        if (ResumeAt is { } at && at < reader.TotalTime - TimeSpan.FromSeconds(2)) reader.CurrentTime = at;
+        _resume = null;
         var eq = new EqualizerSampleProvider(reader.ToSampleProvider());
         eq.Configure(_eqGains, _preampDb);
         var volume = new VolumeSampleProvider(eq) { Volume = _volume };
@@ -128,7 +145,7 @@ public sealed class PlayerEngine : IDisposable
             _output = output;
         }
         output.Play();
-        _recorder.OnPlaying(Queue.Current!, 0, _origin);
+        _recorder.OnPlaying(Queue.Current!, (long)reader.CurrentTime.TotalMilliseconds, _origin);
         SetStatus(PlayerStatus.Playing);
     }
 #pragma warning restore CS0618
@@ -200,7 +217,11 @@ public sealed class PlayerEngine : IDisposable
     public void Seek(TimeSpan to)
     {
         var reader = _reader;
-        if (reader == null) return;
+        if (reader == null)
+        {
+            if (Status == PlayerStatus.Idle && Current != null) { _resume = (Current.Id, to); Raise(); } // seeking a restored song before it plays
+            return;
+        }
         var from = (long)reader.CurrentTime.TotalMilliseconds;
         to = TimeSpan.FromMilliseconds(Math.Clamp(to.TotalMilliseconds, 0, Math.Max(0, reader.TotalTime.TotalMilliseconds - 200)));
         reader.CurrentTime = to;

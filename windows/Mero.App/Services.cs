@@ -52,6 +52,19 @@ public static class Services
         return found.Where(s => s != null).Select(s => s!).ToList();
     }
 
+    private static Timer? _resumeTimer;
+
+    /// <summary>Remembers the queue and spot so the next start picks up here. Only while a song is open: an idle player keeps the last save.</summary>
+    public static void SaveResume()
+    {
+        try
+        {
+            if (Player.Current == null || Player.Status == PlayerStatus.Failed) return;
+            if (ResumeState.Of(Player.Queue, (long)Player.Position.TotalMilliseconds) is { } s) Library.SetString(ResumeState.Key, s.ToJson());
+        }
+        catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException or InvalidOperationException) { } // a save missed is the next one's job
+    }
+
     public static void Start()
     {
         Directory.CreateDirectory(DataDir);
@@ -77,6 +90,8 @@ public static class Services
         Syncer = new SyncScheduler(sync);
         var gains = Library.GetString("eq_gains", "").Split(',', StringSplitOptions.RemoveEmptyEntries);
         var saved = gains.Length == 10 ? gains.Select(g => float.TryParse(g, out var v) ? v : 0f).ToList() : EqPresets.Presets.GetValueOrDefault(Library.GetString("eq_preset", "Flat"))?.Select(g => (float)g).ToList();
+        if (ResumeState.FromJson(Library.GetString(ResumeState.Key, "")) is { } resume) Player.Restore(resume); // paused where it was, until play is pressed
+        _resumeTimer = new Timer(_ => SaveResume(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
         if (saved != null) Player.SetEqualizer(saved, float.TryParse(Library.GetString("eq_preamp", "0"), out var pre) ? pre : 0f);
     }
 }

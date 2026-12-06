@@ -50,6 +50,7 @@ public sealed class SearchPage : ScrollPage
         _box.IsSuggestionListOpen = false;
         var mine = ++_version;
         _results.Children.Clear();
+        if (YouTubeLink.Parse(query) is { } link) { OpenLink(link, query, mine); return; }
         _results.Children.Add(Ui.Text("Searching…", 14, null, "OnSurfVar"));
         try
         {
@@ -75,6 +76,28 @@ public sealed class SearchPage : ScrollPage
             if (mine != _version) return;
             _results.Children.Clear();
             _results.Children.Add(Ui.Failure("Search failed. Check your connection.", () => Run(query)));
+        }
+    }
+
+    /// <summary>A pasted YouTube address: a video plays at once, a playlist opens.</summary>
+    private async void OpenLink(YouTubeLink link, string query, int mine)
+    {
+        _results.Children.Add(Ui.Text("Opening link…", 14, null, "OnSurfVar"));
+        try
+        {
+            if (link.VideoId == null) { Nav.To(typeof(CollectionPage), new CollectionRef("playlist", link.PlaylistId!)); return; }
+            var song = await new LinkResolver(Services.Yt).Video(link.VideoId);
+            if (mine != _version) return;
+            _results.Children.Clear();
+            _results.Children.Add(Ui.Section("From your link"));
+            _results.Children.Add(SongList([song]));
+            PlaySongs([song], 0);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            if (mine != _version) return;
+            _results.Children.Clear();
+            _results.Children.Add(Ui.Failure(e is InvalidOperationException ? "That link can't be played." : "Couldn't open the link. Check your connection.", () => Run(query)));
         }
     }
 
