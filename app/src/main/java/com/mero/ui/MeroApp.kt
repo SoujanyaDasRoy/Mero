@@ -143,6 +143,7 @@ import kotlinx.serialization.Serializable
 @Serializable object Equalizer
 @Serializable object SettingsRoute
 @Serializable object ImportRoute
+@Serializable object FriendsRoute
 @Serializable data class PlaylistRoute(val playlistId: String)
 @Serializable data class SmartPlaylistRoute(val playlistId: String)
 @Serializable data class ArtistRoute(val artistId: String)
@@ -447,6 +448,11 @@ private fun MeroContent(
     val positionOf: PositionSec = remember { { position.intValue } }
     var expanded by remember { mutableStateOf(false) }
     var overlay by remember { mutableStateOf<String?>(null) }
+    // Friends and Listen Along (docs/superpowers/plans/2026-12-12-friends-and-listen-along.md).
+    val friends = remember { com.mero.data.friends.FriendsController(com.mero.data.friends.FriendsApi()) { container.meroIdStore.account()?.token } }
+    val friendsOverview by friends.overview.collectAsStateWithLifecycle()
+    var friendsError by remember { mutableStateOf<String?>(null) }
+    var pendingFriendCode by remember { mutableStateOf<String?>(null) }
     var liked by remember { mutableStateOf(false) }
     var shuffle by remember { mutableStateOf(false) }
     var repeat by remember { mutableStateOf(RepeatMode.Off) }
@@ -957,6 +963,7 @@ private fun MeroContent(
     }
     LaunchedEffect(Unit) { loadHome() }
 
+
     LaunchedEffect(current?.id, likedSongs) {
         liked = current?.id?.let { id -> likedSongs.any { it.id == id } } == true
     }
@@ -1057,6 +1064,10 @@ private fun MeroContent(
         container.settings.putString(SERVED_KEY, com.mero.data.Served.add(text, songs.take(25).map { it.id }, com.mero.data.today()))
     }
 
+    fun friendAct(action: suspend com.mero.data.friends.FriendsApi.(String) -> Unit) {
+        scope.launch { friendsError = friends.act(action) }
+    }
+
     fun playWithSimilar(song: Song, source: String) {
         // A song tapped on its own was chosen, whatever list it was shown in.
         val picked = song.copy(origin = com.mero.domain.Origin.USER_CHOSE)
@@ -1076,6 +1087,61 @@ private fun MeroContent(
             connection.addToQueue(similar)
             queue = queue + similar
             library.setQueue(queue)
+        }
+    }
+
+    // Friends while the app is open: look every 20 s (requests and listen asks show up), tell the site what plays here.
+    LaunchedEffect(Unit) {
+        while (true) {
+            friends.refresh()
+            kotlinx.coroutines.delay(20_000)
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val song = current
+            val c = connection.controller
+            if (song != null && song.isYouTube && c != null) {
+                friends.report(song.id, song.title, song.artist, song.thumbnailUrl, c.duration.coerceAtLeast(0), c.currentPosition, c.playWhenReady)
+            }
+            kotlinx.coroutines.delay(5_000)
+        }
+    }
+    // Listening along: every 4 s, move this player to where the friend is.
+    val following = friendsOverview?.following
+    LaunchedEffect(following?.host?.id, following?.accepted) {
+        val f = following ?: return@LaunchedEffect
+        while (true) {
+            val poll = friends.poll(f.host.id)
+            if (poll == null) { friends.expectedSongId = null; friends.refresh(); break }
+            val c = connection.controller
+            if (poll.accepted && c != null) {
+                val step = com.mero.data.friends.ListenAlong.next(poll.host, poll.now, com.mero.data.friends.MyPlayback(current?.id, c.currentPosition, c.playWhenReady))
+                when (step.action) {
+                    com.mero.data.friends.ListenAction.Play -> poll.host?.let { h ->
+                        friends.expectedSongId = h.video
+                        val song = Song(id = h.video, title = h.title, artist = h.artist, durationSec = (h.durationMs / 1000).toInt(), thumbnailUrl = h.thumb)
+                        playFrom(song, listOf(song), "Listening along with " + f.host.name)
+                        kotlinx.coroutines.delay(1_500)
+                        connection.controller?.seekTo(step.positionMs + 1_500)
+                        if (!step.playing) connection.controller?.pause()
+                    }
+                    com.mero.data.friends.ListenAction.Seek -> c.seekTo(step.positionMs)
+                    com.mero.data.friends.ListenAction.Pause, com.mero.data.friends.ListenAction.HostGone -> c.pause()
+                    com.mero.data.friends.ListenAction.Resume -> c.play()
+                    com.mero.data.friends.ListenAction.None -> Unit
+                }
+            }
+            kotlinx.coroutines.delay(4_000)
+        }
+    }
+    // A song picked by hand while listening along ends it.
+    LaunchedEffect(current?.id) {
+        val f = friendsOverview?.following ?: return@LaunchedEffect
+        val expected = friends.expectedSongId ?: return@LaunchedEffect
+        if (f.accepted && current?.id != null && current?.id != expected) {
+            friends.expectedSongId = null
+            friendsError = friends.act { endListen(it, f.host.id) }
         }
     }
 
@@ -1258,6 +1324,13 @@ private fun MeroContent(
         // A computer asking to log in to this phone's Mero ID (its QR).
         com.mero.data.ShareLink.parseLogin(uri.toString())?.let { link ->
             incomingLogin = link
+            onOpenedHandled()
+            return@LaunchedEffect
+        }
+        // A friend link: asked first (pendingFriendCode shows the question), never sent blindly.
+        if (uri.path.orEmpty().startsWith("/f/") || uri.toString().startsWith("mero://f/")) {
+            com.mero.data.friends.FriendLink.parse(uri.toString())?.let { pendingFriendCode = it }
+            navController.navigate(FriendsRoute) { launchSingleTop = true }
             onOpenedHandled()
             return@LaunchedEffect
         }
@@ -1587,6 +1660,8 @@ private fun MeroContent(
                             listOfNotNull(byArtist.firstOrNull()?.let { com.mero.data.MixSeed(com.mero.data.YOUR_MIX, it.seed) }) + byArtist
                         }
                         HomeScreen(
+                            friendsBadge = friendsOverview?.let { it.listenAsks.size + it.incoming.size + it.liveCount } ?: 0,
+                            onFriends = { openFrom(FriendsRoute) },
                             sections = personalSections + com.mero.data.rankShelvesByTaste(homeSections, affinity),
                             mixes = mixes,
                             onMix = { mix ->
@@ -2425,6 +2500,57 @@ private fun MeroContent(
                                 }
                             },
                             onBack = { navController.popBackStack() },
+                            contentPadding = contentPadding,
+                        )
+                    }
+
+                    composable<FriendsRoute> {
+                        pendingFriendCode?.let { code ->
+                            androidx.compose.material3.AlertDialog(
+                                onDismissRequest = { pendingFriendCode = null },
+                                title = { Text("Add a friend?") },
+                                text = { Text("Send a friend request with this link? They'll see it in Friends and can accept.") },
+                                confirmButton = {
+                                    androidx.compose.material3.TextButton(onClick = {
+                                        pendingFriendCode = null
+                                        friendAct { ask(it, com.mero.data.friends.FriendLink.forCode(code)) }
+                                    }) { Text("Send request") }
+                                },
+                                dismissButton = { androidx.compose.material3.TextButton(onClick = { pendingFriendCode = null }) { Text("Not now") } },
+                            )
+                        }
+                        LaunchedEffect(Unit) { friends.refresh() }
+                        com.mero.ui.friends.FriendsScreen(
+                            overview = friendsOverview,
+                            signedIn = friends.signedIn,
+                            error = friendsError,
+                            actions = com.mero.ui.friends.FriendsActions(
+                                onBack = { navController.popBackStack() },
+                                onTurnOnMeroId = { scope.launch { container.meroId.turnOn(); friends.refresh() } },
+                                onAsk = { who -> friendAct { ask(it, who) } },
+                                onAccept = { id -> friendAct { accept(it, id) } },
+                                onRemove = { id -> friendAct { remove(it, id) } },
+                                onListenAlong = { id -> friendAct { askToListen(it, id) } },
+                                onAllowListen = { id -> friendAct { allowListen(it, id) } },
+                                onEndListen = { id -> friends.expectedSongId = null; friendAct { endListen(it, id) } },
+                                onPlaySong = { f ->
+                                    f.presence?.let { p ->
+                                        val song = Song(id = p.video, title = p.title, artist = p.artist, durationSec = (p.durationMs / 1000).toInt(), thumbnailUrl = p.thumb)
+                                        playWithSimilar(song, f.name + "'s song")
+                                    }
+                                },
+                                onShareLink = { link ->
+                                    context.startActivity(
+                                        android.content.Intent.createChooser(
+                                            android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                                                .putExtra(android.content.Intent.EXTRA_TEXT, "*Add me on Mero*\nSee what I'm playing and listen along\n\n$link"),
+                                            "Share your friend link",
+                                        ),
+                                    )
+                                },
+                                onSetName = { name -> friendAct { setMe(it, name = name) } },
+                                onSetShare = { on -> friendAct { setMe(it, share = on) } },
+                            ),
                             contentPadding = contentPadding,
                         )
                     }

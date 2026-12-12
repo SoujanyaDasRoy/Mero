@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -91,6 +92,9 @@ fun HomeScreen(
     onMood: (com.mero.data.Mood) -> Unit = {},
     /** The user's own photo icon, when they have made one (Settings > App icon). */
     customLogo: androidx.compose.ui.graphics.ImageBitmap? = null,
+    /** Friends live, plus requests waiting: shown as a dot on the Friends button. */
+    friendsBadge: Int = 0,
+    onFriends: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -176,6 +180,11 @@ fun HomeScreen(
             }
             // No settings gear here: the bottom bar already has one, and two
             // ways into the same screen in one viewport is just noise.
+            IconButton(onClick = onFriends) {
+                androidx.compose.material3.BadgedBox(badge = { if (friendsBadge > 0) androidx.compose.material3.Badge { Text(friendsBadge.toString()) } }) {
+                    Icon(Icons.Rounded.Group, "Friends", tint = scheme.onSurfaceVariant)
+                }
+            }
             IconButton(onClick = onRetry) {
                 Icon(Icons.Rounded.Refresh, "Refresh", tint = scheme.onSurfaceVariant)
             }
