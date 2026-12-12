@@ -191,7 +191,7 @@ fun NowPlayingScreen(
         return
     }
     Box(modifier.fillMaxSize()) {
-        GlassBackdrop(ui.song.thumbnailUrl)
+        PlayerBackdrop(ui.song.thumbnailUrl)
         androidx.compose.runtime.CompositionLocalProvider(LocalGlass provides true) {
             PlayerVariantContent(variant, ui, position, actions, Modifier.padding(bars))
         }

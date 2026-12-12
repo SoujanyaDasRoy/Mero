@@ -64,3 +64,26 @@ fun Color.asPlayerBackdrop(): Color {
         alpha = 1f,
     )
 }
+
+private val vividCache = ConcurrentHashMap<String, Int>()
+
+/** The cover's brightest character colour, for the glass player: vibrant first, so the poster's colour carries. */
+suspend fun coverVividColor(url: String?): Color? {
+    if (url.isNullOrBlank()) return null
+    vividCache[url]?.let { return Color(it) }
+    return withContext(Dispatchers.IO) {
+        runCatching {
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5_000
+                readTimeout = 5_000
+            }
+            val bitmap = conn.inputStream.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 4 }) }
+                ?: return@runCatching null
+            val palette = Palette.from(bitmap).generate()
+            val picked = (palette.vibrantSwatch ?: palette.darkVibrantSwatch ?: palette.mutedSwatch ?: palette.dominantSwatch)?.rgb
+                ?: return@runCatching null
+            vividCache[url] = picked
+            Color(picked)
+        }.getOrNull()
+    }
+}

@@ -148,7 +148,7 @@ fun LyricsSheet(
     Column(
         modifier
             .fillMaxSize()
-            .background(scheme.surfaceContainer),
+            .background(playerGround()),
     ) {
         Row(
             Modifier

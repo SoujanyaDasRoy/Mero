@@ -302,8 +302,8 @@ fun SettingsScreen(
                 SettingsGroup("Appearance") {
                     PreferenceRow(
                         Icons.Rounded.BlurOn,
-                        "Glass player",
-                        "Soft, blurred cover art behind Now Playing",
+                        "Glass",
+                        "The cover's colours behind the whole app and Now Playing",
                     ) {
                         Switch(
                             checked = toggles["glass"] == true,

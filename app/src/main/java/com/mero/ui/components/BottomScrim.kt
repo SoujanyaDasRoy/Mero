@@ -18,11 +18,15 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 fun BottomScrim(modifier: Modifier = Modifier, height: Dp = 140.dp) {
-    val page = MaterialTheme.colorScheme.background
+    val glass = com.mero.ui.theme.LocalMeroExtras.current.glass
+    val page = if (glass) com.mero.ui.theme.LocalMeroExtras.current.solid else MaterialTheme.colorScheme.background
+    // Over the glass it stays just see-through enough for the colour, never enough to read text behind the bars.
+    val colors = if (glass) listOf(page.copy(alpha = 0f), page.copy(alpha = 0.86f), page.copy(alpha = 0.93f))
+    else listOf(page.copy(alpha = 0f), page.copy(alpha = 0.92f), page)
     Box(
         modifier
             .fillMaxWidth()
             .height(height)
-            .background(Brush.verticalGradient(listOf(page.copy(alpha = 0f), page.copy(alpha = 0.92f), page))),
+            .background(Brush.verticalGradient(colors)),
     )
 }
