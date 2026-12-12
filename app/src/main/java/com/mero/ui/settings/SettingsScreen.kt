@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Sync
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.mero.ui.components.clickableScaled
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SdCard
@@ -237,29 +239,38 @@ fun SettingsScreen(
                 }
             }
 
-            if (section == null) item {
-                SettingsGroup("What would you like to change?") {
-                    SettingsTopic.entries.forEach { topic ->
-                        PreferenceRow(
-                            icon = topic.icon,
-                            label = topic.title,
-                            subtitle = when (topic) {
-                                SettingsTopic.You ->
-                                    if (displayName.isBlank()) "Your name and song reminders" else displayName + " · name and reminders"
-                                SettingsTopic.Look -> themeMode.name + " theme · " + accent.name + " accent"
-                                SettingsTopic.Sound -> "Equalizer, sleep timer, quality, what plays next"
-                                SettingsTopic.MeroId -> "Sync your library, friends, your devices"
-                                SettingsTopic.Library -> "Import playlists, downloads, storage"
-                                SettingsTopic.Phone ->
-                                    if (batteryUnrestricted) "Version $appVersion · updates, battery, licence"
-                                    else "Android may stop music with the screen off"
-                            },
-                            iconTint = if (topic == SettingsTopic.Phone && !batteryUnrestricted) scheme.error else null,
-                            onClick = { section = topic.id },
-                        ) {
-                            Icon(Icons.Rounded.ChevronRight, null, tint = scheme.onSurfaceVariant)
+            if (section == null) {
+                item(key = "profile") {
+                    ProfileCard(displayName) { section = SettingsTopic.You.id }
+                }
+                item(key = "quick") {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            QuickTile(Icons.Rounded.GraphicEq, "Equalizer", "Presets and bands", false, Modifier.weight(1f), onEqualizerClick)
+                            QuickTile(Icons.Rounded.Bedtime, "Sleep timer", sleepSummary, false, Modifier.weight(1f), onSleepTimerClick)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            val glass = toggles["glass"] == true
+                            QuickTile(Icons.Rounded.BlurOn, "Glass", if (glass) "On" else "Off", glass, Modifier.weight(1f)) { onToggle("glass", !glass) }
+                            val infinite = toggles["infinite"] == true
+                            QuickTile(Icons.Rounded.AllInclusive, "Endless play", if (infinite) "On" else "Off", infinite, Modifier.weight(1f)) { onToggle("infinite", !infinite) }
                         }
                     }
+                }
+                item(key = "app-topics") {
+                    TopicGroup("Your app", listOf(SettingsTopic.Look, SettingsTopic.Sound, SettingsTopic.Phone), scheme, displayName, themeMode, accent, batteryUnrestricted, appVersion) { section = it }
+                }
+                item(key = "music-topics") {
+                    TopicGroup("Your music", listOf(SettingsTopic.MeroId, SettingsTopic.Library, SettingsTopic.You), scheme, displayName, themeMode, accent, batteryUnrestricted, appVersion) { section = it }
+                }
+                item(key = "foot") {
+                    Text(
+                        "Mero $appVersion · free and ad-free",
+                        Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        fontSize = 12.sp,
+                        color = scheme.onSurfaceVariant,
+                    )
                 }
             }
 
@@ -651,6 +662,97 @@ private enum class SettingsTopic(val id: String, val title: String, val icon: an
     MeroId("meroid", "Mero ID", Icons.Rounded.Sync),
     Library("library", "Library & downloads", Icons.Rounded.CloudDownload),
     Phone("phone", "Phone & app", Icons.Rounded.BatteryFull),
+}
+
+/** Who the phone belongs to, at the top of Settings. Tap to change the name or reminders. */
+@Composable
+private fun ProfileCard(name: String, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(26.dp))
+            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(scheme.primaryContainer, scheme.secondaryContainer)))
+            .clickableScaled(onClick = onClick)
+            .padding(18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Box(Modifier.size(56.dp).clip(CircleShape).background(scheme.primary), contentAlignment = Alignment.Center) {
+            Text(name.trim().take(1).uppercase().ifEmpty { "M" }, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = scheme.onPrimary)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(name.ifBlank { "Set your name" }, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = scheme.onPrimaryContainer, maxLines = 1)
+            Text("Name and song reminders", fontSize = 13.sp, color = scheme.onPrimaryContainer.copy(alpha = 0.75f))
+        }
+        Icon(Icons.Rounded.ChevronRight, null, tint = scheme.onPrimaryContainer)
+    }
+}
+
+/** A thing people change often, one tap away: a toggle shows lit when on. */
+@Composable
+private fun QuickTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    state: String,
+    lit: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier
+            .heightIn(min = 104.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(if (lit) scheme.primaryContainer else scheme.surfaceContainerHigh)
+            .clickableScaled(onClick = onClick)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(icon, null, tint = if (lit) scheme.onPrimaryContainer else scheme.primary)
+        Column {
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, color = if (lit) scheme.onPrimaryContainer else scheme.onSurface)
+            Text(state, fontSize = 12.sp, maxLines = 1, color = (if (lit) scheme.onPrimaryContainer else scheme.onSurfaceVariant).copy(alpha = 0.85f))
+        }
+    }
+}
+
+/** A few topics together, each saying what is inside or what it is set to. */
+@Composable
+private fun TopicGroup(
+    title: String,
+    topics: List<SettingsTopic>,
+    scheme: androidx.compose.material3.ColorScheme,
+    displayName: String,
+    themeMode: ThemeMode,
+    accent: MeroAccent,
+    batteryUnrestricted: Boolean,
+    appVersion: String,
+    onOpen: (String) -> Unit,
+) {
+    SettingsGroup(title) {
+        topics.forEach { topic ->
+            PreferenceRow(
+                icon = topic.icon,
+                label = topic.title,
+                subtitle = when (topic) {
+                    SettingsTopic.You -> if (displayName.isBlank()) "Your name and song reminders" else "Name and song reminders"
+                    SettingsTopic.Look -> themeMode.name + " theme · " + accent.name + " accent"
+                    SettingsTopic.Sound -> "Streaming quality and what plays next"
+                    SettingsTopic.MeroId -> "Sync your library and your devices"
+                    SettingsTopic.Library -> "Import playlists, downloads, storage"
+                    SettingsTopic.Phone ->
+                        if (batteryUnrestricted) "Updates, battery, licence · $appVersion"
+                        else "Android may stop music with the screen off"
+                },
+                iconTint = if (topic == SettingsTopic.Phone && !batteryUnrestricted) scheme.error else null,
+                onClick = { onOpen(topic.id) },
+            ) {
+                Icon(Icons.Rounded.ChevronRight, null, tint = scheme.onSurfaceVariant)
+            }
+        }
+    }
 }
 
 /** One topic, on its own surface, with a label above it. */

@@ -2832,7 +2832,7 @@ private fun MeroContent(
                                 },
                             )
                             .clip(capsule)
-                            .background(if (com.mero.ui.theme.LocalMeroExtras.current.glass) scheme.surfaceContainer.copy(alpha = 0.96f) else scheme.surfaceContainer)
+                            .background(if (com.mero.ui.theme.LocalMeroExtras.current.glass) scheme.surfaceContainer.copy(alpha = 1f) else scheme.surfaceContainer)
                             .border(1.dp, scheme.outlineVariant, capsule)
                             .padding(6.dp)
                             .height(androidx.compose.foundation.layout.IntrinsicSize.Min),
