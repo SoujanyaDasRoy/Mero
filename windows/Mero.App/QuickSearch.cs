@@ -27,6 +27,7 @@ public sealed class QuickSearchOverlay : UserControl
     private int _selected;
     private int _version;
     private CancellationTokenSource? _remote;
+    private Windows.Foundation.Point? _lastPointer; // the mouse picks a row only when it actually moves
 
     public event Action? Closed;
 
@@ -209,7 +210,13 @@ public sealed class QuickSearchOverlay : UserControl
             hint.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(hint, 2); view.Children.Add(hint);
             var index = _rows.Count;
-            view.PointerEntered += (_, _) => Select(index);
+            view.PointerMoved += (_, e) =>
+            {
+                var at = e.GetCurrentPoint(null).Position;
+                if (_lastPointer is { } was && Math.Abs(was.X - at.X) + Math.Abs(was.Y - at.Y) < 2) return;
+                _lastPointer = at;
+                if (_selected != index) Select(index);
+            };
             view.Tapped += async (_, _) => await RunRow(row);
             _rows.Add((r, view));
             _list.Children.Add(view);

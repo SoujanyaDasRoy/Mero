@@ -101,6 +101,6 @@ public static class Services
             if (e.IsAvailable && Player.Status == PlayerStatus.Failed) _ = Player.RetryAsync();
         };
         _resumeTimer = new Timer(_ => SaveResume(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
-        if (saved != null) Player.SetEqualizer(saved, float.TryParse(Library.GetString("eq_preamp", "0"), out var pre) ? pre : 0f);
+        if (saved != null && Library.GetString("eq_on", "on") == "on") Player.SetEqualizer(saved, float.TryParse(Library.GetString("eq_preamp", "0"), out var pre) ? pre : 0f);
     }
 }
