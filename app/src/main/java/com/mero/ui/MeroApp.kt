@@ -890,6 +890,8 @@ private fun MeroContent(
                     recentlyPlayed = recentlyPlayed,
                     mostPlayed = mostPlayed,
                     radio = container.radioRepository,
+                    taste = library.taste(seedLimit = 15),
+                    stats = library.songStats(),
                 )
             }.getOrDefault(emptyList())
             if (mine.isEmpty()) return@launch
@@ -1038,6 +1040,15 @@ private fun MeroContent(
      * artist search are anything but similar. Albums, playlists and your own
      * lists still play in their own order through [playFrom].
      */
+    /** Songs mixes showed lately (Freshness.kt): held back for a week so mixes change from day to day. */
+    fun servedSongs(): Map<String, Long> = com.mero.data.Served.parse(container.settings.string(SERVED_KEY, ""))
+
+    fun rememberServed(songs: List<Song>) {
+        if (songs.isEmpty()) return
+        val text = container.settings.string(SERVED_KEY, "")
+        container.settings.putString(SERVED_KEY, com.mero.data.Served.add(text, songs.take(25).map { it.id }, com.mero.data.today()))
+    }
+
     fun playWithSimilar(song: Song, source: String) {
         // A song tapped on its own was chosen, whatever list it was shown in.
         val picked = song.copy(origin = com.mero.domain.Origin.USER_CHOSE)
@@ -1045,7 +1056,10 @@ private fun MeroContent(
         if (!song.isYouTube) return
         radioRequests = radioRequests + song.id
         scope.launch {
-            val similar = container.radioRepository.radioFor(song.id, library.taste()).getOrNull().orEmpty()
+            // A mix (source ends in "Mix") holds back what mixes showed this week; plain "play similar" does not.
+            val mix = source.endsWith(" Mix")
+            val similar = container.radioRepository.radioFor(song.id, library.taste(), if (mix) servedSongs() else emptyMap()).getOrNull().orEmpty()
+            if (mix) rememberServed(similar)
             val controller = connection.controller ?: return@launch
             // Only if that song is still the one playing: a second tap while
             // this was loading has started something else.
@@ -1559,7 +1573,8 @@ private fun MeroContent(
                             }
                         }
                         val mixes = remember(mostPlayed, likedSongs) {
-                            val byArtist = com.mero.data.mixSeeds(mostPlayed + likedSongs)
+                            // Today's artists and seeds (Freshness.kt): different every day, always yours.
+                            val byArtist = com.mero.data.mixSeedsForDay(mostPlayed + likedSongs, com.mero.data.today())
                             // "Your Mix" first: made from everything this listener loves, not one artist.
                             listOfNotNull(byArtist.firstOrNull()?.let { com.mero.data.MixSeed(com.mero.data.YOUR_MIX, it.seed) }) + byArtist
                         }
@@ -1571,7 +1586,8 @@ private fun MeroContent(
                                     playWithSimilar(mix.seed, mix.artist + " Mix")
                                 } else {
                                     scope.launch {
-                                        val songs = container.radioRepository.mixFor(library.taste()).getOrNull().orEmpty()
+                                        val songs = container.radioRepository.mixFor(library.taste(seedLimit = 15), servedSongs()).getOrNull().orEmpty()
+                                        rememberServed(songs)
                                         val first = songs.firstOrNull()
                                         if (first == null) say("Play and like a few songs first, so Mero learns what you enjoy") else playFrom(first, songs, "Your Mix")
                                     }
@@ -3059,6 +3075,8 @@ private const val NL = "\n"
  * enough that it is gone by the time you have forgotten typing it.
  */
 private const val SEARCH_FORGET_MS = 15L * 60 * 1000
+/** Settings key for the songs mixes showed lately (Freshness.kt `Served`). */
+private const val SERVED_KEY = "mix_served"
 
 /** One hour of no interaction. */
 private const val INACTIVITY_PAUSE_MS = 60L * 60 * 1000

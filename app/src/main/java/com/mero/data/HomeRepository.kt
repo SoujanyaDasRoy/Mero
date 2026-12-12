@@ -4,6 +4,7 @@ import com.mero.domain.Song
 import com.zionhuang.innertube.YouTube
 import com.zionhuang.innertube.models.SongItem
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 
 /**
@@ -122,14 +123,33 @@ class HomeRepository {
         recentlyPlayed: List<Song>,
         mostPlayed: List<Song>,
         radio: RadioRepository,
+        taste: Taste = Taste.None,
+        stats: List<SongStats> = emptyList(),
+        day: Long = today(),
     ): List<HomeSection> = coroutineScope {
         if (recentlyPlayed.isEmpty() && mostPlayed.isEmpty()) return@coroutineScope emptyList()
 
         // YouTube tracks only. A podcast episode has no "more like this" and
         // its show is not an artist; skipping them means an evening of
         // podcasts does not wipe the music out of the home screen.
-        val seed = recentlyPlayed.firstOrNull { it.isYouTube }
-        val artists = topArtists(mostPlayed.ifEmpty { recentlyPlayed }.filter { it.isYouTube })
+        // Which recent song and which favourite artists get a shelf rotates by day
+        // (Freshness.kt), so Home is not the same every morning.
+        val seed = dailyPick(recentlyPlayed.filter { it.isYouTube }.distinctBy { it.id }.take(5), day, slot = 20, n = 1) { 1.0 }.firstOrNull()
+        val top = topArtists(mostPlayed.ifEmpty { recentlyPlayed }.filter { it.isYouTube }, limit = 8)
+        val artists = dailyPick(top, day, slot = 30, n = 3) { name -> 1.0 / (1.0 + top.indexOf(name) * 0.35) }
+
+        val discover = async {
+            val seeds = dailyPick(taste.seeds, day, slot = 40, n = 3) { it.weight }
+            val pool = seeds.map { s -> async { radio.similar(s.song.id) } }.awaitAll().flatten().shuffled(kotlin.random.Random(day))
+            val played = taste.plays.keys + recentlyPlayed.map { it.id }
+            discoverFilter(pool, played, taste.artistAffinity.keys, limit = 15)
+                .map { it.copy(origin = com.mero.domain.Origin.MIX) }
+                .takeIf { it.size >= MIN_SHELF }
+                ?.let { HomeSection("Discover for you", it, "New to you, close to what you play") }
+        }
+        val rediscovered = rediscover(stats, System.currentTimeMillis(), day)
+            .takeIf { it.size >= MIN_SHELF }
+            ?.let { HomeSection("Rediscover", it, "Songs you loved and haven't heard in a while") }
 
         val moreLikeThis = seed?.let { song ->
             async {
@@ -175,7 +195,7 @@ class HomeRepository {
         // Order matters: something familiar, then something adjacent to it,
         // then the artists. A feed that opens with a search result reads as
         // browsing; one that opens with your own listening reads as yours.
-        listOfNotNull(onRepeat, moreLikeThis?.await()) + byArtist.mapNotNull { it.await() }
+        listOfNotNull(onRepeat, moreLikeThis?.await(), discover.await(), rediscovered) + byArtist.mapNotNull { it.await() }
     }
 
     /** Fetches one shelf per seed, in parallel. Seeds that return nothing are dropped. */

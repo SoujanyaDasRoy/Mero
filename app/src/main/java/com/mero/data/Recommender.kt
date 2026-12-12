@@ -99,6 +99,9 @@ fun blendRadios(
     limit: Int = 40,
     nowMs: Long = System.currentTimeMillis(),
     recentTauHours: Double = 12.0,
+    /** Song id to the day it was last shown in a mix; held back for a week so mixes change. */
+    served: Map<String, Long> = emptyMap(),
+    day: Long = today(nowMs),
 ): List<Song> {
     val total = radios.sumOf { it.first }.coerceAtLeast(1e-9)
     val songs = LinkedHashMap<String, Song>()
@@ -128,6 +131,7 @@ fun blendRadios(
         }
 
         score -= 1.2 * rate   // 1 skip, no known plays: 0.4, same as before
+        score -= servedPenalty(served[song.id]?.let { day - it })
 
         if (!liked) {
             val aSkips = taste.artistSkips[artist] ?: 0

@@ -107,7 +107,7 @@ class LibraryRepository(private val dao: MeroDao, private val useV2: () -> Boole
      * [tauDays] is how fast unheard songs fade as seeds: short for "what I am into
      * this week" (infinite playback), long for a mix. The 1.13 ranker ignores it.
      */
-    suspend fun taste(tauDays: Double = 45.0): Taste {
+    suspend fun taste(tauDays: Double = 45.0, seedLimit: Int = 6): Taste {
         val liked = liked.first()
         val played = mostPlayed.first()
         val skipped = dao.skipped()
@@ -126,12 +126,16 @@ class LibraryRepository(private val dao: MeroDao, private val useV2: () -> Boole
             skips = skipped.associate { it.id to it.skipCount },
             artistSkips = artistSkips,
             seeds = felt.map { SongStats(it.toDomain(), it.liked, it.playCount, it.lastPlayedAt, it.skipCount) }.let { stats ->
-                if (useV2()) tasteSeeds(stats, System.currentTimeMillis(), tauDays = tauDays) else tasteSeedsLegacy(stats, System.currentTimeMillis())
+                if (useV2()) tasteSeeds(stats, System.currentTimeMillis(), limit = seedLimit, tauDays = tauDays) else tasteSeedsLegacy(stats, System.currentTimeMillis())
             },
             plays = felt.associate { it.id to it.playCount },
             lastPlayedAt = felt.mapNotNull { e -> e.lastPlayedAt?.let { e.id to it } }.toMap(),
         )
     }
+
+    /** Every song with a like or a play, and how it went: the material for Rediscover. */
+    suspend fun songStats(): List<SongStats> =
+        dao.tasteSongs().map { SongStats(it.toDomain(), it.liked, it.playCount, it.lastPlayedAt, it.skipCount) }
 
     /** Where the player's listening log is written. */
     val playEvents: PlayEventStore = object : PlayEventStore {

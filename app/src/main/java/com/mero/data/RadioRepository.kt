@@ -37,8 +37,17 @@ class RadioRepository(private val useV2: () -> Boolean = { true }) {
         return songs
     }
 
-    private fun blend(radios: List<Pair<Double, List<Song>>>, taste: Taste, exclude: Set<String>): List<Song> =
-        if (useV2()) blendRadios(radios, taste, exclude) else blendRadiosLegacy(radios, taste, exclude)
+    private fun blend(
+        radios: List<Pair<Double, List<Song>>>,
+        taste: Taste,
+        exclude: Set<String>,
+        served: Map<String, Long> = emptyMap(),
+    ): List<Song> =
+        if (useV2()) blendRadios(radios, taste, exclude, served = served) else blendRadiosLegacy(radios, taste, exclude)
+
+    /** YouTube's similar songs for one track, unranked (Discover builds its own list from these). */
+    suspend fun similar(videoId: String): List<Song> =
+        if (!com.mero.domain.isYouTubeId(videoId)) emptyList() else runCatchingCancellable { raw(videoId) }.getOrDefault(emptyList())
 
     /** Radios of the listener's own favourites, weights scaled so the strongest is 1. */
     private suspend fun tasteRadios(seeds: List<Seed>): List<Pair<Double, List<Song>>> = coroutineScope {
@@ -52,18 +61,23 @@ class RadioRepository(private val useV2: () -> Boolean = { true }) {
      * Tracks to continue with after [videoId], excluding the seed itself: songs
      * like it, pulled toward what [taste] loves.
      */
-    suspend fun radioFor(videoId: String, taste: Taste = Taste.None): Result<List<Song>> = runCatchingCancellable {
+    suspend fun radioFor(videoId: String, taste: Taste = Taste.None, served: Map<String, Long> = emptyMap()): Result<List<Song>> = runCatchingCancellable {
         // YouTube has no "more like this" for a podcast episode or a file on
         // the phone. An empty answer lets infinite playback simply stop there.
         if (!com.mero.domain.isYouTubeId(videoId)) return@runCatchingCancellable emptyList()
         val current = raw(videoId)
         val others = tasteRadios(taste.seeds.filter { it.song.id != videoId }.take(OTHER_SEEDS))
-        blend(listOf(CURRENT_WEIGHT to current) + others, taste, setOf(videoId)).map { it.copy(origin = Origin.AUTO_QUEUE) }
+        blend(listOf(CURRENT_WEIGHT to current) + others, taste, setOf(videoId), served).map { it.copy(origin = Origin.AUTO_QUEUE) }
     }
 
-    /** A queue made only from taste: for "Your Mix", where nothing is playing yet. */
-    suspend fun mixFor(taste: Taste): Result<List<Song>> = runCatchingCancellable {
-        blend(tasteRadios(taste.seeds.take(MIX_SEEDS)), taste, emptySet()).map { it.copy(origin = Origin.MIX) }
+    /**
+     * A queue made only from taste: for "Your Mix", where nothing is playing yet. Today's seeds are drawn
+     * from the listener's favourites (stronger ones more often) and songs other mixes showed this week are
+     * held back, so it is a different mix each day.
+     */
+    suspend fun mixFor(taste: Taste, served: Map<String, Long> = emptyMap(), day: Long = today()): Result<List<Song>> = runCatchingCancellable {
+        val seeds = dailyPick(taste.seeds, day, slot = 3, n = MIX_SEEDS) { it.weight }
+        blend(tasteRadios(seeds), taste, emptySet(), served).map { it.copy(origin = Origin.MIX) }
     }
 
     private companion object {
