@@ -40,7 +40,7 @@ export async function onRequestGet({ request, env }) {
   return json({ username: a.s.username, sessions: results.map((r) => ({ ...r, current: r.id === a.s.id })) });
 }
 
-// DELETE /api/id  ->  204. The account, its library, its sessions and its login requests, at once.
+// DELETE /api/id  ->  204. The account, its library, sessions, login requests, friends and presence, at once.
 export async function onRequestDelete({ request, env }) {
   const a = await authed(env, request);
   if (a.error) return a.error;
@@ -49,6 +49,9 @@ export async function onRequestDelete({ request, env }) {
     env.DB.prepare("DELETE FROM lib_items WHERE account = ?1").bind(id),
     env.DB.prepare("DELETE FROM login_requests WHERE account = ?1").bind(id),
     env.DB.prepare("DELETE FROM sessions WHERE account = ?1").bind(id),
+    env.DB.prepare("DELETE FROM friends WHERE a = ?1 OR b = ?1").bind(id),
+    env.DB.prepare("DELETE FROM listens WHERE follower = ?1 OR host = ?1").bind(id),
+    env.DB.prepare("DELETE FROM presence WHERE account = ?1").bind(id),
     env.DB.prepare("DELETE FROM accounts WHERE id = ?1").bind(id),
   ]);
   return new Response(null, { status: 204 });
