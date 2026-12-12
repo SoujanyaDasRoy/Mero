@@ -94,6 +94,7 @@ import com.mero.data.runCatchingCancellable
 import com.mero.data.UpdateState
 import com.mero.playback.OutputRoute
 import com.mero.data.titleCase
+import kotlinx.coroutines.sync.withPermit
 import com.mero.domain.RepeatMode
 import com.mero.domain.SearchItem
 import kotlinx.coroutines.flow.first
@@ -518,18 +519,36 @@ private fun MeroContent(
     var personalSections by remember { mutableStateOf(emptyList<HomeSection>()) }
     /** Faces for the idle search screen, resolved from the artists you play. */
     var suggestedArtists by remember { mutableStateOf(emptyList<SearchItem>()) }
-    // Every seed gets a tile straight away; the artwork arrives as the matching
-    // home shelf loads. Driving the grid off loaded shelves alone left it
-    // showing whatever few had come back so far.
-    val genreCards = remember(homeSections) {
-        container.homeRepository.seeds.map { seed ->
-            val title = seed.titleCase()
-            com.mero.ui.search.GenreCardData(
-                title = title,
-                artworkUrl = homeSections
-                    .firstOrNull { it.title.equals(title, ignoreCase = true) }
-                    ?.songs?.firstOrNull()?.thumbnailUrl,
-            )
+    // Search's Browse and Podcasts tiles: a cover for each, looked up when the tile first shows and
+    // remembered for a week (TileArt.kt). Which of its covers shows changes by the day.
+    var tileInfo by remember {
+        mutableStateOf(com.mero.data.TileCache.parse(container.settings.string(TILE_ART_KEY, "")))
+    }
+    val tileLookups = remember { mutableSetOf<String>() }
+    val tileGate = remember { kotlinx.coroutines.sync.Semaphore(3) }
+    val tileDay = remember { com.mero.data.today() }
+    val needArt: (String) -> Unit = needArt@{ key ->
+        if (tileInfo[key]?.isStale(tileDay) == false || !tileLookups.add(key)) return@needArt
+        scope.launch {
+            tileGate.withPermit {
+                val found: Pair<List<String>, List<String>>? =
+                    if (key.startsWith(com.mero.ui.search.PODCAST_KEY)) {
+                        container.podcastRepository.search(key.removePrefix(com.mero.ui.search.PODCAST_KEY))
+                            .getOrNull()?.mapNotNull { it.thumbnailUrl }?.take(5)?.let { it to emptyList() }
+                    } else {
+                        container.homeRepository.sectionsFor(listOf(key.lowercase())).getOrNull()
+                            ?.firstOrNull()?.songs
+                            ?.let { songs ->
+                                songs.mapNotNull { it.thumbnailUrl }.distinct().take(5) to
+                                    songs.map { com.mero.data.primaryArtist(it) }.distinct().take(8)
+                            }
+                    }
+                if (found != null && found.first.isNotEmpty()) {
+                    tileInfo = tileInfo + (key to com.mero.data.TileInfo(tileDay, found.first, found.second))
+                    container.settings.putString(TILE_ART_KEY, com.mero.data.TileCache.encode(tileInfo))
+                }
+                // Offline or nothing found: left out of the cache, so a later start tries again.
+            }
         }
     }
     var homeLoading by remember { mutableStateOf(true) }
@@ -1934,8 +1953,28 @@ private fun MeroContent(
                             }
                         }
 
+                        // Genres this listener's artists are on come first; the rest take turns, a new
+                        // order each day. Worked out on arrival, so tiles never move under a finger.
+                        val genreOrder = remember(likedSongs.isEmpty(), mostPlayed.isEmpty()) {
+                            val affinity = HashMap<String, Int>().apply {
+                                likedSongs.forEach { merge(com.mero.data.primaryArtist(it), 2, Int::plus) }
+                                mostPlayed.forEach { merge(com.mero.data.primaryArtist(it), 1, Int::plus) }
+                            }
+                            com.mero.data.orderTiles(
+                                container.homeRepository.seeds.map { it.titleCase() },
+                                tileInfo,
+                                affinity,
+                                tileDay,
+                            )
+                        }
                         SearchScreen(
-                            genres = genreCards,
+                            genres = genreOrder.map {
+                                com.mero.ui.search.GenreCardData(it, tileInfo[it]?.artFor(tileDay))
+                            },
+                            podcastArt = com.mero.ui.search.PODCAST_CATEGORIES.associateWith {
+                                tileInfo[com.mero.ui.search.PODCAST_KEY + it]?.artFor(tileDay)
+                            },
+                            onNeedArt = needArt,
                             suggestedArtists = suggestedArtists,
                             recentlyPlayed = recentlyPlayed,
                             onSongClick = { song -> playFrom(song, recentlyPlayed, "Search") },
@@ -3251,6 +3290,8 @@ private const val NL = "\n"
 private const val SEARCH_FORGET_MS = 15L * 60 * 1000
 /** Settings key for the songs mixes showed lately (Freshness.kt `Served`). */
 private const val SERVED_KEY = "mix_served"
+/** Settings key for the covers on Search's tiles (TileArt.kt). */
+private const val TILE_ART_KEY = "tile_art"
 
 /** One hour of no interaction. */
 private const val INACTIVITY_PAUSE_MS = 60L * 60 * 1000

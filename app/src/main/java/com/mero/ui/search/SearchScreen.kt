@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
 import androidx.compose.foundation.clickable
@@ -45,8 +44,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.TextButton
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,6 +58,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.lazy.LazyRow
+import com.mero.data.atArtworkSize
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -108,6 +109,10 @@ fun SearchScreen(
     onClearRecent: () -> Unit,
     suggestions: List<String>,
     onPodcastCategory: (String) -> Unit,
+    /** Covers for the podcast tiles, by category name. */
+    podcastArt: Map<String, String?> = emptyMap(),
+    /** A tile came on screen: find its cover (a genre name, or [PODCAST_KEY] + category). */
+    onNeedArt: (String) -> Unit = {},
     error: String?,
     onRetry: () -> Unit,
     /** Opens speech-to-text; null when the phone has no speech recogniser. */
@@ -219,6 +224,8 @@ fun SearchScreen(
                 onGenreClick = onGenreClick,
                 contentPadding = contentPadding,
                 onPodcastCategory = onPodcastCategory,
+                podcastArt = podcastArt,
+                onNeedArt = onNeedArt,
             )
         } else {
             // Fixed tabs across the full width with equal gaps: each pill is as
@@ -338,68 +345,40 @@ fun SearchScreen(
 /** A genre tile: the name, and a cover from that shelf once one has loaded. */
 data class GenreCardData(val title: String, val artworkUrl: String?)
 
+/** Prefix of a podcast category's tile key, so it never collides with a genre of the same name. */
+const val PODCAST_KEY = "pod:"
+
 /**
- * Somewhere to go before anything is typed.
- *
- * The images come from the home shelves, which are already loaded and already
- * grouped by exactly the thing a genre card wants to be — a name and some
- * music that sounds like it. No extra requests: an empty search box should not
- * cost a round trip.
- *
- * The chips that used to sit here said the same words in the same grey, so
- * nothing drew the eye and nothing suggested what the genre sounded like. Real
- * cover art does both.
+ * A tile with a real cover behind its name: a picture of what it sounds like says more than a flat
+ * colour. The colour is only what shows while the cover is on its way (or if there is none).
  */
 @Composable
-private fun GenreGrid(
-    genres: List<GenreCardData>,
-    onGenreClick: (String) -> Unit,
-    contentPadding: PaddingValues,
-) {
-    if (genres.isEmpty()) return
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = 8.dp,
-            bottom = contentPadding.calculateBottomPadding() + 80.dp,
-        ),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        items(genres, key = { it.title }) { genre ->
-            GenreCard(
-                title = genre.title,
-                artworkUrl = genre.artworkUrl,
-                tint = genreTint(genre.title),
-                onClick = { onGenreClick(genre.title) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun GenreCard(
+private fun ArtTile(
     title: String,
     artworkUrl: String?,
-    tint: Color,
+    modifier: Modifier,
     onClick: () -> Unit,
 ) {
     Box(
-        Modifier
-            .fillMaxWidth()
-            .aspectRatio(1.6f)
-            .clip(RoundedCornerShape(12.dp))
-            .background(tint)
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(genreTint(title))
             .clickableScaled(onClick = onClick),
     ) {
+        AsyncImage(
+            model = artworkUrl?.atArtworkSize(400),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.matchParentSize(),
+        )
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.78f)),
+            ),
+        )
         Text(
             title,
-            Modifier
-                .align(Alignment.TopStart)
-                .padding(12.dp)
-                .fillMaxWidth(0.72f),
+            Modifier.align(Alignment.BottomStart).padding(12.dp),
             color = Color.White,
             fontSize = 15.sp,
             lineHeight = 19.sp,
@@ -407,28 +386,12 @@ private fun GenreCard(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        // Tilted and overhanging the corner, the way a record sleeve would sit
-        // in a crate. Keeps the name unobstructed at any card size.
-        AsyncImage(
-            model = artworkUrl,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .offset(x = 12.dp, y = 8.dp)
-                .rotate(24f)
-                .size(64.dp)
-                .clip(RoundedCornerShape(6.dp)),
-        )
     }
 }
 
 /**
- * A stable colour per genre.
- *
- * Derived from the name so a shelf keeps the same colour between sessions
- * without anyone maintaining a lookup table, and drawn from a fixed palette so
- * the result is always dark enough for white text.
+ * A stable colour per genre, for the moment before its cover arrives. Derived from the name so a
+ * tile keeps it between sessions, and dark enough for white text.
  */
 private fun genreTint(title: String): Color {
     val palette = listOf(
@@ -440,23 +403,23 @@ private fun genreTint(title: String): Color {
     return palette[index]
 }
 
+/** How many Browse tiles show before "Show all": enough to choose from, not a wall to scroll. */
+private const val BROWSE_PREVIEW = 8
+
 /**
- * What the search screen shows before anything has been typed.
+ * What the search screen shows before anything has been typed. Theirs first (the artists and songs
+ * already on the phone), then genres with their own covers, then podcasts in one swipeable row.
  *
- * It was a grid of coloured rectangles with a word in each. That is a fine way
- * to browse genres and a poor way to start, because none of it is about the
- * person looking at it: everything they have played is already on the device
- * and none of it was here. Faces and covers first, words after.
- *
- * One grid, with the rows as full-width items inside it — not a LazyColumn
- * wrapped around a grid, which measures the grid against an infinite height
- * and crashes.
+ * One grid, with the rows as full-width items inside it, not a LazyColumn wrapped around a grid,
+ * which measures the grid against an infinite height and crashes.
  */
 @Composable
 private fun IdleSuggestions(
     artists: List<SearchItem>,
     recentlyPlayed: List<Song>,
     genres: List<GenreCardData>,
+    podcastArt: Map<String, String?>,
+    onNeedArt: (String) -> Unit,
     onArtistClick: (SearchItem) -> Unit,
     onSongClick: (Song) -> Unit,
     onGenreClick: (String) -> Unit,
@@ -464,6 +427,8 @@ private fun IdleSuggestions(
     onPodcastCategory: (String) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    var allGenres by rememberSaveable { mutableStateOf(false) }
+    val shown = if (allGenres) genres else genres.take(BROWSE_PREVIEW)
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         contentPadding = PaddingValues(
@@ -545,23 +510,31 @@ private fun IdleSuggestions(
             }
         }
 
+        item(key = "browse-heading", span = { GridItemSpan(maxLineSpan) }) {
+            IdleHeading("Browse")
+        }
+        items(shown, key = { it.title }) { genre ->
+            LaunchedEffect(genre.title) { onNeedArt(genre.title) }
+            ArtTile(genre.title, genre.artworkUrl, Modifier.fillMaxWidth().aspectRatio(1.6f)) { onGenreClick(genre.title) }
+        }
+        if (genres.size > BROWSE_PREVIEW) {
+            item(key = "browse-more", span = { GridItemSpan(maxLineSpan) }) {
+                TextButton(onClick = { allGenres = !allGenres }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (allGenres) "Show fewer" else "Show all ${genres.size}")
+                }
+            }
+        }
+
         item(key = "podcasts-heading", span = { GridItemSpan(maxLineSpan) }) {
             IdleHeading("Podcasts")
         }
         item(key = "podcasts", span = { GridItemSpan(maxLineSpan) }) {
-            PillFlow(PODCAST_CATEGORIES, onPodcastCategory, leading = Icons.Rounded.Podcasts)
-        }
-
-        item(key = "browse-heading", span = { GridItemSpan(maxLineSpan) }) {
-            IdleHeading("Browse")
-        }
-        items(genres, key = { it.title }) { genre ->
-            GenreCard(
-                title = genre.title,
-                artworkUrl = genre.artworkUrl,
-                tint = genreTint(genre.title),
-                onClick = { onGenreClick(genre.title) },
-            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(PODCAST_CATEGORIES, key = { it }) { category ->
+                    LaunchedEffect(category) { onNeedArt(PODCAST_KEY + category) }
+                    ArtTile(category, podcastArt[category], Modifier.size(132.dp)) { onPodcastCategory(category) }
+                }
+            }
         }
     }
 }
@@ -570,23 +543,10 @@ private fun IdleSuggestions(
 private fun IdleHeading(text: String) {
     Text(
         text,
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp),
+        Modifier.padding(top = 16.dp, bottom = 10.dp),
         fontSize = 18.sp,
         fontWeight = FontWeight.Bold,
     )
-}
-
-/** Pills that wrap onto as many lines as they need, each with the same small icon. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun PillFlow(labels: List<String>, onClick: (String) -> Unit, leading: ImageVector) {
-    FlowRow(
-        Modifier.padding(horizontal = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        labels.forEach { label -> SuggestionPill(label, leading) { onClick(label) } }
-    }
 }
 
 @Composable

@@ -131,7 +131,7 @@ class RecentResults(context: Context) {
  * Tapping one searches the podcast directory for it — Apple's search matches
  * a show's genre as well as its title, so "Comedy" finds comedy shows.
  */
-internal val PODCAST_CATEGORIES = listOf(
+val PODCAST_CATEGORIES = listOf(
     "Comedy", "News", "True Crime", "Society & Culture", "Business", "Technology",
     "Health & Fitness", "History", "Science", "Sports", "Education", "Arts",
     "Music", "TV & Film", "Kids & Family", "Fiction", "Religion & Spirituality",
