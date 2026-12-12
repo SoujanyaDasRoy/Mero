@@ -2624,7 +2624,13 @@ private fun MeroContent(
                             error = friendsError,
                             actions = com.mero.ui.friends.FriendsActions(
                                 onBack = { navController.popBackStack() },
-                                onTurnOnMeroId = { scope.launch { container.meroId.turnOn(); friends.refresh() } },
+                                onTurnOnMeroId = {
+                                    scope.launch {
+                                        // Said on the screen: a button that does nothing reads as broken.
+                                        friendsError = container.meroId.turnOn().exceptionOrNull()?.let { com.mero.ui.settings.meroIdProblem(it) }
+                                        friends.refresh()
+                                    }
+                                },
                                 onAsk = { who -> friendAct { ask(it, who) } },
                                 onAccept = { id -> friendAct { accept(it, id) } },
                                 onRemove = { id -> friendAct { remove(it, id) } },

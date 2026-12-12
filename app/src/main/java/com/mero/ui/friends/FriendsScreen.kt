@@ -97,6 +97,7 @@ fun FriendsScreen(
                 )
                 Spacer(Modifier.height(12.dp))
                 Button(onClick = actions.onTurnOnMeroId) { Text("Turn on Mero ID") }
+                if (error != null) Text(error, Modifier.padding(top = 12.dp), color = scheme.error)
             }
             return@LazyColumn
         }
