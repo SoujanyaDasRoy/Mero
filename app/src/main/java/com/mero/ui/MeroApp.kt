@@ -2754,6 +2754,7 @@ private fun MeroContent(
                             buffering = buffering,
                             durationSec = playerDuration.intValue,
                             output = outputDevice,
+                            glass = toggles["glass"] == true,
                         ),
                         position = positionOf,
                         actions = PlayerActions(
@@ -3105,6 +3106,8 @@ private val TOGGLE_DEFAULTS = mapOf(
     // On by default: music that stops dead at the end of a queue is the more
     // surprising behaviour of the two.
     "infinite" to true, "autopause" to false,
+    // On: the glass look (blurred cover art behind Now Playing) is the new default; Settings turns it off.
+    "glass" to true,
     // On: a reel or a voice note ending the music for good was reported as a bug.
     com.mero.playback.RESUME_AFTER_TOGGLE to true,
     // On: the new recommendation engine. Off falls back to the one shipped in 1.13.

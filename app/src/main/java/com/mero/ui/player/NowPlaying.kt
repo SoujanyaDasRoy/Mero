@@ -117,6 +117,8 @@ data class PlayerUi(
     val durationSec: Int = 0,
     /** Where the sound is going, for the output button. */
     val output: com.mero.playback.OutputDevice? = null,
+    /** Glass look: blurred cover art behind the player (Settings › Appearance). */
+    val glass: Boolean = false,
 ) {
     val effectiveDurationSec: Int
         get() = if (durationSec > 0) durationSec else song.durationSec
@@ -180,6 +182,26 @@ fun NowPlayingScreen(
     position: PositionSec,
     actions: PlayerActions,
     modifier: Modifier = Modifier,
+) {
+    if (!ui.glass) {
+        PlayerVariantContent(variant, ui, position, actions, modifier)
+        return
+    }
+    Box(modifier.fillMaxSize()) {
+        GlassBackdrop(ui.song.thumbnailUrl)
+        androidx.compose.runtime.CompositionLocalProvider(LocalGlass provides true) {
+            PlayerVariantContent(variant, ui, position, actions, Modifier)
+        }
+    }
+}
+
+@Composable
+private fun PlayerVariantContent(
+    variant: PlayerVariant,
+    ui: PlayerUi,
+    position: PositionSec,
+    actions: PlayerActions,
+    modifier: Modifier,
 ) = when (variant) {
     PlayerVariant.Standard ->
         StandardPlayer(ui, position, actions, modifier.swipeDownToCollapse(actions.onCollapse))
@@ -220,7 +242,8 @@ private fun StandardPlayer(
     // for it. Painted at full strength it followed only the album art, so a
     // dark cover put a near-black band across the top of a light theme and the
     // "playing from" line and the overflow button vanished into it.
-    val backdrop = backdropOver(tint, scheme.surfaceContainer, scheme.surface.luminance() > 0.5f)
+    val ground = playerGround()
+    val backdrop = if (LocalGlass.current) Color.Transparent else backdropOver(tint, scheme.surfaceContainer, scheme.surface.luminance() > 0.5f)
 
     Column(
         modifier
@@ -228,8 +251,8 @@ private fun StandardPlayer(
             .background(
                 Brush.verticalGradient(
                     0f to backdrop,
-                    0.46f to scheme.surfaceContainer,
-                    1f to scheme.surfaceContainer,
+                    0.46f to ground,
+                    1f to ground,
                 ),
             ),
     ) {
@@ -323,7 +346,7 @@ private fun FullBleedPlayer(
     Column(
         modifier
             .fillMaxSize()
-            .background(scheme.surfaceContainer),
+            .background(playerGround()),
     ) {
         Box(
             Modifier
@@ -347,7 +370,7 @@ private fun FullBleedPlayer(
                     .background(
                         Brush.verticalGradient(
                             0f to Color.Transparent,
-                            0.96f to scheme.surfaceContainer,
+                            0.96f to playerGround(),
                         ),
                     ),
             )
@@ -428,7 +451,7 @@ private fun QueueForwardPlayer(
     Column(
         modifier
             .fillMaxSize()
-            .background(scheme.surfaceContainer),
+            .background(playerGround()),
     ) {
         PlayerTopBar(
             source = ui.source,
@@ -970,7 +993,7 @@ private fun CompactPlayer(
     Column(
         modifier
             .fillMaxSize()
-            .background(scheme.surfaceContainer),
+            .background(playerGround()),
     ) {
         PlayerTopBar(
             source = ui.source,

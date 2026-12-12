@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.MotionPhotosPause
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SdCard
@@ -257,6 +258,16 @@ fun SettingsScreen(
 
             item {
                 SettingsGroup("Appearance") {
+                    PreferenceRow(
+                        Icons.Rounded.BlurOn,
+                        "Glass player",
+                        "Soft, blurred cover art behind Now Playing",
+                    ) {
+                        Switch(
+                            checked = toggles["glass"] == true,
+                            onCheckedChange = { onToggle("glass", it) },
+                        )
+                    }
                     PreferenceRow(
                         Icons.Rounded.Palette,
                         "Material You",
