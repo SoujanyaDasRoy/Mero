@@ -152,6 +152,8 @@ public sealed class MainWindow : Window
         };
     }
 
+    public void RefreshGlass() => _now.ApplyGlass();
+
     public void CloseNowPlaying() { if (_now.Visibility == Visibility.Visible) ToggleNow(); }
 
     private void ToggleNow() => _now.Visibility = _now.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;

@@ -26,6 +26,10 @@ public sealed class NowPlayingView : UserControl
     private string _tab = "Lyrics";
     private CancellationTokenSource? _lyricsLoad;
     private readonly DispatcherTimerWrap _tick;
+    /// <summary>Glass: the cover, fetched tiny and stretched, under in-app acrylic (a real blur) and a veil.</summary>
+    private readonly Image _glassArt = new() { Stretch = Stretch.UniformToFill, Opacity = 0.9 };
+    private readonly Border _glassVeil = new();
+    public static bool GlassOn => Services.Library.GetString("glass", "on") == "on";
     private readonly Grid _lyricsPage = new();
     private const double BaseLyricSize = 26, MinScale = 0.7, MaxScale = 1.8;
 
@@ -75,7 +79,10 @@ public sealed class NowPlayingView : UserControl
         _body.Children.Add(left);
         Grid.SetColumn(right, 1); _body.Children.Add(right);
         var root = new Grid { Background = Ui.B("PlayerTint") };
+        root.Children.Add(_glassArt);
+        root.Children.Add(_glassVeil);
         root.Children.Add(_body);
+        ApplyGlass();
         root.Children.Add(close);
         Content = root;
 
@@ -84,6 +91,17 @@ public sealed class NowPlayingView : UserControl
         Services.Player.Queue.Changed += () => DispatcherQueue.TryEnqueue(() => { Refresh(); BuildQueue(); });
         _tick = new DispatcherTimerWrap(DispatcherQueue, TimeSpan.FromMilliseconds(250), Tick);
         ShowTab();
+        // A song restored at start raises no event, so look now and whenever this opens.
+        Refresh();
+        IsVisibleChanged();
+        // The cover takes what the panel can give: never so big that the title falls off the bottom.
+        root.SizeChanged += (_, e) =>
+        {
+            var side = Math.Clamp(Math.Min(e.NewSize.Height - 200, e.NewSize.Width * 0.4 - 48), 160, 440);
+            _cover.Width = _cover.Height = side;
+            left.Width = side;
+            _body.ColumnDefinitions[0].Width = new GridLength(side + 72);
+        };
     }
 
     private static Button TextTool(string text, string tip, Action click)
@@ -94,6 +112,26 @@ public sealed class NowPlayingView : UserControl
         b.Click += (_, _) => click();
         return b;
     }
+
+    /// <summary>Shows or hides the glass and points it at the current cover (Settings › Appearance › Glass player).</summary>
+    public void ApplyGlass()
+    {
+        var on = GlassOn;
+        var art = on ? Artwork.At(Services.Player.Current?.ThumbnailUrl, 64) : null;
+        _glassArt.Source = art == null ? null : new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(art)) { DecodePixelWidth = 48 };
+        _glassArt.Visibility = art == null ? Visibility.Collapsed : Visibility.Visible;
+        _glassVeil.Visibility = _glassArt.Visibility;
+        _glassVeil.Background = new Microsoft.UI.Xaml.Media.AcrylicBrush
+        {
+            TintColor = Theme.Dark ? Theme.Argb(0xFF0E0E10) : Theme.Argb(0xFFFFFFFF),
+            TintOpacity = Theme.Dark ? 0.45 : 0.55,
+            TintLuminosityOpacity = Theme.Dark ? 0.55 : 0.75,
+            FallbackColor = Theme.Dark ? Theme.Argb(0xE0141218) : Theme.Argb(0xE0FFF8F5),
+        };
+    }
+
+    private void IsVisibleChanged() =>
+        RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => { if (Visibility == Visibility.Visible) Refresh(); });
 
     private void ShowTab()
     {
@@ -109,6 +147,7 @@ public sealed class NowPlayingView : UserControl
         _title.Text = s?.Title ?? "";
         _artist.Text = s?.Artist ?? "";
         Ui.SetCover(_cover, s?.ThumbnailUrl, 700);
+        ApplyGlass();
         _lyrics.Children.Clear(); _lines.Clear(); _current = -1;
         _lyricsLoad?.Cancel();
         if (s == null) return;

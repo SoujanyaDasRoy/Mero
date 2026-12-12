@@ -49,6 +49,18 @@ public sealed class SettingsPage : ScrollPage
         Modes();
         Body.Children.Add(mode);
 
+        Body.Children.Add(Ui.Text("Now Playing", 14, null, "OnSurfVar"));
+        var glass = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 16) };
+        void Glass()
+        {
+            glass.Children.Clear();
+            var on = NowPlayingView.GlassOn;
+            glass.Children.Add(Ui.Chip("Glass: blurred cover art", on, () => { lib.SetString("glass", "on"); MainWindow.Main.RefreshGlass(); Glass(); }));
+            glass.Children.Add(Ui.Chip("Plain", !on, () => { lib.SetString("glass", "off"); MainWindow.Main.RefreshGlass(); Glass(); }));
+        }
+        Glass();
+        Body.Children.Add(glass);
+
         Body.Children.Add(Ui.Text("Accent", 14, null, "OnSurfVar"));
         var swatches = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 8, 0, 0) };
         void Swatches()
