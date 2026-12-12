@@ -696,6 +696,14 @@ private fun MeroContent(
         audioEffects.setPreamp(preamp)
     }
 
+    /** With Match loudness on, the preamp follows the curve (EqDesign.autoPreampDb). */
+    fun autoLevel() {
+        if (toggles["eqmatch"] != true) return
+        val db = com.mero.playback.EqDesign.autoPreampDb(bands)
+        preamp = ((db + 12) / 24).toFloat().coerceIn(0f, 1f)
+        audioEffects.setPreamp(preamp)
+    }
+
     fun saveEq() {
         val store = container.settings
         val key = outputRoute.key
@@ -703,6 +711,28 @@ private fun MeroContent(
         store.putString(SettingsStore.bandsKey(key), com.mero.playback.encodeBands(bands))
         store.putFloat(SettingsStore.preampKey(key), preamp)
     }
+
+    // An AutoEq / Equalizer APO profile chosen from the phone's files, loaded into the bands (EqDesign).
+    val eqImporter = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { picked ->
+        if (picked == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openInputStream(picked)?.use { it.bufferedReader().readText().take(200_000) } }.getOrNull()
+            }
+            val profile = text?.let { com.mero.playback.EqDesign.parse(it) }
+            if (profile == null) {
+                android.widget.Toast.makeText(context, "That file isn't an equalizer profile", android.widget.Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            bands = com.mero.playback.EqDesign.toBands(profile, bands)
+            preset = "Custom"
+            audioEffects.setBands(bands)
+            autoLevel()
+            saveEq()
+            android.widget.Toast.makeText(context, "Profile loaded into the equalizer", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     var radioRequests by remember { mutableStateOf(emptySet<String>()) }
 
     /**
@@ -2252,6 +2282,7 @@ private fun MeroContent(
                                     EqPresets.presets.getValue(name),
                                 )
                                 audioEffects.setBands(bands)
+                                autoLevel()
                                 saveEq()
                             },
                             bands = bands,
@@ -2261,12 +2292,14 @@ private fun MeroContent(
                                 bands = com.mero.playback.defaultBands()
                                 preset = "Flat"
                                 audioEffects.setBands(bands)
+                                autoLevel()
                                 saveEq()
                             },
                             onBandChange = { index, band ->
                                 bands = bands.toMutableList().also { it[index] = band }
                                 preset = "Custom"
                                 audioEffects.setBand(index, band)
+                                autoLevel()
                                 saveEq()
                             },
                             preamp = preamp,
@@ -2276,8 +2309,10 @@ private fun MeroContent(
                                 onToggle(key, value)
                                 when (key) {
                                     "norm" -> audioEffects.setNormalization(value)
+                                    "eqmatch" -> if (value) { autoLevel(); saveEq() }
                                 }
                             },
+                            onImport = { eqImporter.launch("*/*") },
                             onBack = { leaveEqualizer() },
                             contentPadding = contentPadding,
                         )
@@ -3234,6 +3269,8 @@ private val TOGGLE_DEFAULTS = mapOf(
     "infinite" to true, "autopause" to false,
     // On: the glass look (blurred cover art behind Now Playing) is the new default; Settings turns it off.
     "glass" to true,
+    // On: presets play at matched loudness (EqDesign.autoPreampDb) instead of a bass boost just being louder.
+    "eqmatch" to true,
     // On: a reel or a voice note ending the music for good was reported as a bug.
     com.mero.playback.RESUME_AFTER_TOGGLE to true,
     // On: the new recommendation engine. Off falls back to the one shipped in 1.13.

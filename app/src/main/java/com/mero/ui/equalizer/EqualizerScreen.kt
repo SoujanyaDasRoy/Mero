@@ -78,6 +78,8 @@ fun EqualizerScreen(
     toggles: Map<String, Boolean>,
     onToggle: (String, Boolean) -> Unit,
     onBack: () -> Unit,
+    /** Opens a file of an AutoEq or Equalizer APO profile to load into the bands. */
+    onImport: () -> Unit = {},
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -227,7 +229,7 @@ fun EqualizerScreen(
                     if (band.q < 1f) "Wide" else if (band.q > 3f) "Narrow" else "Medium",
                     ((band.q - com.mero.playback.EqBand.MIN_Q) /
                         (com.mero.playback.EqBand.MAX_Q - com.mero.playback.EqBand.MIN_Q)),
-                ) { fraction ->
+                    onChange = { fraction ->
                     onBandChange(
                         selectedBand,
                         band.copy(
@@ -235,7 +237,8 @@ fun EqualizerScreen(
                                 fraction * (com.mero.playback.EqBand.MAX_Q - com.mero.playback.EqBand.MIN_Q),
                         ),
                     )
-                }
+                    },
+                )
                 Row(
                     Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -252,7 +255,22 @@ fun EqualizerScreen(
                 color = scheme.onSurfaceVariant,
             )
 
-            LabelledSlider("Preamp", "${(preamp * 24 - 12).roundToInt()} dB", preamp, onPreampChange)
+            EqSwitch(
+                "Match loudness",
+                "Sets the preamp from the curve, so every preset plays about as loud as flat. A bass boost no longer just plays louder.",
+                toggles["eqmatch"] == true,
+            ) { onToggle("eqmatch", it) }
+            LabelledSlider(
+                "Preamp",
+                "${(preamp * 24 - 12).let { kotlin.math.round(it * 10) / 10 }} dB" + if (toggles["eqmatch"] == true) " · automatic" else "",
+                preamp,
+                onPreampChange,
+                enabled = toggles["eqmatch"] != true,
+            )
+            androidx.compose.material3.OutlinedButton(
+                onClick = onImport,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            ) { Text("Import preset (AutoEq or Equalizer APO file)") }
 
             EqSwitch(
                 "Loudness normalization",
@@ -318,7 +336,7 @@ fun EqualizerScreen(
 }
 
 @Composable
-private fun LabelledSlider(label: String, value: String, position: Float, onChange: (Float) -> Unit) {
+private fun LabelledSlider(label: String, value: String, position: Float, onChange: (Float) -> Unit, enabled: Boolean = true) {
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -328,6 +346,7 @@ private fun LabelledSlider(label: String, value: String, position: Float, onChan
         Slider(
             value = position,
             onValueChange = onChange,
+            enabled = enabled,
             colors = SliderDefaults.colors(
                 thumbColor = scheme.primary,
                 activeTrackColor = scheme.primary,
