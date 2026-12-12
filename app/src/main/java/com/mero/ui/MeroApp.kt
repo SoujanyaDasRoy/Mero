@@ -16,6 +16,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBars
@@ -2936,8 +2939,13 @@ private fun MeroContent(
                 enter = slideInVertically { it } + fadeIn(),
                 exit = slideOutVertically { it } + fadeOut(),
             ) {
-                Surface(Modifier.fillMaxSize()) {
+                // With the glass look the player runs under the status and navigation bars: the blurred
+                // cover should not stop at a flat strip. The controls are padded back inside them.
+                val glassOn = toggles["glass"] == true
+                val bars = WindowInsets.systemBars.asPaddingValues()
+                Surface((if (glassOn) Modifier.fullBleed(bars) else Modifier).fillMaxSize()) {
                     NowPlayingScreen(
+                        bars = if (glassOn) bars else PaddingValues(),
                         variant = playerVariant,
                         ui = PlayerUi(
                             song = song,
@@ -3289,6 +3297,21 @@ private const val NL = "\n"
  */
 private const val SEARCH_FORGET_MS = 15L * 60 * 1000
 /** Settings key for the songs mixes showed lately (Freshness.kt `Served`). */
+/**
+ * Draws this larger than its slot by [bars] on every side, back under the system bars that the app's
+ * root padding keeps everything else out of. The slot itself keeps its size.
+ */
+private fun Modifier.fullBleed(bars: PaddingValues): Modifier = layout { measurable, constraints ->
+    val left = bars.calculateLeftPadding(layoutDirection).roundToPx()
+    val right = bars.calculateRightPadding(layoutDirection).roundToPx()
+    val top = bars.calculateTopPadding().roundToPx()
+    val bottom = bars.calculateBottomPadding().roundToPx()
+    val width = constraints.maxWidth + left + right
+    val height = constraints.maxHeight + top + bottom
+    val placeable = measurable.measure(Constraints.fixed(width, height))
+    layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(-left, -top) }
+}
+
 private const val SERVED_KEY = "mix_served"
 /** Settings key for the covers on Search's tiles (TileArt.kt). */
 private const val TILE_ART_KEY = "tile_art"

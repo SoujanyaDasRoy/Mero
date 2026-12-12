@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -182,15 +183,17 @@ fun NowPlayingScreen(
     position: PositionSec,
     actions: PlayerActions,
     modifier: Modifier = Modifier,
+    /** The system bars, when the player is drawn edge to edge: the glass runs under them, the controls stay clear. */
+    bars: PaddingValues = PaddingValues(),
 ) {
     if (!ui.glass) {
-        PlayerVariantContent(variant, ui, position, actions, modifier)
+        PlayerVariantContent(variant, ui, position, actions, modifier.padding(bars))
         return
     }
     Box(modifier.fillMaxSize()) {
         GlassBackdrop(ui.song.thumbnailUrl)
         androidx.compose.runtime.CompositionLocalProvider(LocalGlass provides true) {
-            PlayerVariantContent(variant, ui, position, actions, Modifier)
+            PlayerVariantContent(variant, ui, position, actions, Modifier.padding(bars))
         }
     }
 }
