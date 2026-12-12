@@ -717,6 +717,14 @@ private fun MeroContent(
         }
     }
 
+    /**
+     * Opens a tab screen from inside another screen (the gear on Library, the update banner on Home): pushed,
+     * so Back returns to where it was opened from. [openTab] is for the bottom bar, where Back goes Home.
+     */
+    fun openFrom(route: Any) {
+        navController.navigate(route) { launchSingleTop = true }
+    }
+
     /** Leaves a screen the player sent us to, putting the player back as it was. */
     fun leaveEqualizer() {
         navController.popBackStack()
@@ -1617,7 +1625,7 @@ private fun MeroContent(
                             recentlyPlayed = recentlyPlayed,
                             updateAvailableVersion = (updateState as? UpdateState.Available)
                                 ?.release?.versionName,
-                            onUpdateClick = { openTab(SettingsRoute) },
+                            onUpdateClick = { openFrom(SettingsRoute) },
                             contentPadding = contentPadding,
                             customLogo = customLogo,
                         )
@@ -2097,8 +2105,8 @@ private fun MeroContent(
                             onSongMore = { menuSong = it },
                             nowPlayingId = current?.id,
                             onSongClick = { song -> playFrom(song, librarySongs, libraryTab) },
-                            onSettingsClick = { openTab(SettingsRoute) },
-                            onBrowse = { openTab(SearchRoute) },
+                            onSettingsClick = { openFrom(SettingsRoute) },
+                            onBrowse = { openFrom(SearchRoute) },
                             contentPadding = contentPadding,
                         )
                     }
@@ -2750,7 +2758,7 @@ private fun MeroContent(
                                 expanded = false
                                 query = name
                                 searchTab = "Songs"
-                                openTab(SearchRoute)
+                                openFrom(SearchRoute)
                             },
                             onPlayPause = { togglePlayback() },
                             onPrev = {
@@ -2888,12 +2896,12 @@ private fun MeroContent(
                                     }
                                 } else {
                                     query = song.artist
-                                    openTab(SearchRoute)
+                                    openFrom(SearchRoute)
                                 }
                             }
                             .onFailure {
                                 query = song.artist
-                                openTab(SearchRoute)
+                                openFrom(SearchRoute)
                             }
                     }
                 },
