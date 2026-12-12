@@ -87,7 +87,7 @@ public sealed class PlayerBar : UserControl
         Grid.SetColumn(centre, 1); grid.Children.Add(centre);
         Grid.SetColumn(right, 2); grid.Children.Add(right);
 
-        Content = new Border { Background = Ui.B("Surf2"), CornerRadius = new CornerRadius(24), Margin = new Thickness(8), Child = grid };
+        Content = new Border { Background = Ui.B("Surf2"), CornerRadius = new CornerRadius(20), Margin = new Thickness(12, 0, 12, 12), Child = grid };
 
         _seek.AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => _dragging = true), true);
         _seek.AddHandler(PointerReleasedEvent, new PointerEventHandler((_, _) =>

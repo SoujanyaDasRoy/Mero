@@ -7,6 +7,9 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
             <FontFamily x:Key="ContentControlThemeFontFamily">ms-appx:///Assets/Manrope.ttf#Manrope</FontFamily>
+            <Style TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="ms-appx:///Assets/Manrope.ttf#Manrope" />
+            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

@@ -37,7 +37,7 @@ public static class Recommender
 
     public static double RankCredit(int index) => (RankK + 1.0) / (RankK + 1.0 + index);
 
-    private static string Artist(Song s) => s.ArtistKey();
+    public static string Artist(Song s) => s.ArtistKey();
 
     public static List<Seed> TasteSeeds(IEnumerable<SongStats> stats, long nowMs, int limit = 6, int perArtist = 2, double tauDays = 45.0, double floor = 0.25)
     {
@@ -66,8 +66,9 @@ public static class Recommender
     }
 
     public static List<Song> BlendRadios(IReadOnlyList<(double Weight, List<Song> Songs)> radios, Taste taste, ISet<string>? exclude = null,
-        int limit = 40, long? nowMs = null, double recentTauHours = 12.0)
+        int limit = 40, long? nowMs = null, double recentTauHours = 12.0, IReadOnlyDictionary<string, long>? served = null, long? day = null)
     {
+        var today = day ?? Freshness.Today();
         var now = nowMs ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var total = Math.Max(radios.Sum(r => r.Weight), 1e-9);
         var songs = new Dictionary<string, Song>();
@@ -100,6 +101,8 @@ public static class Recommender
             else if (taste.RecentIds.Contains(id)) score -= 0.8;
 
             score -= 1.2 * rate;
+            // Shown by a mix this week: held back so mixes change from day to day (Freshness.cs).
+            if (served != null && served.TryGetValue(id, out var shown)) score -= Freshness.ServedPenalty(today - shown);
 
             if (!liked)
             {
@@ -156,7 +159,7 @@ public static class Recommender
     }
 
     /// <summary>Everything the queue needs to know about this listener's taste.</summary>
-    public static Taste TasteFrom(Library library, double tauDays = 45.0, long? nowMs = null)
+    public static Taste TasteFrom(Library library, double tauDays = 45.0, long? nowMs = null, int seedLimit = 6)
     {
         var now = nowMs ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var stats = StatsFrom(library, now);
@@ -173,7 +176,7 @@ public static class Recommender
             RecentIds = library.LastPlayEvents(RecentWindow).Select(e => e.TrackId).ToHashSet(),
             Skips = stats.Where(s => s.Skips > 0).ToDictionary(s => s.Song.Id, s => s.Skips),
             ArtistSkips = artistSkips,
-            Seeds = TasteSeeds(stats, now, tauDays: tauDays),
+            Seeds = TasteSeeds(stats, now, limit: seedLimit, tauDays: tauDays),
             Plays = stats.Where(s => s.Plays > 0).ToDictionary(s => s.Song.Id, s => s.Plays),
             LastPlayedAt = stats.Where(s => s.LastPlayedAt != null).ToDictionary(s => s.Song.Id, s => s.LastPlayedAt!.Value),
         };

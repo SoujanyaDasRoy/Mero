@@ -42,7 +42,29 @@ public sealed class RadioService(InnerTubeClient yt)
         return Recommender.BlendRadios([(CurrentWeight, current), .. others], taste, new HashSet<string> { videoId });
     }
 
-    /// <summary>A queue made only from taste, for "Your Mix", where nothing is playing yet.</summary>
-    public async Task<List<Song>> MixFor(Taste taste, CancellationToken ct = default) =>
-        Recommender.BlendRadios(await TasteRadios(taste.Seeds.Take(MixSeeds), ct), taste);
+    /// <summary>
+    /// A queue made only from taste, for "Your Mix". Today's seeds are drawn from the favourites (stronger more often) and
+    /// songs mixes showed this week are held back, so it is a different mix each day.
+    /// </summary>
+    public async Task<List<Song>> MixFor(Taste taste, IReadOnlyDictionary<string, long>? served = null, long? day = null, CancellationToken ct = default)
+    {
+        var today = day ?? Freshness.Today();
+        var seeds = Freshness.DailyPick(taste.Seeds, today, 3, MixSeeds, s => s.Weight);
+        return Recommender.BlendRadios(await TasteRadios(seeds, ct), taste, served: served, day: today);
+    }
+
+    /// <summary>A mix from one song (an artist's Made for you card): its radio with this week's mix songs held back.</summary>
+    public async Task<List<Song>> MixFrom(string videoId, Taste taste, IReadOnlyDictionary<string, long>? served, CancellationToken ct = default)
+    {
+        var current = await Raw(videoId, ct);
+        var others = await TasteRadios(taste.Seeds.Where(s => s.Song.Id != videoId).Take(OtherSeeds), ct);
+        return Recommender.BlendRadios([(CurrentWeight, current), .. others], taste, new HashSet<string> { videoId }, served: served);
+    }
+
+    /// <summary>YouTube's similar songs for one track, unranked (Discover builds its own list).</summary>
+    public async Task<List<Song>> Similar(string videoId, CancellationToken ct = default)
+    {
+        try { return await Raw(videoId, ct); }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException) { return []; }
+    }
 }

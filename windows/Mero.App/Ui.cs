@@ -16,6 +16,9 @@ public static class Ui
 {
     public static readonly FontFamily IconFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
 
+    /// <summary>The phone's typeface (Manrope), shipped with the app.</summary>
+    public static readonly FontFamily Font = new("ms-appx:///Assets/Manrope.ttf#Manrope");
+
     public const string Play = "", Pause = "", Next = "", Prev = "", Shuffle = "", Repeat = "",
         RepeatOne = "", Heart = "", HeartFill = "", Volume = "", Mute = "", Queue = "", Home = "",
         Search = "", Library = "", Settings = "", Back = "", More = "", Expand = "", Collapse = "",
@@ -26,7 +29,7 @@ public static class Ui
 
     public static TextBlock Text(string text, double size = 14, FontWeight? weight = null, string color = "OnBg", int lines = 1) => new()
     {
-        Text = text, FontSize = size, FontWeight = weight ?? FontWeights.Normal, Foreground = B(color),
+        Text = text, FontSize = size, FontWeight = weight ?? FontWeights.Normal, Foreground = B(color), FontFamily = Font,
         TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = lines, TextWrapping = lines > 1 ? TextWrapping.WrapWholeWords : TextWrapping.NoWrap,
     };
 
@@ -141,6 +144,7 @@ public static class Ui
         card.PointerEntered += (_, _) => card.Background = B("Hover");
         card.PointerExited += (_, _) => card.Background = B("Clear");
         card.Tapped += (_, _) => open();
+        Lift(card);
         return card;
     }
 
@@ -163,9 +167,52 @@ public static class Ui
         foreach (var c in cards) row.Children.Add(c);
         return new ScrollViewer
         {
-            Content = row, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            HorizontalScrollMode = ScrollMode.Auto, VerticalScrollMode = ScrollMode.Disabled, Padding = new Thickness(0, 0, 0, 16),
+            Content = row, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled, Padding = new Thickness(0, 0, 0, 12),
         };
+    }
+
+    /// <summary>
+    /// A titled shelf: heading, a quiet line under it, and arrows on the right that page the row (no scrollbar). Shift +
+    /// wheel scrolls it too.
+    /// </summary>
+    public static StackPanel Shelf(string title, string? subtitle, IEnumerable<UIElement> cards)
+    {
+        var scroller = ShelfRow(cards);
+        var head = new Grid { Margin = new Thickness(0, 24, 0, 10) };
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var titles = new StackPanel { Spacing = 2 };
+        titles.Children.Add(Text(title, 22, FontWeights.ExtraBold));
+        if (subtitle != null) titles.Children.Add(Text(subtitle, 13, null, "OnSurfVar"));
+        head.Children.Add(titles);
+        var arrows = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Bottom };
+        arrows.Children.Add(IconButton(Back, "Scroll left", () => scroller.ChangeView(Math.Max(0, scroller.HorizontalOffset - scroller.ViewportWidth * 0.8), null, null), 32, 12, "OnBg", "Surf3"));
+        arrows.Children.Add(IconButton("", "Scroll right", () => scroller.ChangeView(scroller.HorizontalOffset + scroller.ViewportWidth * 0.8, null, null), 32, 12, "OnBg", "Surf3"));
+        Grid.SetColumn(arrows, 1);
+        head.Children.Add(arrows);
+        var shelf = new StackPanel();
+        shelf.Children.Add(head);
+        shelf.Children.Add(scroller);
+        return shelf;
+    }
+
+    /// <summary>Grows slightly under the pointer and settles back: the hover feel of the whole app.</summary>
+    public static void Lift(FrameworkElement e, float to = 1.03f)
+    {
+        void Animate(float scale)
+        {
+            var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(e);
+            visual.CenterPoint = new System.Numerics.Vector3((float)e.ActualWidth / 2, (float)e.ActualHeight / 2, 0);
+            var anim = visual.Compositor.CreateSpringVector3Animation();
+            anim.FinalValue = new System.Numerics.Vector3(scale, scale, 1);
+            anim.DampingRatio = 0.7f;
+            anim.Period = TimeSpan.FromMilliseconds(45);
+            visual.StartAnimation("Scale", anim);
+        }
+        e.PointerEntered += (_, _) => Animate(to);
+        e.PointerExited += (_, _) => Animate(1f);
+        e.PointerCanceled += (_, _) => Animate(1f);
     }
 
     public static Border Chip(string text, bool selected, Action click)

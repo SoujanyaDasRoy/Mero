@@ -14,11 +14,9 @@ public sealed class MainWindow : Window
 {
     private static MainWindow? _instance;
     private readonly Grid _root = new();
-    private readonly StackPanel _rail = new() { Spacing = 4, Padding = new Thickness(8, 40, 8, 8), Width = 208 };
+    private readonly Sidebar _sidebar = new();
     private readonly ContentControl _frame = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
     private readonly NowPlayingView _now = new() { Visibility = Visibility.Collapsed };
-    private readonly Dictionary<string, (Button Button, Type Page)> _items = [];
-    private bool _compact;
     private Autoplay? _autoplay;
     private Tray? _tray;
     private bool _quitting;
@@ -85,11 +83,13 @@ public sealed class MainWindow : Window
         _root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        BuildRail();
-        _root.Children.Add(_rail);
+        _root.Background = Ui.B("Surf0");
+        _sidebar.OpenLibrary += () => Nav.Root(typeof(LibraryPage));
+        _root.Children.Add(_sidebar);
 
-        var content = new Grid();
-        content.Children.Add(new Border { Background = Ui.B("Bg"), CornerRadius = new CornerRadius(20, 0, 0, 0), Child = _frame });
+        // The page sits in its own rounded panel; Now Playing covers the panel, never the sidebar or the bar.
+        var content = new Grid { Margin = new Thickness(8, 12, 12, 8), CornerRadius = new CornerRadius(20) };
+        content.Children.Add(new Border { Background = Ui.B("Bg"), Child = _frame });
         content.Children.Add(_now);
         Grid.SetColumn(content, 1);
         _root.Children.Add(content);
@@ -104,9 +104,10 @@ public sealed class MainWindow : Window
         Content = _root;
         SetTitleBar(new Border { Height = 32, Background = Ui.B("Clear"), VerticalAlignment = VerticalAlignment.Top });
         Nav.Init(_frame);
-        Nav.Navigated += Highlight;
-        SizeChanged += (_, e) => SetCompact(e.Size.Width < 900);
-        Go("Home");
+        SizeChanged += (_, e) => _sidebar.SetCompact(e.Size.Width < 960);
+        Nav.Root(typeof(HomePage));
+        // Start with focus on the page, not on the first button (which then wore a focus ring for no reason).
+        _root.Loaded += (_, _) => _frame.Focus(FocusState.Programmatic);
         Shortcuts();
         ApplyTheme();
         _ = new Smtc(this);
@@ -141,7 +142,7 @@ public sealed class MainWindow : Window
         {
             if (Services.Player.Current is { } s) { Services.Library.ToggleLiked(s); Services.NotifyLibraryChanged(); }
         });
-        Key(Windows.System.VirtualKey.F, ctrl, () => { Go("Search"); if (_now.Visibility == Visibility.Visible) ToggleNow(); });
+        Key(Windows.System.VirtualKey.F, ctrl, () => { Nav.Root(typeof(SearchPage)); CloseNowPlaying(); });
         // Preview: Space reaches here before a focused button would take it. Typing in a box keeps its spaces.
         _root.PreviewKeyDown += (_, e) =>
         {
@@ -151,54 +152,7 @@ public sealed class MainWindow : Window
         };
     }
 
-    private void BuildRail()
-    {
-        var brand = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(12, 0, 0, 20) };
-        brand.Children.Add(new Image { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory, "Assets", "mero_mark.png"))), Width = 28, Height = 28 });
-        brand.Children.Add(Ui.Text("Mero", 22, FontWeights.Bold));
-        _rail.Children.Add(brand);
-        Add("Home", Ui.Home, typeof(HomePage));
-        Add("Search", Ui.Search, typeof(SearchPage));
-        Add("Library", Ui.Library, typeof(LibraryPage));
-        Add("Settings", Ui.Settings, typeof(SettingsPage));
-    }
-
-    private void Add(string name, string glyph, Type page)
-    {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
-        row.Children.Add(Ui.Glyph(glyph, 18, "OnBg"));
-        row.Children.Add(Ui.Text(name, 15, FontWeights.Medium));
-        var b = new Button { Content = row, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(14, 12, 14, 12), CornerRadius = new CornerRadius(24), Background = Ui.B("Clear"), BorderThickness = new Thickness(0), UseSystemFocusVisuals = false };
-        ToolTipService.SetToolTip(b, name);
-        b.Click += (_, _) => { Go(name); if (_now.Visibility == Visibility.Visible) ToggleNow(); };
-        _items[name] = (b, page);
-        _rail.Children.Add(b);
-    }
-
-    private void Go(string name)
-    {
-        var (_, page) = _items[name];
-        Nav.Root(page);
-    }
-
-    private void Highlight(Type page)
-    {
-        foreach (var (b, p) in _items.Values)
-        {
-            var on = p == page;
-            b.Background = Ui.B(on ? "SecContainer" : "Clear");
-        }
-    }
-
-    private void SetCompact(bool compact)
-    {
-        if (compact == _compact) return;
-        _compact = compact;
-        _rail.Width = compact ? 72 : 208;
-        foreach (var (b, _) in _items.Values)
-            if (b.Content is StackPanel s) s.Children[1].Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        if (_rail.Children[0] is StackPanel brand) brand.Children[1].Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-    }
+    public void CloseNowPlaying() { if (_now.Visibility == Visibility.Visible) ToggleNow(); }
 
     private void ToggleNow() => _now.Visibility = _now.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
 
