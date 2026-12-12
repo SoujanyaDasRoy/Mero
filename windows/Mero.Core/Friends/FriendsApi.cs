@@ -105,7 +105,9 @@ public sealed class FriendsApi(HttpClient http)
         JsonObject? json = null;
         try { json = JsonNode.Parse(text) as JsonObject; } catch (JsonException) { }
         var code = (int)res.StatusCode;
-        if (code is >= 200 and < 300) return json;
+        // A 200 that isn't JSON (a site page where the route should be) is a failure, not an empty answer.
+        if (code is >= 200 and < 300)
+            return json != null || string.IsNullOrWhiteSpace(text) ? json : throw new HttpRequestException("Share site sent something that isn't an answer");
         var error = json?["error"]?.GetValue<string>();
         throw code switch
         {

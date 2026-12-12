@@ -805,6 +805,9 @@ private fun MeroContent(
     fun refillInfinitePlayback() {
         val controller = connection.controller ?: return
         if (toggles["infinite"] != true || controller.mediaItemCount == 0) return
+        // Listening along, the friend's player chooses what comes next: adding songs here would move on
+        // ahead of them and end it.
+        if (friendsOverview?.following?.accepted == true) return
         // hasNextMediaItem, not an index comparison: with shuffle on, the last
         // track of the shuffled order is usually somewhere in the middle of the
         // timeline, so comparing indices meant the queue never looked finished
@@ -1153,9 +1156,15 @@ private fun MeroContent(
     }
 
     // Friends while the app is open: look every 20 s (requests and listen asks show up), tell the site what plays here.
-    LaunchedEffect(Unit) {
+    // Only while the app is on screen, except while listening along (or being listened to): nothing
+    // to show, so nothing to poll, when the phone is in a pocket.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
         while (true) {
-            friends.refresh()
+            val o = friends.overview.value
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) || o?.following != null || friends.listeners > 0) {
+                friends.refresh()
+            }
             kotlinx.coroutines.delay(20_000)
         }
     }
@@ -1178,6 +1187,8 @@ private fun MeroContent(
             if (poll == null) { friends.expectedSongId = null; friends.refresh(); break }
             val c = connection.controller
             if (poll.accepted && c != null) {
+                // Already on the friend's song: from here a different one is the person's own choice.
+                if (poll.host != null && current?.id == poll.host.video) friends.expectedSongId = poll.host.video
                 val step = com.mero.data.friends.ListenAlong.next(poll.host, poll.now, com.mero.data.friends.MyPlayback(current?.id, c.currentPosition, c.playWhenReady))
                 when (step.action) {
                     com.mero.data.friends.ListenAction.Play -> poll.host?.let { h ->

@@ -109,7 +109,8 @@ public sealed class HttpMeroIdApi(HttpClient http) : IMeroIdApi
         try { json = JsonNode.Parse(text) as JsonObject; } catch (JsonException) { }
         var error = json?["error"]?.GetValue<string>();
         var code = (int)res.StatusCode;
-        if (code is >= 200 and < 300) return json;
+        if (code is >= 200 and < 300)
+            return json != null || string.IsNullOrWhiteSpace(text) ? json : throw new HttpRequestException("Share site sent something that isn't an answer");
         throw code switch
         {
             401 when error == "unauthorised" => new LoggedOut(),

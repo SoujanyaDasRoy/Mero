@@ -117,6 +117,8 @@ public sealed class FriendsService
             var (accepted, now, host) = poll.Value;
             if (!accepted) return;
             var p = Services.Player;
+            // Already on the friend's song: from here a different one is the person's own choice.
+            if (host != null && p.Current?.Id == host.Video) _expectedSongId = host.Video;
             var step = ListenAlong.Next(host, now, new MyPlayback(p.Current?.Id, (long)p.Position.TotalMilliseconds, p.Status == PlayerStatus.Playing));
             switch (step.Action)
             {

@@ -17,6 +17,8 @@ public sealed class Autoplay
     {
         var p = Services.Player;
         var cur = p.Current;
+        // Listening along, the friend's player chooses what comes next.
+        if (Services.Friends?.Following is { Accepted: true }) return;
         if (cur == null || Mero.Core.Data.LocalSongs.IsLocal(cur.Id) || p.Status != PlayerStatus.Playing || p.Queue.PeekNext() != null || p.Queue.Repeat != RepeatMode.Off) return;
         if (_extendedFor == cur.Id) return;
         _extendedFor = cur.Id;

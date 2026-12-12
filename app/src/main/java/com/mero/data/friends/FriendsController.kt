@@ -28,6 +28,7 @@ class FriendsController(private val api: FriendsApi, private val token: () -> St
             _overview.value = api.overview(t)
         } catch (e: IOException) {
         } catch (e: LoggedOut) {
+        } catch (e: org.json.JSONException) {
         }
     }
 
@@ -48,6 +49,8 @@ class FriendsController(private val api: FriendsApi, private val token: () -> St
             "This phone was logged out of its Mero ID."
         } catch (e: IOException) {
             "Couldn't reach Mero. Check your connection."
+        } catch (e: org.json.JSONException) {
+            "Mero's friends service isn't answering right now."
         }
     }
 
@@ -64,6 +67,8 @@ class FriendsController(private val api: FriendsApi, private val token: () -> St
             sent = null
         } catch (e: LoggedOut) {
             sent = null
+        } catch (e: org.json.JSONException) {
+            sent = null
         }
     }
 
@@ -74,6 +79,8 @@ class FriendsController(private val api: FriendsApi, private val token: () -> St
             api.poll(t, hostId)
         } catch (e: IOException) {
             FriendsApi.Poll(false, 0, null) // a hiccup is not an ending
+        } catch (e: org.json.JSONException) {
+            FriendsApi.Poll(false, 0, null)
         } catch (e: LoggedOut) {
             null
         }
