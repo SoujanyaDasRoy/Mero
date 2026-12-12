@@ -228,7 +228,7 @@ private fun smartRuleLabel(rule: String): String = when (rule) {
 }
 
 @Composable
-private fun SmartPlaylistDialog(
+internal fun SmartPlaylistDialog(
     onDismiss: () -> Unit,
     onConfirm: (String, String, Int, String) -> Unit,
 ) {

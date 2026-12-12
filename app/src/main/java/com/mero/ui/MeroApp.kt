@@ -2107,6 +2107,10 @@ private fun MeroContent(
                             onSongClick = { song -> playFrom(song, librarySongs, libraryTab) },
                             onSettingsClick = { openFrom(SettingsRoute) },
                             onBrowse = { openFrom(SearchRoute) },
+                            onPlayAll = { songs, shuffled ->
+                                val order = if (shuffled) songs.shuffled() else songs
+                                order.firstOrNull()?.let { playFrom(it, order, libraryTab) }
+                            },
                             contentPadding = contentPadding,
                         )
                     }

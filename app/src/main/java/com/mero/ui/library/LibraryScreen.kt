@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,7 +47,10 @@ import com.mero.data.db.SmartPlaylistSummary
 import com.mero.ui.components.MeroChip
 import com.mero.ui.components.SongRow
 
-val LIBRARY_TABS = listOf("Playlists", "Liked", "On this phone", "Downloads", "Recent", "Most played")
+val LIBRARY_TABS = listOf("Playlists", "Liked", "Downloads", "Recent", "Most played", "On this phone")
+
+/** What a tab's chip says: the first page is the whole library at a glance, not only playlists. */
+private fun chipLabel(tab: String) = if (tab == "Playlists") "All" else tab
 
 @Composable
 fun LibraryScreen(
@@ -69,6 +73,8 @@ fun LibraryScreen(
     onSongClick: (Song) -> Unit,
     onSettingsClick: () -> Unit,
     onBrowse: () -> Unit,
+    /** Play a whole tab's songs from the top, or shuffled. */
+    onPlayAll: (List<Song>, Boolean) -> Unit = { _, _ -> },
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -92,8 +98,21 @@ fun LibraryScreen(
         snapshotFlow { pager.settledPage }.collect { onTabChange(LIBRARY_TABS[it]) }
     }
 
+    // Back on a collection returns to the overview first, one step at a time.
+    androidx.activity.compose.BackHandler(enabled = selectedTab != LIBRARY_TABS.first()) { onTabChange(LIBRARY_TABS.first()) }
+    var query by remember { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
+    var sort by remember { mutableStateOf(PlaylistSort.Recent) }
+    var makingSmart by remember { mutableStateOf(false) }
+
     Column(modifier.fillMaxSize()) {
         var naming by remember { mutableStateOf(false) }
+        if (makingSmart) {
+            com.mero.ui.playlist.SmartPlaylistDialog(
+                onDismiss = { makingSmart = false },
+                onConfirm = { name, rule, min, artist -> makingSmart = false; onCreateSmartPlaylist(name, rule, min, artist) },
+            )
+        }
         if (naming) {
             NewPlaylistDialog(
                 onDismiss = { naming = false },
@@ -122,6 +141,9 @@ fun LibraryScreen(
             }
             // Reachable from every tab, not only from inside Playlists: making
             // a playlist is the thing people come to this screen to do.
+            IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
+                Icon(androidx.compose.material.icons.Icons.Rounded.Search, "Search your library", tint = scheme.onSurfaceVariant)
+            }
             IconButton(onClick = { naming = true }) {
                 Icon(Icons.Rounded.PlaylistAdd, "New playlist", tint = scheme.primary)
             }
@@ -130,27 +152,43 @@ fun LibraryScreen(
             }
         }
 
+        if (searching) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Search your playlists and songs") },
+                singleLine = true,
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+            )
+        }
         LazyRow(
             state = chips,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(LIBRARY_TABS, key = { it }) { tab ->
-                MeroChip(tab, tab == selectedTab, onClick = { onTabChange(tab) })
+                MeroChip(chipLabel(tab), tab == selectedTab, onClick = { onTabChange(tab) })
             }
         }
 
         HorizontalPager(pager, Modifier.weight(1f), key = { LIBRARY_TABS[it] }) { page ->
             val tab = LIBRARY_TABS[page]
-            val songs = songsOf(tab)
+            val q = query.trim().lowercase()
+            val songs = songsOf(tab).filter { q.isEmpty() || q in it.title.lowercase() || q in it.artist.lowercase() }
             if (tab == "Playlists") {
-                com.mero.ui.playlist.PlaylistsTab(
+                LibraryOverview(
+                    tiles = libraryTiles(liked, downloads, recentlyPlayed, mostPlayed, onDevice),
                     playlists = playlists,
                     smartPlaylists = smartPlaylists,
-                    onOpen = onOpenPlaylist,
+                    query = query,
+                    sort = sort,
+                    onSort = { sort = it },
+                    onOpenTile = onTabChange,
+                    onOpenPlaylist = onOpenPlaylist,
                     onOpenSmart = onOpenSmartPlaylist,
-                    onCreate = onCreatePlaylist,
-                    onCreateSmart = onCreateSmartPlaylist,
+                    onNewPlaylist = { naming = true },
+                    onNewSmart = { makingSmart = true },
                     contentPadding = contentPadding,
                 )
             } else if (songs.isEmpty()) {
@@ -182,6 +220,22 @@ fun LibraryScreen(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
                 ) {
+                    item(key = "play-all") {
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                if (songs.size == 1) "1 song" else "${songs.size} songs",
+                                color = scheme.onSurfaceVariant,
+                                fontSize = 14.sp,
+                                modifier = Modifier.weight(1f),
+                            )
+                            FilledTonalButton(onClick = { onPlayAll(songs, true) }) { Text("Shuffle") }
+                            androidx.compose.material3.Button(onClick = { onPlayAll(songs, false) }) { Text("Play") }
+                        }
+                    }
                     if (tab == "On this phone") {
                         item(key = "add-from-phone") {
                             TextButton(
