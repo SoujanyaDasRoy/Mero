@@ -44,6 +44,9 @@ import androidx.compose.material.icons.rounded.MotionPhotosPause
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.Sync
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SdCard
@@ -154,6 +157,10 @@ fun SettingsScreen(
     val listState = rememberLazyListState()
     var confirmClearDownloads by remember { mutableStateOf(false) }
     var cacheCleared by remember { mutableStateOf(false) }
+    // Null is the front page of topics; otherwise the one topic open. Saveable, so coming back from
+    // the Equalizer or Import lands in the same topic rather than at the top.
+    var section by rememberSaveable { mutableStateOf<String?>(null) }
+    BackHandler(enabled = section != null) { section = null }
 
     // Arriving from the home banner lands on whatever row was last scrolled to,
     // which is rarely the card the banner promised. Go to it.
@@ -161,8 +168,12 @@ fun SettingsScreen(
         updateState is UpdateState.Downloading ||
         updateState is UpdateState.Downloaded
     LaunchedEffect(showingUpdate) {
-        if (showingUpdate) listState.animateScrollToItem(0)
+        if (showingUpdate) {
+            section = null
+            listState.animateScrollToItem(0)
+        }
     }
+    LaunchedEffect(section) { listState.scrollToItem(0) }
 
     if (confirmClearDownloads) {
         AlertDialog(
@@ -189,10 +200,15 @@ fun SettingsScreen(
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = { if (section != null) section = null else onBack() }) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back")
             }
-            Text("Settings", Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            Text(
+                SettingsTopic.entries.firstOrNull { it.id == section }?.title ?: "Settings",
+                Modifier.weight(1f),
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Medium,
+            )
         }
 
         LazyColumn(
@@ -221,7 +237,33 @@ fun SettingsScreen(
                 }
             }
 
-            item {
+            if (section == null) item {
+                SettingsGroup("What would you like to change?") {
+                    SettingsTopic.entries.forEach { topic ->
+                        PreferenceRow(
+                            icon = topic.icon,
+                            label = topic.title,
+                            subtitle = when (topic) {
+                                SettingsTopic.You ->
+                                    if (displayName.isBlank()) "Your name and song reminders" else displayName + " · name and reminders"
+                                SettingsTopic.Look -> themeMode.name + " theme · " + accent.name + " accent"
+                                SettingsTopic.Sound -> "Equalizer, sleep timer, quality, what plays next"
+                                SettingsTopic.MeroId -> "Sync your library, friends, your devices"
+                                SettingsTopic.Library -> "Import playlists, downloads, storage"
+                                SettingsTopic.Phone ->
+                                    if (batteryUnrestricted) "Version $appVersion · updates, battery, licence"
+                                    else "Android may stop music with the screen off"
+                            },
+                            iconTint = if (topic == SettingsTopic.Phone && !batteryUnrestricted) scheme.error else null,
+                            onClick = { section = topic.id },
+                        ) {
+                            Icon(Icons.Rounded.ChevronRight, null, tint = scheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+
+            if (section == "you") item {
                 SettingsGroup("You") {
                     PreferenceRow(
                         Icons.Rounded.Person,
@@ -256,7 +298,7 @@ fun SettingsScreen(
                 }
             }
 
-            item {
+            if (section == "look") item {
                 SettingsGroup("Appearance") {
                     PreferenceRow(
                         Icons.Rounded.BlurOn,
@@ -357,7 +399,7 @@ fun SettingsScreen(
                 }
             }
 
-            item {
+            if (section == "sound") item {
                 SettingsGroup("Audio") {
                     PreferenceRow(
                         Icons.Rounded.GraphicEq,
@@ -425,11 +467,11 @@ fun SettingsScreen(
                 }
             }
 
-            item {
+            if (section == "meroid") item {
                 SettingsGroup("Mero ID") { MeroIdRows() }
             }
 
-            item {
+            if (section == "library") item {
                 SettingsGroup("Library") {
                     PreferenceRow(
                         Icons.Rounded.CloudDownload,
@@ -466,7 +508,7 @@ fun SettingsScreen(
                 }
             }
 
-            item {
+            if (section == "library") item {
                 SettingsGroup("Storage") {
                     PreferenceRow(
                         Icons.Rounded.Storage,
@@ -499,7 +541,7 @@ fun SettingsScreen(
                 }
             }
 
-            item {
+            if (section == "phone") item {
                 SettingsGroup("Playback reliability") {
                     PreferenceRow(
                         icon = if (batteryUnrestricted) Icons.Rounded.BatteryFull else Icons.Rounded.BatteryAlert,
@@ -521,7 +563,7 @@ fun SettingsScreen(
                 }
             }
 
-            item {
+            if (section == "sound") item {
                 SettingsGroup("Experimental") {
                     PreferenceRow(
                         Icons.Rounded.Science,
@@ -536,7 +578,7 @@ fun SettingsScreen(
                 }
             }
 
-            item {
+            if (section == "phone") item {
                 SettingsGroup("About") {
                     PreferenceRow(
                         Icons.Rounded.SystemUpdate,
@@ -587,7 +629,7 @@ fun SettingsScreen(
                 }
             }
 
-            item {
+            if (section == "phone") item {
                 Text(
                     "Mero $appVersion · free and ad-free · GPL-3.0\n" +
                         "Built on InnerTune, yt-dlp and LRCLIB.",
@@ -599,6 +641,16 @@ fun SettingsScreen(
             }
         }
     }
+}
+
+/** The front page of Settings: a few topics, each saying what is inside, instead of one long scroll. */
+private enum class SettingsTopic(val id: String, val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    You("you", "You", Icons.Rounded.Person),
+    Look("look", "Look", Icons.Rounded.Palette),
+    Sound("sound", "Sound & playback", Icons.Rounded.GraphicEq),
+    MeroId("meroid", "Mero ID", Icons.Rounded.Sync),
+    Library("library", "Library & downloads", Icons.Rounded.CloudDownload),
+    Phone("phone", "Phone & app", Icons.Rounded.BatteryFull),
 }
 
 /** One topic, on its own surface, with a label above it. */
