@@ -75,7 +75,8 @@ public sealed class HomePage : ScrollPage
             Content = pill, Width = 360, Height = 44, CornerRadius = new CornerRadius(22), Padding = new Thickness(18, 0, 18, 0),
             HorizontalContentAlignment = HorizontalAlignment.Left, Background = Ui.B("Surf3"), BorderThickness = new Thickness(0),
         };
-        search.Click += (_, _) => Nav.Root(typeof(SearchPage));
+        search.Click += (_, _) => MainWindow.Main.ShowQuickSearch();
+        ToolTipService.SetToolTip(search, "Quick search (Ctrl+K)");
         Grid.SetColumn(search, 1);
         head.Children.Add(search);
         return head;

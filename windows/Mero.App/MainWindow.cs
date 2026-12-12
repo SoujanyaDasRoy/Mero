@@ -142,7 +142,7 @@ public sealed class MainWindow : Window
         });
     }
 
-    /// <summary>Space plays and pauses (unless typing); Ctrl+arrows skip; Ctrl+L likes; Ctrl+F searches.</summary>
+    /// <summary>Space plays and pauses (unless typing); Ctrl+arrows skip; Ctrl+L likes; Ctrl+K or Ctrl+F opens quick search.</summary>
     private void Shortcuts()
     {
         void Key(Windows.System.VirtualKey key, Windows.System.VirtualKeyModifiers mod, Action act)
@@ -159,7 +159,8 @@ public sealed class MainWindow : Window
         {
             if (Services.Player.Current is { } s) { Services.Library.ToggleLiked(s); Services.NotifyLibraryChanged(); }
         });
-        Key(Windows.System.VirtualKey.F, ctrl, () => { Nav.Root(typeof(SearchPage)); CloseNowPlaying(); });
+        Key(Windows.System.VirtualKey.F, ctrl, ShowQuickSearch);
+        Key(Windows.System.VirtualKey.K, ctrl, ShowQuickSearch);
         // Preview: Space reaches here before a focused button would take it. Typing in a box keeps its spaces.
         _root.PreviewKeyDown += (_, e) =>
         {
@@ -170,6 +171,20 @@ public sealed class MainWindow : Window
     }
 
     public void RefreshGlass() => _now.ApplyGlass();
+
+    private QuickSearchOverlay? _quick;
+
+    /// <summary>Opens quick search over everything (Ctrl+K). A second press closes it.</summary>
+    public void ShowQuickSearch()
+    {
+        if (_quick != null) { _quick.Close(); return; }
+        _quick = new QuickSearchOverlay();
+        Grid.SetRowSpan(_quick, 2); Grid.SetColumnSpan(_quick, 2);
+        _quick.Closed += () => { _root.Children.Remove(_quick); _quick = null; _frame.Focus(FocusState.Programmatic); };
+        _root.Children.Add(_quick);
+    }
+
+    public void OpenNowPlaying() { if (_now.Visibility != Visibility.Visible) ToggleNow(); }
 
     public void CloseNowPlaying() { if (_now.Visibility == Visibility.Visible) ToggleNow(); }
 

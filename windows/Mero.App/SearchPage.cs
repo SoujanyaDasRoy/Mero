@@ -13,6 +13,9 @@ public sealed class SearchPage : ScrollPage
     private int _version;
     private static string _last = "";
 
+    /// <summary>Opens with this query already searched (quick search's "See all results").</summary>
+    public static void Prefill(string query) => _last = query;
+
     public SearchPage()
     {
         Body.Children.Add(Ui.Header("Search"));
