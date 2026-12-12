@@ -178,7 +178,7 @@ fun SettingsScreen(
     LaunchedEffect(section) { listState.scrollToItem(0) }
 
     if (confirmClearDownloads) {
-        AlertDialog(
+        AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
             onDismissRequest = { confirmClearDownloads = false },
             title = { Text("Remove all downloaded songs?") },
             text = { Text("This removes every song stored on the device. Your playlists and listening history stay intact.") },

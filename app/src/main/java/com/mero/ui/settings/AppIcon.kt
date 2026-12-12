@@ -315,7 +315,7 @@ private fun CustomIconTile(modifier: Modifier) {
     }
 
     message?.let { text ->
-        AlertDialog(
+        AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
             onDismissRequest = { message = null },
             text = { Text(text) },
             confirmButton = { TextButton(onClick = { message = null }) { Text("OK") } },
@@ -323,7 +323,7 @@ private fun CustomIconTile(modifier: Modifier) {
     }
 
     if (blocked) {
-        AlertDialog(
+        AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
             onDismissRequest = { blocked = false },
             title = { Text("Your phone didn't add the icon") },
             text = {

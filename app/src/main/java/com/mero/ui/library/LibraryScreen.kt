@@ -321,7 +321,7 @@ private fun EmptyTab(message: String, actionLabel: String, onAction: () -> Unit)
 @Composable
 private fun NewPlaylistDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
-    AlertDialog(
+    AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
         onDismissRequest = onDismiss,
         title = { Text("New playlist") },
         text = {

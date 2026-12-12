@@ -1258,7 +1258,7 @@ private fun MeroContent(
         }
     }
     if (showMeroIdNotice) {
-        androidx.compose.material3.AlertDialog(
+        androidx.compose.material3.AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
             onDismissRequest = { },
             title = { androidx.compose.material3.Text("Your library now follows you") },
             text = {
@@ -1281,7 +1281,7 @@ private fun MeroContent(
     }
     incomingGroup?.let { (code, group) ->
         val n = group.songIds.size
-        androidx.compose.material3.AlertDialog(
+        androidx.compose.material3.AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
             onDismissRequest = { incomingGroup = null },
             title = { androidx.compose.material3.Text(group.name) },
             text = {
@@ -1329,7 +1329,7 @@ private fun MeroContent(
         )
     }
     incomingPlaylist?.let { link ->
-        androidx.compose.material3.AlertDialog(
+        androidx.compose.material3.AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
             onDismissRequest = { incomingPlaylist = null },
             title = { androidx.compose.material3.Text(link.name) },
             text = {
@@ -2604,7 +2604,7 @@ private fun MeroContent(
 
                     composable<FriendsRoute> {
                         pendingFriendCode?.let { code ->
-                            androidx.compose.material3.AlertDialog(
+                            androidx.compose.material3.AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
                                 onDismissRequest = { pendingFriendCode = null },
                                 title = { Text("Add a friend?") },
                                 text = { Text("Send a friend request with this link? They'll see it in Friends and can accept.") },

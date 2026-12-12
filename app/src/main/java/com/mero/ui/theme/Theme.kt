@@ -292,6 +292,13 @@ private fun playerTintFor(accent: MeroAccent): Color = when (accent) {
  * bars, menus and dialogs are translucent, more opaque the more they need to be read. The page keeps its
  * colour values at zero alpha so light/dark checks by luminance still work.
  */
+/**
+ * For whatever floats over the page (dialogs, menus). The glass look makes card colours
+ * see-through; on a popup that leaves the text underneath showing through.
+ */
+@Composable
+fun popupColor(): Color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
+
 private fun ColorScheme.glassy(): ColorScheme = copy(
     background = background.copy(alpha = 0f),
     surface = surface.copy(alpha = 0f),

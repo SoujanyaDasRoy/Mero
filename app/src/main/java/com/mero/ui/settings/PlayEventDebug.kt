@@ -37,7 +37,7 @@ internal fun PlayEventDebugDialog(onDismiss: () -> Unit) {
         events = library.lastPlayEvents(20)
     }
     val time = remember { SimpleDateFormat("MM-dd HH:mm:ss", Locale.US) }
-    AlertDialog(
+    AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
         onDismissRequest = onDismiss,
         title = { Text("play_events: " + (count?.toString() ?: "...") + " rows") },
         text = {

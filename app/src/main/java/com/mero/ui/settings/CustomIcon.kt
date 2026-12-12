@@ -255,7 +255,7 @@ internal fun CustomIconEditor(
                 .padding(20.dp)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(28.dp))
-                .background(scheme.surfaceContainerHigh)
+                .background(scheme.surfaceContainerHigh.copy(alpha = 1f))
                 .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

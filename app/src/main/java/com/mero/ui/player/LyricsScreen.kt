@@ -317,7 +317,7 @@ private fun LyricRow(line: LyricLine, state: LineState, textScale: Float, onClic
 @Composable
 private fun LyricsSearchDialog(initial: String, onDismiss: () -> Unit, onSearch: (String) -> Unit) {
     var text by remember { mutableStateOf(initial) }
-    AlertDialog(
+    AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
         onDismissRequest = onDismiss,
         title = { Text("Search lyrics") },
         text = {

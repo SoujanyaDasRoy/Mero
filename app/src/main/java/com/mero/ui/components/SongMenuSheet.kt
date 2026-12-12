@@ -91,7 +91,7 @@ fun SongMenuSheet(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-            .background(scheme.surfaceContainer)
+            .background(scheme.surfaceContainer.copy(alpha = 1f)) // solid: it floats over the page
             .clickable(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() },
