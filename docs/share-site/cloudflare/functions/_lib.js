@@ -39,11 +39,12 @@ export function page({ title, description, image, heading, line, action, redirec
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/logo.png">
 <style>
-  body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at 50% 40%,#e9dafc,#c19cfc);color:#2a0a6b;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center}
-  img{width:96px;height:96px;border-radius:24px;box-shadow:0 12px 32px rgba(58,10,140,.25)}
-  h1{margin:16px 0 4px;font-size:26px}p{margin:8px 0}
-  a.button{display:inline-block;margin-top:8px;padding:12px 24px;border-radius:28px;background:#4b1fb0;color:#fff;text-decoration:none;font-weight:600}
-  a.plain{color:#4b1fb0}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#141218;color:#e6e0e9;font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center}
+  main{max-width:420px}
+  img{width:88px;height:88px;border-radius:22px}
+  h1{margin:20px 0 6px;font-size:26px;line-height:1.25}p{margin:10px 0;color:#cac4d0}
+  a.button{display:inline-block;margin-top:12px;padding:12px 24px;border-radius:24px;background:#d0bcff;color:#381e72;text-decoration:none;font-weight:700}
+  a.plain{color:#d0bcff;font-size:14px}
 </style></head>
 <body><main>
 <img src="/logo.png" alt="Mero">
