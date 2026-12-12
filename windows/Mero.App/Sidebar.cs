@@ -38,7 +38,9 @@ public sealed class Sidebar : UserControl
         FillList();
     }
 
-    public void SetFriendsLive(int count) => _friendsBadge.Text = count > 0 ? $"● {count} live" : "";
+    /// <summary>Friends' badge: how many are playing now, or that someone is waiting for an answer.</summary>
+    public void SetFriendsLive(int live, int waiting) =>
+        _friendsBadge.Text = waiting > 0 ? $"● {waiting} new" : live > 0 ? $"● {live} live" : "";
 
     private static Border Panel(UIElement child) => new()
     {

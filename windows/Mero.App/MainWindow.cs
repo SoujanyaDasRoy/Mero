@@ -25,6 +25,17 @@ public sealed class MainWindow : Window
     public async void OpenLink(string link)
     {
         ShowFromTray();
+        if (link.StartsWith("mero://f/", StringComparison.OrdinalIgnoreCase) && Mero.Core.Friends.FriendLink.Parse(link) is { } code)
+        {
+            // A friend link from outside: asked first, never sent blindly.
+            Nav.Root(typeof(FriendsPage));
+            if (_root.XamlRoot == null) return;
+            var ask = new ContentDialog { Title = "Add a friend?", Content = "Send a friend request with this link? They'll see it in Friends and can accept.",
+                PrimaryButtonText = "Send request", CloseButtonText = "Not now", DefaultButton = ContentDialogButton.Primary, XamlRoot = _root.XamlRoot, Background = Ui.B("Surf2") };
+            if (await ask.ShowAsync() == ContentDialogResult.Primary)
+                await Services.Friends.Do((api, t) => api.Ask(t, Mero.Core.Friends.FriendLink.For(code)));
+            return;
+        }
         if (!link.StartsWith("mero:", StringComparison.OrdinalIgnoreCase))
         {
             // "Open with Mero" on an audio file: it joins "On this PC" and plays.
@@ -123,6 +134,12 @@ public sealed class MainWindow : Window
         _autoplay = new Autoplay(DispatcherQueue);
         if (Services.IdStore.State == Mero.Core.Sync.SyncState.Never && Services.IdStore.Account() == null && Services.Library.GetString("login_later", "") != "1") ShowLogin();
         Services.Syncer.Start(DispatcherQueue);
+        Services.Friends = new FriendsService(new Mero.Core.Friends.FriendsApi(new HttpClient { BaseAddress = Services.Site, Timeout = TimeSpan.FromSeconds(20) }), DispatcherQueue);
+        Services.Friends.Changed += () => DispatcherQueue.TryEnqueue(() =>
+        {
+            var o = Services.Friends.Last;
+            _sidebar.SetFriendsLive(o?.LiveCount() ?? 0, (o?.ListenAsks.Count ?? 0) + (o?.Incoming.Count ?? 0));
+        });
     }
 
     /// <summary>Space plays and pauses (unless typing); Ctrl+arrows skip; Ctrl+L likes; Ctrl+F searches.</summary>

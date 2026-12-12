@@ -24,6 +24,10 @@ public static class Services
     public static IMeroIdApi IdApi { get; private set; } = null!;
     public static MeroId Id { get; private set; } = null!;
     public static SyncScheduler Syncer { get; private set; } = null!;
+    /// <summary>Friends and Listen Along; made by the window, which owns the dispatcher its timers run on.</summary>
+    public static FriendsService Friends { get; set; } = null!;
+    /// <summary>The share site: MERO_SITE (a local copy) or meroapp.pages.dev.</summary>
+    public static Uri Site => Environment.GetEnvironmentVariable("MERO_SITE") is { Length: > 0 } s ? new Uri(s) : HttpMeroIdApi.Site;
     public static string DeviceName => Environment.MachineName + " (Windows)";
 
     /// <summary>Raised on the UI thread after a local change to likes or playlists, so open screens redraw.</summary>
