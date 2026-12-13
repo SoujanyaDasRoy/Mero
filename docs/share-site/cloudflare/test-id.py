@@ -159,7 +159,7 @@ def ids():
     st, b, pc = login(user.upper(), auth)
     check(st == 200 and b["wrapped"] == wrapped, f"login: {st} {b}")
     st, me, _ = req("GET", "/api/id", token=pc.token)
-    check(st == 200 and me["username"] == user.lower() and len(me["sessions"]) == 3, f"login session: {me}")
+    check(st == 200 and me["username"] == user.lower() and len(me["sessions"]) == 4, f"login session: {me}")
     check(sum(s["current"] for s in me["sessions"]) == 1 and any(s["name"] == "Test PC" for s in me["sessions"]), f"sessions: {me}")
 
     # 4-5. wrong tries and the lock
