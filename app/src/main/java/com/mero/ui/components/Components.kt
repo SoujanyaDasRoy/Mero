@@ -145,16 +145,16 @@ fun MeroChip(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val pill = RoundedCornerShape(percent = 50)
+    val shape = RoundedCornerShape(12.dp)
     Box(
         modifier = modifier
             .height(36.dp)
-            .clip(pill)
+            .clip(shape)
             .background(if (selected) scheme.primaryContainer else Color.Transparent)
             .border(
                 width = 1.dp,
                 color = if (selected) Color.Transparent else scheme.outlineVariant,
-                shape = pill,
+                shape = shape,
             )
             .clickableScaled(onClick = onClick)
             .padding(horizontal = 8.dp),
@@ -395,6 +395,45 @@ fun ShortcutRow(
     }
 }
 
+/** An icon on a soft square of its own colour, so a list of rows can be scanned by shape. */
+@Composable
+fun IconBadge(icon: ImageVector, tint: Color, size: Int = 40) {
+    Box(
+        Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.3f).dp)).background(tint.copy(alpha = 0.14f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size((size * 0.52f).dp))
+    }
+}
+
+/** A thing to pick or switch, as a tile: lit when it is on. */
+@Composable
+fun Tile(
+    icon: ImageVector,
+    label: String,
+    state: String,
+    lit: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier
+            .heightIn(min = 104.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(if (lit) scheme.primaryContainer else scheme.surfaceContainerHigh)
+            .clickableScaled(onClick = onClick)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(icon, null, tint = if (lit) scheme.onPrimaryContainer else scheme.primary)
+        Column {
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (lit) scheme.onPrimaryContainer else scheme.onSurface)
+            Text(state, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 2, color = (if (lit) scheme.onPrimaryContainer else scheme.onSurfaceVariant).copy(alpha = 0.85f))
+        }
+    }
+}
+
 /** Settings / equalizer list row. Trailing content is supplied by the caller. */
 @Composable
 fun PreferenceRow(
@@ -415,16 +454,9 @@ fun PreferenceRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        if (icon != null) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = iconTint ?: scheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp),
-            )
-        }
+        if (icon != null) IconBadge(icon, iconTint ?: scheme.primary)
         Column(Modifier.weight(1f)) {
-            Text(label, fontSize = 15.sp)
+            Text(label, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             Text(subtitle, fontSize = 12.sp, lineHeight = 16.sp, color = scheme.onSurfaceVariant)
         }
         trailing()

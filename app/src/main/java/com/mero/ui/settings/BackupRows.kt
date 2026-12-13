@@ -183,7 +183,7 @@ internal fun BackupRows() {
     )
 
     if (choosingPlace) {
-        AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+        AlertDialog(
             onDismissRequest = { choosingPlace = false },
             title = { Text("Where should the backup live?") },
             text = {
@@ -203,7 +203,7 @@ internal fun BackupRows() {
         )
     }
     if (autoOptions) {
-        AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+        AlertDialog(
             onDismissRequest = { autoOptions = false },
             title = { Text("Automatic backup") },
             text = {
@@ -235,7 +235,7 @@ internal fun BackupRows() {
         )
     }
     restoring?.let { uri ->
-        AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+        AlertDialog(
             onDismissRequest = { restoring = null },
             title = { Text("Replace your library?") },
             text = { Text("Everything in Mero now is replaced by what is in the backup, and Mero closes. Open it again afterwards.") },
@@ -252,7 +252,7 @@ internal fun BackupRows() {
         )
     }
     message?.let { text ->
-        AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+        AlertDialog(
             onDismissRequest = { message = null },
             text = { Text(text) },
             confirmButton = { TextButton(onClick = { message = null }) { Text("OK") } },
@@ -277,14 +277,14 @@ internal fun FirstRunRestoreDialog(onDone: () -> Unit) {
         }
     }
     if (message != null) {
-        AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+        AlertDialog(
             onDismissRequest = { message = null; onDone() },
             text = { Text(message.orEmpty()) },
             confirmButton = { TextButton(onClick = { message = null; onDone() }) { Text("OK") } },
         )
         return
     }
-    AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+    AlertDialog(
         onDismissRequest = onDone,
         title = { Text("Restore your library?") },
         text = {

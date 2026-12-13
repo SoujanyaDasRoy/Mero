@@ -126,6 +126,15 @@ class MeroPlaybackService : MediaLibraryService() {
         // whatever the setting said.
         player.setPlaybackSpeed(settings.float(SettingsStore.PLAYBACK_SPEED, 1f))
 
+        // Here rather than on the screen: the screen stops listening once the phone is locked,
+        // which is when headphones tend to get unplugged.
+        serviceScope.launch {
+            container.outputRoute.route.collect { container.audioEffects.loadRoute(settings, it.key) }
+        }
+        serviceScope.launch {
+            container.audioEffects.skipSilence.collect { player.skipSilenceEnabled = it }
+        }
+
         recovery = PlaybackRecovery(this, player) { id ->
             container.streamRepository.invalidate(id)
             MediaCache.invalidateStreaming(id)

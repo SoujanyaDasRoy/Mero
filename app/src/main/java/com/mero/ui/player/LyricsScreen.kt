@@ -148,7 +148,7 @@ fun LyricsSheet(
     Column(
         modifier
             .fillMaxSize()
-            .background(playerGround()),
+            .background(MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Row(
             Modifier
@@ -317,7 +317,7 @@ private fun LyricRow(line: LyricLine, state: LineState, textScale: Float, onClic
 @Composable
 private fun LyricsSearchDialog(initial: String, onDismiss: () -> Unit, onSearch: (String) -> Unit) {
     var text by remember { mutableStateOf(initial) }
-    AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+    AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Search lyrics") },
         text = {

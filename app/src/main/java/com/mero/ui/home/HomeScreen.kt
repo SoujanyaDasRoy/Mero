@@ -25,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
@@ -185,9 +184,6 @@ fun HomeScreen(
                     Icon(Icons.Rounded.Group, "Friends", tint = scheme.onSurfaceVariant)
                 }
             }
-            IconButton(onClick = onRetry) {
-                Icon(Icons.Rounded.Refresh, "Refresh", tint = scheme.onSurfaceVariant)
-            }
         }
 
         when {
@@ -215,7 +211,6 @@ fun HomeScreen(
             }
 
             // Pull down for a fresh feed, the way every feed on the phone works.
-            // The refresh icon stays for anyone who does not know to pull.
             else -> PullToRefreshBox(
                 modifier = Modifier.fillMaxSize(),
                 isRefreshing = pulled,
@@ -375,10 +370,10 @@ private fun MoodPills(onMood: (com.mero.data.Mood) -> Unit) {
             Text(
                 mood.label,
                 Modifier
-                    .clip(RoundedCornerShape(percent = 50))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(scheme.surfaceContainerHigh)
                     .clickableScaled { onMood(mood) }
-                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
             )

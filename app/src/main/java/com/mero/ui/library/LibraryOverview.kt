@@ -225,7 +225,7 @@ private fun SortButton(sort: PlaylistSort, onSort: (PlaylistSort) -> Unit) {
         IconButton(onClick = { open = true }) {
             Icon(Icons.AutoMirrored.Rounded.Sort, "Sort playlists", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        DropdownMenu(open, onDismissRequest = { open = false }, containerColor = com.mero.ui.theme.popupColor()) {
+        DropdownMenu(open, onDismissRequest = { open = false }) {
             PlaylistSort.entries.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(option.label) },

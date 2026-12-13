@@ -118,8 +118,6 @@ data class PlayerUi(
     val durationSec: Int = 0,
     /** Where the sound is going, for the output button. */
     val output: com.mero.playback.OutputDevice? = null,
-    /** Glass look: blurred cover art behind the player (Settings › Appearance). */
-    val glass: Boolean = false,
 ) {
     val effectiveDurationSec: Int
         get() = if (durationSec > 0) durationSec else song.durationSec
@@ -183,28 +181,6 @@ fun NowPlayingScreen(
     position: PositionSec,
     actions: PlayerActions,
     modifier: Modifier = Modifier,
-    /** The system bars, when the player is drawn edge to edge: the glass runs under them, the controls stay clear. */
-    bars: PaddingValues = PaddingValues(),
-) {
-    if (!ui.glass) {
-        PlayerVariantContent(variant, ui, position, actions, modifier.padding(bars))
-        return
-    }
-    Box(modifier.fillMaxSize()) {
-        PlayerBackdrop(ui.song.thumbnailUrl)
-        androidx.compose.runtime.CompositionLocalProvider(LocalGlass provides true) {
-            PlayerVariantContent(variant, ui, position, actions, Modifier.padding(bars))
-        }
-    }
-}
-
-@Composable
-private fun PlayerVariantContent(
-    variant: PlayerVariant,
-    ui: PlayerUi,
-    position: PositionSec,
-    actions: PlayerActions,
-    modifier: Modifier,
 ) = when (variant) {
     PlayerVariant.Standard ->
         StandardPlayer(ui, position, actions, modifier.swipeDownToCollapse(actions.onCollapse))
@@ -245,17 +221,19 @@ private fun StandardPlayer(
     // for it. Painted at full strength it followed only the album art, so a
     // dark cover put a near-black band across the top of a light theme and the
     // "playing from" line and the overflow button vanished into it.
-    val ground = playerGround()
-    val backdrop = if (LocalGlass.current) Color.Transparent else backdropOver(tint, scheme.surfaceContainer, scheme.surface.luminance() > 0.5f)
+    val backdrop = backdropOver(tint, scheme.surfaceContainer, scheme.surface.luminance() > 0.5f)
+    // Fades in from the page colour and back out, so it meets the system bars without a seam.
+    val page = scheme.background
 
     Column(
         modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    0f to backdrop,
-                    0.46f to ground,
-                    1f to ground,
+                    0f to page,
+                    0.18f to backdrop,
+                    0.55f to backdrop,
+                    1f to page,
                 ),
             ),
     ) {
@@ -349,7 +327,7 @@ private fun FullBleedPlayer(
     Column(
         modifier
             .fillMaxSize()
-            .background(playerGround()),
+            .background(scheme.surfaceContainer),
     ) {
         Box(
             Modifier
@@ -373,7 +351,7 @@ private fun FullBleedPlayer(
                     .background(
                         Brush.verticalGradient(
                             0f to Color.Transparent,
-                            0.96f to playerGround(),
+                            0.96f to scheme.surfaceContainer,
                         ),
                     ),
             )
@@ -454,7 +432,7 @@ private fun QueueForwardPlayer(
     Column(
         modifier
             .fillMaxSize()
-            .background(playerGround()),
+            .background(scheme.surfaceContainer),
     ) {
         PlayerTopBar(
             source = ui.source,
@@ -957,7 +935,11 @@ private fun PlayerTool(
             label,
             fontSize = 11.sp,
             color = scheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = TextAlign.Center,
             maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -996,7 +978,7 @@ private fun CompactPlayer(
     Column(
         modifier
             .fillMaxSize()
-            .background(playerGround()),
+            .background(scheme.surfaceContainer),
     ) {
         PlayerTopBar(
             source = ui.source,
@@ -1073,14 +1055,14 @@ private fun CompactPlayer(
 private fun PlayerToolsRow(
     actions: PlayerActions,
     output: com.mero.playback.OutputDevice?,
-    horizontalPadding: Int = 20,
+    horizontalPadding: Int = 8,
 ) {
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalPadding.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.Top,
     ) {
         // First, and labelled with the device rather than the word "Output":
         // "Pixel Buds" answers "where is this playing?" before anyone asks.

@@ -27,8 +27,8 @@ android {
         applicationId = "com.mero"
         minSdk = 28
         targetSdk = 36
-        versionCode = 22
-        versionName = "1.16.0"
+        versionCode = 23
+        versionName = "1.16.1"
     }
 
     // yt-dlp ships a Python runtime and ffmpeg per architecture, so a universal

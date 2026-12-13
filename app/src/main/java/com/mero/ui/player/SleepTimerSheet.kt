@@ -50,7 +50,7 @@ fun SleepTimerSheet(
     Column(
         modifier
             .fillMaxSize()
-            .background(playerGround()),
+            .background(MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Row(
             Modifier

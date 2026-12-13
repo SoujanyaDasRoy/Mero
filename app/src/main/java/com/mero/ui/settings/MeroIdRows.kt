@@ -170,7 +170,7 @@ internal fun MeroIdRows() {
     )
 
     when (dialog) {
-        "off" -> AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+        "off" -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text("Turn sync off?") },
             text = {
@@ -197,7 +197,7 @@ internal fun MeroIdRows() {
         "approve" -> ApproveLoginDialog(initialCode = "", qrKey = null, onDone = { dialog = null })
     }
     message?.let {
-        AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+        AlertDialog(
             onDismissRequest = { message = null },
             text = { Text(it) },
             confirmButton = { TextButton(onClick = { message = null }) { Text("OK") } },
@@ -214,7 +214,7 @@ private fun CredentialsDialog(current: String?, onDone: () -> Unit, onMessage: (
     var again by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val nameOk = Regex("[a-z0-9_.]{3,20}").matches(name.trim().lowercase())
-    AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+    AlertDialog(
         onDismissRequest = { if (!busy) onDone() },
         title = { Text("Username and PIN") },
         text = {
@@ -259,7 +259,7 @@ private fun CredentialsDialog(current: String?, onDone: () -> Unit, onMessage: (
 @Composable
 private fun RecoveryDialog(code: String, onDone: () -> Unit) {
     val context = LocalContext.current
-    AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+    AlertDialog(
         onDismissRequest = onDone,
         title = { Text("Recovery code") },
         text = {
@@ -289,7 +289,7 @@ private fun DevicesDialog(onDone: () -> Unit) {
     var me by remember { mutableStateOf<Result<Me>?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     LaunchedEffect(reload) { me = container.meroId.me() }
-    AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+    AlertDialog(
         onDismissRequest = onDone,
         title = { Text("Devices") },
         text = {
@@ -332,7 +332,7 @@ private fun LoginDialog(onDone: () -> Unit, onMessage: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
     var secret by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+    AlertDialog(
         onDismissRequest = { if (!busy) onDone() },
         title = { Text("Log in to another Mero ID") },
         text = {
@@ -406,7 +406,7 @@ fun ApproveLoginDialog(initialCode: String, qrKey: String?, onDone: () -> Unit) 
     }
     LaunchedEffect(Unit) { if (initialCode.isNotBlank()) look(initialCode) }
 
-    AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+    AlertDialog(
         onDismissRequest = { if (!busy) onDone() },
         title = { Text(if (done) "Logged in" else "Approve a login") },
         text = {

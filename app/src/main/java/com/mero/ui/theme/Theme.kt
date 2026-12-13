@@ -53,10 +53,6 @@ enum class MeroAccent(val label: String, val swatch: Color) {
 @Immutable
 data class MeroExtras(
     val playerTint: Color,
-    /** The glass look is on: page colours are see-through and cards translucent. */
-    val glass: Boolean = false,
-    /** The page colour as a solid, for the few places that must not be see-through. */
-    val solid: Color = Color(0xFF141218),
 )
 
 val LocalMeroExtras = staticCompositionLocalOf { MeroExtras(playerTint = Color(0xFF2C2718)) }
@@ -287,28 +283,6 @@ private fun playerTintFor(accent: MeroAccent): Color = when (accent) {
 }
 
 /** Pure black for AMOLED panels — real battery saving, not decoration. */
-/**
- * The glass version of a scheme: the page is see-through (the blurred cover shows behind it) and cards,
- * bars, menus and dialogs are translucent, more opaque the more they need to be read. The page keeps its
- * colour values at zero alpha so light/dark checks by luminance still work.
- */
-/**
- * For whatever floats over the page (dialogs, menus). The glass look makes card colours
- * see-through; on a popup that leaves the text underneath showing through.
- */
-@Composable
-fun popupColor(): Color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
-
-private fun ColorScheme.glassy(): ColorScheme = copy(
-    background = background.copy(alpha = 0f),
-    surface = surface.copy(alpha = 0f),
-    surfaceContainerLowest = surfaceContainerLowest.copy(alpha = 0.55f),
-    surfaceContainerLow = surfaceContainerLow.copy(alpha = 0.66f),
-    surfaceContainer = surfaceContainer.copy(alpha = 0.78f),
-    surfaceContainerHigh = surfaceContainerHigh.copy(alpha = 0.82f),
-    surfaceContainerHighest = surfaceContainerHighest.copy(alpha = 0.88f),
-)
-
 private fun ColorScheme.amoled(): ColorScheme = copy(
     background = Color.Black,
     surface = Color.Black,
@@ -385,9 +359,6 @@ fun MeroTheme(
     dynamicColor: Boolean = false,
     amoled: Boolean = false,
     darkMode: Boolean = true,
-    glass: Boolean = false,
-    /** False for a theme nested inside the app (the glass player): the outer one owns the system bars. */
-    systemBars: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -402,8 +373,7 @@ fun MeroTheme(
         else -> lightSchemeFor(accent)
     }
 
-    val solid = if (amoled && darkMode) base.amoled() else base
-    val scheme = if (glass) solid.glassy() else solid
+    val scheme = if (amoled && darkMode) base.amoled() else base
 
     // The status and navigation bar icons follow *this* theme, not the
     // system's. enableEdgeToEdge() decides their colour from the device's dark
@@ -412,7 +382,7 @@ fun MeroTheme(
     // clock and notification icons were drawn dark on a dark background, i.e.
     // invisible. The reverse happened in light mode on a dark phone.
     val view = LocalView.current
-    if (!view.isInEditMode && systemBars) {
+    if (!view.isInEditMode) {
         val window = (view.context as Activity).window
         SideEffect {
             WindowCompat.getInsetsController(window, view).apply {
@@ -423,7 +393,7 @@ fun MeroTheme(
     }
 
     CompositionLocalProvider(
-        LocalMeroExtras provides MeroExtras(playerTint = playerTintFor(accent), glass = glass, solid = solid.background),
+        LocalMeroExtras provides MeroExtras(playerTint = playerTintFor(accent)),
     ) {
         MaterialTheme(colorScheme = scheme, typography = Type, shapes = Shapes, content = content)
     }

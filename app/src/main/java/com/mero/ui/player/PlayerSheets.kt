@@ -86,8 +86,7 @@ fun MiniPlayer(
             .fillMaxWidth()
             .height(64.dp)
             .clip(RoundedCornerShape(16.dp))
-            // Solid even on glass: the page scrolls right under it, and text showing through reads as a fault.
-            .background(if (com.mero.ui.theme.LocalMeroExtras.current.glass) scheme.surfaceContainerHigh.copy(alpha = 1f) else scheme.surfaceContainerHigh)
+            .background(scheme.surfaceContainerHigh)
             // Swipe up to open it, sideways to change track. A bar this size
             // is mostly thumb-sized targets with gaps between them; the whole
             // strip responding to a flick is a bigger target than any of them.
@@ -206,7 +205,7 @@ fun QueueSheet(
     Column(
         modifier
             .fillMaxSize()
-            .background(playerGround()),
+            .background(MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Row(
             Modifier

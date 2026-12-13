@@ -44,7 +44,6 @@ import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.MotionPhotosPause
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Sync
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -178,7 +177,7 @@ fun SettingsScreen(
     LaunchedEffect(section) { listState.scrollToItem(0) }
 
     if (confirmClearDownloads) {
-        AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+        AlertDialog(
             onDismissRequest = { confirmClearDownloads = false },
             title = { Text("Remove all downloaded songs?") },
             text = { Text("This removes every song stored on the device. Your playlists and listening history stay intact.") },
@@ -246,22 +245,23 @@ fun SettingsScreen(
                 item(key = "quick") {
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            QuickTile(Icons.Rounded.GraphicEq, "Equalizer", "Presets and bands", false, Modifier.weight(1f), onEqualizerClick)
-                            QuickTile(Icons.Rounded.Bedtime, "Sleep timer", sleepSummary, false, Modifier.weight(1f), onSleepTimerClick)
+                            com.mero.ui.components.Tile(Icons.Rounded.GraphicEq, "Equalizer", "Presets and bands", false, Modifier.weight(1f), onEqualizerClick)
+                            com.mero.ui.components.Tile(Icons.Rounded.Bedtime, "Sleep timer", sleepSummary, false, Modifier.weight(1f), onSleepTimerClick)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            val glass = toggles["glass"] == true
-                            QuickTile(Icons.Rounded.BlurOn, "Glass", if (glass) "On" else "Off", glass, Modifier.weight(1f)) { onToggle("glass", !glass) }
+                            com.mero.ui.components.Tile(Icons.Rounded.Contrast, "Theme", themeMode.label, false, Modifier.weight(1f)) {
+                                onThemeModeChange(ThemeMode.entries[(themeMode.ordinal + 1) % ThemeMode.entries.size])
+                            }
                             val infinite = toggles["infinite"] == true
-                            QuickTile(Icons.Rounded.AllInclusive, "Endless play", if (infinite) "On" else "Off", infinite, Modifier.weight(1f)) { onToggle("infinite", !infinite) }
+                            com.mero.ui.components.Tile(Icons.Rounded.AllInclusive, "Endless play", if (infinite) "On" else "Off", infinite, Modifier.weight(1f)) { onToggle("infinite", !infinite) }
                         }
                     }
                 }
-                item(key = "app-topics") {
-                    TopicGroup("Your app", listOf(SettingsTopic.Look, SettingsTopic.Sound, SettingsTopic.Phone), scheme, displayName, themeMode, accent, batteryUnrestricted, appVersion) { section = it }
-                }
                 item(key = "music-topics") {
-                    TopicGroup("Your music", listOf(SettingsTopic.MeroId, SettingsTopic.Library, SettingsTopic.You), scheme, displayName, themeMode, accent, batteryUnrestricted, appVersion) { section = it }
+                    TopicGroup("Music", listOf(SettingsTopic.Sound, SettingsTopic.Library), scheme, displayName, themeMode, accent, batteryUnrestricted, appVersion) { section = it }
+                }
+                item(key = "app-topics") {
+                    TopicGroup("App", listOf(SettingsTopic.Look, SettingsTopic.MeroId, SettingsTopic.Phone), scheme, displayName, themeMode, accent, batteryUnrestricted, appVersion) { section = it }
                 }
                 item(key = "foot") {
                     Text(
@@ -274,8 +274,12 @@ fun SettingsScreen(
                 }
             }
 
+            SettingsTopic.entries.firstOrNull { it.id == section }?.let { topic ->
+                item(key = "header-" + topic.id) { TopicHeader(topic) }
+            }
+
             if (section == "you") item {
-                SettingsGroup("You") {
+                SettingsGroup("Greeting") {
                     PreferenceRow(
                         Icons.Rounded.Person,
                         "Your name",
@@ -288,6 +292,8 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Rounded.ChevronRight, null, tint = scheme.onSurfaceVariant)
                     }
+                }
+                SettingsGroup("Notifications") {
                     PreferenceRow(
                         Icons.Rounded.NotificationsActive,
                         "Song reminders",
@@ -310,27 +316,7 @@ fun SettingsScreen(
             }
 
             if (section == "look") item {
-                SettingsGroup("Appearance") {
-                    PreferenceRow(
-                        Icons.Rounded.BlurOn,
-                        "Glass",
-                        "The cover's colours behind the whole app and Now Playing",
-                    ) {
-                        Switch(
-                            checked = toggles["glass"] == true,
-                            onCheckedChange = { onToggle("glass", it) },
-                        )
-                    }
-                    PreferenceRow(
-                        Icons.Rounded.Palette,
-                        "Material You",
-                        "Take colours from the wallpaper (Android 12+)",
-                    ) {
-                        Switch(
-                            checked = toggles["dynamic"] == true,
-                            onCheckedChange = { onToggle("dynamic", it) },
-                        )
-                    }
+                SettingsGroup("Theme and colour") {
                     PreferenceRow(
                         Icons.Rounded.Contrast,
                         "Theme",
@@ -388,6 +374,18 @@ fun SettingsScreen(
                         onAccentChange = onAccentChange,
                         dimmed = toggles["dynamic"] == true,
                     )
+                    PreferenceRow(
+                        Icons.Rounded.Palette,
+                        "Material You",
+                        "Take colours from the wallpaper (Android 12+)",
+                    ) {
+                        Switch(
+                            checked = toggles["dynamic"] == true,
+                            onCheckedChange = { onToggle("dynamic", it) },
+                        )
+                    }
+                }
+                SettingsGroup("Now Playing") {
                     // The design ships three Now Playing directions and no
                     // decision. Exposing the switch is how that decision gets
                     // made — by living with each one, not by picking from a
@@ -401,6 +399,8 @@ fun SettingsScreen(
                         selected = playerVariant,
                         onSelect = onPlayerVariantChange,
                     )
+                }
+                SettingsGroup("Home screen") {
                     PreferenceRow(
                         Icons.Rounded.Apps,
                         "App icon",
@@ -411,7 +411,7 @@ fun SettingsScreen(
             }
 
             if (section == "sound") item {
-                SettingsGroup("Audio") {
+                SettingsGroup("Tune") {
                     PreferenceRow(
                         Icons.Rounded.GraphicEq,
                         "Equalizer",
@@ -428,9 +428,11 @@ fun SettingsScreen(
                     ) {
                         Text(sleepSummary, fontSize = 13.sp, color = scheme.onSurfaceVariant)
                     }
+                }
+                SettingsGroup("Playback") {
                     PreferenceRow(
                         Icons.Rounded.AllInclusive,
-                        "Infinite playback",
+                        "Endless play",
                         "Keep going with similar tracks when the queue runs out",
                     ) {
                         Switch(
@@ -442,7 +444,7 @@ fun SettingsScreen(
                         Icons.Rounded.MotionPhotosPause,
                         "Pause when idle",
                         if (toggles["infinite"] == true) {
-                            "Disabled while Infinite playback is on"
+                            "Off while endless play is on"
                         } else {
                             "Stops after an hour with no interaction"
                         },
@@ -463,6 +465,8 @@ fun SettingsScreen(
                             onCheckedChange = { onToggle(com.mero.playback.RESUME_AFTER_TOGGLE, it) },
                         )
                     }
+                }
+                SettingsGroup("Quality") {
                     PreferenceRow(
                         Icons.Rounded.Hd,
                         "Streaming quality",
@@ -479,11 +483,11 @@ fun SettingsScreen(
             }
 
             if (section == "meroid") item {
-                SettingsGroup("Mero ID") { MeroIdRows() }
+                SettingsGroup("Account and devices") { MeroIdRows() }
             }
 
             if (section == "library") item {
-                SettingsGroup("Library") {
+                SettingsGroup("Get music") {
                     PreferenceRow(
                         Icons.Rounded.CloudDownload,
                         "Import a playlist",
@@ -515,6 +519,8 @@ fun SettingsScreen(
                             onCheckedChange = { onToggle("wifi", it) },
                         )
                     }
+                }
+                SettingsGroup("Backup") {
                     BackupRows()
                 }
             }
@@ -655,13 +661,27 @@ fun SettingsScreen(
 }
 
 /** The front page of Settings: a few topics, each saying what is inside, instead of one long scroll. */
-private enum class SettingsTopic(val id: String, val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    You("you", "You", Icons.Rounded.Person),
-    Look("look", "Look", Icons.Rounded.Palette),
-    Sound("sound", "Sound & playback", Icons.Rounded.GraphicEq),
-    MeroId("meroid", "Mero ID", Icons.Rounded.Sync),
-    Library("library", "Library & downloads", Icons.Rounded.CloudDownload),
-    Phone("phone", "Phone & app", Icons.Rounded.BatteryFull),
+private enum class SettingsTopic(val id: String, val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val about: String) {
+    You("you", "You", Icons.Rounded.Person, "How Mero greets you, and when it reminds you."),
+    Look("look", "Look", Icons.Rounded.Palette, "Colours, the Now Playing screen and the app icon."),
+    Sound("sound", "Sound & playback", Icons.Rounded.GraphicEq, "How music sounds and what plays next."),
+    MeroId("meroid", "Mero ID", Icons.Rounded.Sync, "Your library on all your devices, encrypted."),
+    Library("library", "Library & downloads", Icons.Rounded.CloudDownload, "Playlists, downloads, backups and storage."),
+    Phone("phone", "Phone & app", Icons.Rounded.BatteryFull, "Battery, updates and about Mero."),
+}
+
+/** What the open topic is for, above its cards. */
+@Composable
+private fun TopicHeader(topic: SettingsTopic) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        com.mero.ui.components.IconBadge(topic.icon, scheme.primary, size = 52)
+        Text(topic.about, Modifier.weight(1f), fontSize = 14.sp, lineHeight = 19.sp, color = scheme.onSurfaceVariant)
+    }
 }
 
 /** Who the phone belongs to, at the top of Settings. Tap to change the name or reminders. */
@@ -687,34 +707,6 @@ private fun ProfileCard(name: String, onClick: () -> Unit) {
             Text("Name and song reminders", fontSize = 13.sp, color = scheme.onPrimaryContainer.copy(alpha = 0.75f))
         }
         Icon(Icons.Rounded.ChevronRight, null, tint = scheme.onPrimaryContainer)
-    }
-}
-
-/** A thing people change often, one tap away: a toggle shows lit when on. */
-@Composable
-private fun QuickTile(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    state: String,
-    lit: Boolean,
-    modifier: Modifier,
-    onClick: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    Column(
-        modifier
-            .heightIn(min = 104.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(if (lit) scheme.primaryContainer else scheme.surfaceContainerHigh)
-            .clickableScaled(onClick = onClick)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Icon(icon, null, tint = if (lit) scheme.onPrimaryContainer else scheme.primary)
-        Column {
-            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, color = if (lit) scheme.onPrimaryContainer else scheme.onSurface)
-            Text(state, fontSize = 12.sp, maxLines = 1, color = (if (lit) scheme.onPrimaryContainer else scheme.onSurfaceVariant).copy(alpha = 0.85f))
-        }
     }
 }
 
@@ -787,7 +779,7 @@ private fun CodecChips(
     onSelect: (CodecPreference) -> Unit,
 ) {
     FlowRow(
-        Modifier.padding(start = 54.dp, end = 16.dp, bottom = 14.dp),
+        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -809,7 +801,7 @@ private fun AccentSwatches(
     // is a colour nobody knows they can pick, and there is no affordance
     // telling them to swipe a row that looks like it has ended.
     FlowRow(
-        Modifier.padding(start = 54.dp, end = 16.dp, bottom = 16.dp),
+        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -986,7 +978,7 @@ private fun <T> SegmentedChoice(
     val gap = 4.dp
     androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier
-            .padding(start = 54.dp, end = 16.dp, bottom = 14.dp)
+            .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
             .background(scheme.surfaceContainerHighest)
@@ -1046,7 +1038,7 @@ private fun <T> SegmentedChoice(
 @Composable
 private fun LayoutTiles(selected: PlayerVariant, onSelect: (PlayerVariant) -> Unit) {
     Column(
-        Modifier.padding(start = 54.dp, end = 16.dp, bottom = 16.dp),
+        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         PlayerVariant.entries.chunked(2).forEach { pair ->

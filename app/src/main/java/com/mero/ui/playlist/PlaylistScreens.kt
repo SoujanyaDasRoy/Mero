@@ -236,7 +236,7 @@ internal fun SmartPlaylistDialog(
     var rule by remember { mutableStateOf("most") }
     var minPlays by remember { mutableStateOf("3") }
     var artist by remember { mutableStateOf("") }
-    AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+    AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("New smart playlist") },
         text = {
@@ -338,7 +338,7 @@ fun PlaylistDetailScreen(
         )
     }
     if (confirmingGroup) {
-        AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+        AlertDialog(
             onDismissRequest = { confirmingGroup = false },
             title = { Text("Make it a group playlist?") },
             text = { Text("Anyone you send the link to can add and remove songs, and everyone's copy stays the same.") },
@@ -351,7 +351,7 @@ fun PlaylistDetailScreen(
         )
     }
     if (confirmingLeave) {
-        AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+        AlertDialog(
             onDismissRequest = { confirmingLeave = false },
             title = { Text("Leave this group?") },
             text = { Text("Your songs stay here as an ordinary playlist.") },
@@ -364,7 +364,7 @@ fun PlaylistDetailScreen(
         )
     }
     if (confirmingDelete) {
-        AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+        AlertDialog(
             onDismissRequest = { confirmingDelete = false },
             title = { Text("Delete \"$name\"?") },
             text = { Text("The playlist goes away. The songs themselves aren't affected.") },
@@ -398,7 +398,7 @@ fun PlaylistDetailScreen(
                 IconButton(onClick = { menuOpen = true }) {
                     Icon(Icons.Rounded.MoreVert, "More", tint = scheme.onSurfaceVariant)
                 }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = com.mero.ui.theme.popupColor()) {
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     if (onShare != null) {
                         DropdownMenuItem(
                             text = { Text("Share playlist") },
@@ -679,7 +679,7 @@ fun AddToPlaylistSheet(
     Column(
         Modifier
             .fillMaxSize()
-            .background(scheme.surfaceContainer.copy(alpha = 1f)) // solid: it floats over the page,
+            .background(scheme.surfaceContainer),
     ) {
         Row(
             Modifier
@@ -761,7 +761,7 @@ private fun NamePlaylistDialog(
     allowEmpty: Boolean = false,
 ) {
     var text by remember { mutableStateOf(initial) }
-    AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+    AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {

@@ -1,39 +1,30 @@
 package com.mero.data
 
-/** Real DSP configuration, not fixtures — the gains applied by M4's equalizer. */
+import com.mero.playback.EqBand
+import com.mero.playback.defaultBands
+
+/**
+ * The built-in presets: Apple's equalizer presets (Bass Booster, Vocal Booster, Treble Booster, Rock), on the same
+ * ten bands Mero has. Taken from eqMac's table (Apache-2.0, AdvancedEqualizerDefaultPresets.swift), which lists them
+ * on a slider twice as long as Apple's, so every value here is half of eqMac's.
+ *
+ * Gains are listed from 31 Hz up to 16 kHz.
+ */
 object EqPresets {
 
-    val bandLabels = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
+    data class Preset(val name: String, val about: String, val gains: List<Float>)
 
-    /** Centre frequencies in Hz, matching [bandLabels]. */
-    val bandFrequencies = listOf(31f, 62f, 125f, 250f, 500f, 1_000f, 2_000f, 4_000f, 8_000f, 16_000f)
-
-    val presets: Map<String, List<Int>> = linkedMapOf(
-        "Flat" to List(10) { 0 },
-        // Both ends, and nothing taken out of the middle.
-        //
-        // The usual way to make music sound "exciting" is a V: lift the bass,
-        // lift the treble, and drop the midrange to exaggerate the difference.
-        // It works for about a track and a half, and then every voice and
-        // guitar sounds like it is being played in the next room — because the
-        // midrange is where they live, and it has been turned down.
-        //
-        // This lifts the two octaves at each extreme that almost every driver
-        // rolls off — the sub-bass you feel and the air above 8 kHz — and
-        // leaves 250 Hz to 2 kHz at exactly unity. No band is negative, so
-        // there is no scoop anywhere in the curve, only shoulders.
-        "Extended" to listOf(4, 2, 0, 0, 0, 0, 0, 1, 2, 4),
-        "Bass Boost" to listOf(9, 8, 6, 3, 0, 0, 0, 1, 2, 2),
-        // The opposite, and the one a car usually wants: doors and boots
-        // resonate, so the low end arrives with help nobody asked for.
-        "Less Bass" to listOf(-8, -7, -5, -2, 0, 0, 0, 0, 0, 0),
-        "Vocal" to listOf(-3, -2, 0, 2, 5, 6, 4, 2, 0, -1),
-        "Rock" to listOf(5, 4, 2, -1, -2, 0, 3, 5, 5, 4),
-        "Electronic" to listOf(7, 6, 2, 0, -2, 1, 2, 4, 6, 6),
-        "Acoustic" to listOf(2, 3, 3, 2, 1, 2, 3, 4, 3, 2),
-        "Podcast" to listOf(-4, -3, -1, 2, 5, 6, 4, 1, -2, -3),
-        "Dance" to listOf(6, 5, 2, 1, -1, 1, 3, 5, 5, 4),
-        "Night" to listOf(-2, -1, 0, 2, 3, 3, 2, 0, -2, -3),
-        "Custom" to listOf(2, 1, 0, -1, 0, 2, 3, 1, 0, 3),
+    val presets = listOf(
+        Preset("Flat", "As recorded", List(10) { 0f }),
+        Preset("Bass", "More punch", listOf(5.5f, 4.25f, 3.5f, 2.5f, 1.25f, 0f, 0f, 0f, 0f, 0f)),
+        Preset("Vocal", "Clearer voices", listOf(-1.5f, -3f, -3f, 1.5f, 3.75f, 3.75f, 3f, 1.5f, 0f, -1.5f)),
+        Preset("Treble", "Brighter and crisper", listOf(0f, 0f, 0f, 0f, 0f, 1.25f, 2.5f, 3.5f, 4.25f, 5.5f)),
+        Preset("Rock", "Big drums and guitars", listOf(5f, 4f, 3f, 1.5f, -0.5f, -1f, 0.5f, 2.5f, 3.5f, 4.5f)),
     )
+
+    /** The preset as this equalizer's ten bands. */
+    fun bands(name: String): List<EqBand> {
+        val gains = presets.first { it.name == name }.gains
+        return defaultBands().mapIndexed { index, band -> band.copy(gainDb = gains[index]) }
+    }
 }

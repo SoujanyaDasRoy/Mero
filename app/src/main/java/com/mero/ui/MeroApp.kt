@@ -23,8 +23,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
@@ -212,11 +210,8 @@ fun MeroApp(
         dynamicColor = toggles["dynamic"] == true,
         amoled = toggles["amoled"] == true,
         darkMode = darkMode,
-        glass = toggles["glass"] == true,
     ) {
         var splashDone by remember { mutableStateOf(false) }
-        // The current cover, for the glass painted behind the whole app.
-        var ambientArt by remember { mutableStateOf<String?>(null) }
 
         // The background is painted edge to edge and the inset padding applied
         // to the content inside it — not to the Surface itself.
@@ -226,7 +221,6 @@ fun MeroApp(
         // that knows nothing about the theme. In light mode that was a black
         // band across the top of a cream app, and the dark status icons sitting
         // on it were invisible.
-        if (toggles["glass"] == true) com.mero.ui.player.AmbientBackdrop(ambientArt)
         Surface(
             Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background,
@@ -279,7 +273,6 @@ fun MeroApp(
             }
 
             MeroContent(
-                onAmbientArt = { ambientArt = it },
                 openedAudio = openedAudio,
                 onOpenedHandled = onOpenedHandled,
                 remindedSong = remindedSong,
@@ -322,7 +315,6 @@ fun MeroApp(
 
 @Composable
 private fun MeroContent(
-    onAmbientArt: (String?) -> Unit,
     openedAudio: kotlinx.coroutines.flow.StateFlow<android.net.Uri?>?,
     onOpenedHandled: () -> Unit,
     remindedSong: kotlinx.coroutines.flow.StateFlow<String?>?,
@@ -450,7 +442,6 @@ private fun MeroContent(
     DisposableEffect(Unit) { onDispose { connection.release() } }
 
     var current by remember { mutableStateOf<Song?>(null) }
-    LaunchedEffect(current?.thumbnailUrl) { onAmbientArt(current?.thumbnailUrl) }
     var playing by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(false) }
     // Held as state objects rather than `by` delegates on purpose. The ticker
@@ -698,7 +689,7 @@ private fun MeroContent(
     }
     // ExoPlayer resamples natively, so this is a setting rather than a stage.
     var playbackSpeed by remember { mutableStateOf(container.settings.float(SettingsStore.PLAYBACK_SPEED, 1f)) }
-    var eqEnabled by remember { mutableStateOf(true) }
+    var eqEnabled by remember { mutableStateOf(audioEffects.enabled) }
     // The equalizer belongs to the output it was dialled in for. A curve that
     // rescues the phone speaker sounds bloated on headphones, so each route
     // keeps its own and they swap over when the output does.
@@ -1258,7 +1249,7 @@ private fun MeroContent(
         }
     }
     if (showMeroIdNotice) {
-        androidx.compose.material3.AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+        androidx.compose.material3.AlertDialog(
             onDismissRequest = { },
             title = { androidx.compose.material3.Text("Your library now follows you") },
             text = {
@@ -1281,7 +1272,7 @@ private fun MeroContent(
     }
     incomingGroup?.let { (code, group) ->
         val n = group.songIds.size
-        androidx.compose.material3.AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+        androidx.compose.material3.AlertDialog(
             onDismissRequest = { incomingGroup = null },
             title = { androidx.compose.material3.Text(group.name) },
             text = {
@@ -1329,7 +1320,7 @@ private fun MeroContent(
         )
     }
     incomingPlaylist?.let { link ->
-        androidx.compose.material3.AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+        androidx.compose.material3.AlertDialog(
             onDismissRequest = { incomingPlaylist = null },
             title = { androidx.compose.material3.Text(link.name) },
             text = {
@@ -2299,12 +2290,8 @@ private fun MeroContent(
                                 android.os.SystemClock.elapsedRealtime(),
                             )
                         }
-                        val responseDb = remember(bands) {
-                            com.mero.playback.equalizerResponseDb(bands, sampleRate = 48_000)
-                        }
                         EqualizerScreen(
                             spectrumLevels = levels,
-                            responseDb = responseDb,
                             outputRoute = outputRoute,
                             detectedRoute = container.outputRoute.detected,
                             routeOverride = routeOverride,
@@ -2334,16 +2321,14 @@ private fun MeroContent(
                                 container.settings.putFloat("haptics", it)
                             },
                             enabled = eqEnabled,
-                            onEnabledChange = { eqEnabled = it; audioEffects.setEnabled(it) },
-                            preset = preset,
+                            onEnabledChange = {
+                                eqEnabled = it
+                                audioEffects.setEnabled(it)
+                                container.settings.putBoolean(SettingsStore.EQ_ENABLED, it)
+                            },
                             onPresetChange = { name ->
                                 preset = name
-                                // A preset sets gains and leaves the frequencies
-                                // and widths a listener may have moved.
-                                bands = com.mero.playback.applyGains(
-                                    bands,
-                                    EqPresets.presets.getValue(name),
-                                )
+                                bands = EqPresets.bands(name)
                                 audioEffects.setBands(bands)
                                 autoLevel()
                                 saveEq()
@@ -2351,13 +2336,6 @@ private fun MeroContent(
                             bands = bands,
                             selectedBand = selectedBand,
                             onSelectBand = { selectedBand = it },
-                            onResetBands = {
-                                bands = com.mero.playback.defaultBands()
-                                preset = "Flat"
-                                audioEffects.setBands(bands)
-                                autoLevel()
-                                saveEq()
-                            },
                             onBandChange = { index, band ->
                                 bands = bands.toMutableList().also { it[index] = band }
                                 preset = "Custom"
@@ -2372,6 +2350,7 @@ private fun MeroContent(
                                 onToggle(key, value)
                                 when (key) {
                                     "norm" -> audioEffects.setNormalization(value)
+                                    "silence" -> audioEffects.skipSilence.value = value
                                     "eqmatch" -> if (value) { autoLevel(); saveEq() }
                                 }
                             },
@@ -2604,7 +2583,7 @@ private fun MeroContent(
 
                     composable<FriendsRoute> {
                         pendingFriendCode?.let { code ->
-                            androidx.compose.material3.AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+                            androidx.compose.material3.AlertDialog(
                                 onDismissRequest = { pendingFriendCode = null },
                                 title = { Text("Add a friend?") },
                                 text = { Text("Send a friend request with this link? They'll see it in Friends and can accept.") },
@@ -2768,9 +2747,7 @@ private fun MeroContent(
                 androidx.compose.animation.core.tween(200),
                 label = "scrim",
             )
-            // Down through the system navigation bar too, so the fade has no edge under the capsule.
-            val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            BottomScrim(Modifier.align(Alignment.BottomCenter).offset(y = navBar), height = scrimHeight + navBar)
+            BottomScrim(Modifier.align(Alignment.BottomCenter), height = scrimHeight)
             Column(
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -2849,7 +2826,7 @@ private fun MeroContent(
                                 },
                             )
                             .clip(capsule)
-                            .background(if (com.mero.ui.theme.LocalMeroExtras.current.glass) scheme.surfaceContainer.copy(alpha = 1f) else scheme.surfaceContainer)
+                            .background(scheme.surfaceContainer)
                             .border(1.dp, scheme.outlineVariant, capsule)
                             .padding(6.dp)
                             .height(androidx.compose.foundation.layout.IntrinsicSize.Min),
@@ -2958,27 +2935,6 @@ private fun MeroContent(
             onDispose { callback.remove() }
         }
 
-        // Now Playing and its sheets over the glass are dark in either theme: the poster's colours carry,
-        // with white text (as Apple Music and Spotify do). The status bar icons follow while it is open.
-        val glassPlayer: @Composable (@Composable () -> Unit) -> Unit = { content ->
-            if (toggles["glass"] == true) {
-                MeroTheme(accent = accent, dynamicColor = toggles["dynamic"] == true, darkMode = true, systemBars = false) {
-                    CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSurface, content = content)
-                }
-            } else {
-                content()
-            }
-        }
-        val darkPlayerOpen = (expanded || overlay != null) && toggles["glass"] == true
-        val hostView = androidx.compose.ui.platform.LocalView.current
-        DisposableEffect(darkPlayerOpen, darkInEffect) {
-            val window = (hostView.context as? android.app.Activity)?.window
-            val bars = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, hostView) }
-            bars?.isAppearanceLightStatusBars = !darkPlayerOpen && !darkInEffect
-            bars?.isAppearanceLightNavigationBars = !darkPlayerOpen && !darkInEffect
-            onDispose {}
-        }
-
         val song = current
         if (song != null) {
             // ponytail: full-screen swap with a slide. The design's signature move is
@@ -2989,14 +2945,8 @@ private fun MeroContent(
                 enter = slideInVertically { it } + fadeIn(),
                 exit = slideOutVertically { it } + fadeOut(),
             ) {
-                glassPlayer {
-                // With the glass look the player runs under the status and navigation bars: the blurred
-                // cover should not stop at a flat strip. The controls are padded back inside them.
-                val glassOn = toggles["glass"] == true
-                val bars = WindowInsets.systemBars.asPaddingValues()
-                Surface((if (glassOn) Modifier.fullBleed(bars) else Modifier).fillMaxSize()) {
+                Surface(Modifier.fillMaxSize()) {
                     NowPlayingScreen(
-                        bars = if (glassOn) bars else PaddingValues(),
                         variant = playerVariant,
                         ui = PlayerUi(
                             song = song,
@@ -3013,7 +2963,6 @@ private fun MeroContent(
                             buffering = buffering,
                             durationSec = playerDuration.intValue,
                             output = outputDevice,
-                            glass = toggles["glass"] == true,
                         ),
                         position = positionOf,
                         actions = PlayerActions(
@@ -3087,7 +3036,6 @@ private fun MeroContent(
                         ),
                     )
                 }
-            }
             }
         }
 
@@ -3209,12 +3157,7 @@ private fun MeroContent(
         }
 
         if (song != null) {
-            if (overlay != null) glassPlayer {
-                val glassOn = toggles["glass"] == true
-                val bars = WindowInsets.systemBars.asPaddingValues()
-                Box(Modifier.fillMaxSize()) {
-                    if (glassOn) com.mero.ui.player.PlayerBackdrop(song.thumbnailUrl, Modifier.fullBleed(bars).fillMaxSize())
-                    CompositionLocalProvider(com.mero.ui.player.LocalGlass provides glassOn) {
+            if (overlay != null) {
             when (overlay) {
                 "queue" -> QueueSheet(
                     current = song,
@@ -3303,8 +3246,6 @@ private fun MeroContent(
                     },
                 )
             }
-                    }
-                }
             }
         }
         }
@@ -3358,21 +3299,6 @@ private const val NL = "\n"
  */
 private const val SEARCH_FORGET_MS = 15L * 60 * 1000
 /** Settings key for the songs mixes showed lately (Freshness.kt `Served`). */
-/**
- * Draws this larger than its slot by [bars] on every side, back under the system bars that the app's
- * root padding keeps everything else out of. The slot itself keeps its size.
- */
-private fun Modifier.fullBleed(bars: PaddingValues): Modifier = layout { measurable, constraints ->
-    val left = bars.calculateLeftPadding(layoutDirection).roundToPx()
-    val right = bars.calculateRightPadding(layoutDirection).roundToPx()
-    val top = bars.calculateTopPadding().roundToPx()
-    val bottom = bars.calculateBottomPadding().roundToPx()
-    val width = constraints.maxWidth + left + right
-    val height = constraints.maxHeight + top + bottom
-    val placeable = measurable.measure(Constraints.fixed(width, height))
-    layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(-left, -top) }
-}
-
 private const val SERVED_KEY = "mix_served"
 /** Settings key for the covers on Search's tiles (TileArt.kt). */
 private const val TILE_ART_KEY = "tile_art"
@@ -3388,12 +3314,10 @@ private const val INACTIVITY_PAUSE_MS = 60L * 60 * 1000
  */
 private val TOGGLE_DEFAULTS = mapOf(
     "dynamic" to false, "dark" to true, "amoled" to false, "wifi" to true,
-    "norm" to false, "silence" to false, "gapless" to true, "spatial" to false,
+    "norm" to false, "silence" to false, "spatial" to false,
     // On by default: music that stops dead at the end of a queue is the more
     // surprising behaviour of the two.
     "infinite" to true, "autopause" to false,
-    // On: the glass look (blurred cover art behind Now Playing) is the new default; Settings turns it off.
-    "glass" to true,
     // On: presets play at matched loudness (EqDesign.autoPreampDb) instead of a bass boost just being louder.
     "eqmatch" to true,
     // On: a reel or a voice note ending the music for good was reported as a bug.

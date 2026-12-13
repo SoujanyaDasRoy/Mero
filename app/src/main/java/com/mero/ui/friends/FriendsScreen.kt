@@ -221,7 +221,7 @@ private fun FriendRow(f: Friend, o: FriendsOverview, live: Boolean, actions: Fri
         }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
-            DropdownMenu(menu, onDismissRequest = { menu = false }, containerColor = com.mero.ui.theme.popupColor()) {
+            DropdownMenu(menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Remove ${f.name}") }, onClick = { menu = false; actions.onRemove(f.id) })
             }
         }

@@ -84,7 +84,13 @@ class AppContainer(private val context: Context) {
     val homeRepository: HomeRepository by lazy { HomeRepository() }
     val settings: SettingsStore by lazy { SettingsStore(context.applicationContext) }
     val beatHaptics: BeatHaptics by lazy { BeatHaptics(context.applicationContext) }
-    val outputRoute: OutputRouteWatcher by lazy { OutputRouteWatcher(context.applicationContext) }
+    val outputRoute: OutputRouteWatcher by lazy {
+        OutputRouteWatcher(context.applicationContext).also { watcher ->
+            // A profile picked by hand has to hold even when no screen has been opened yet.
+            val picked = settings.string(SettingsStore.ROUTE_OVERRIDE, "")
+            watcher.setOverride(com.mero.playback.OutputRoute.entries.firstOrNull { it.name == picked })
+        }
+    }
     val artistRepository: ArtistRepository by lazy { ArtistRepository() }
     val importRepository: ImportRepository by lazy { ImportRepository(searchRepository) }
     val radioRepository: RadioRepository by lazy { RadioRepository(settings::recommenderV2) }
@@ -94,7 +100,9 @@ class AppContainer(private val context: Context) {
     }
 
     /** Shared between the equalizer screen and the playback service. */
-    val audioEffects: AudioEffects by lazy { AudioEffects() }
+    val audioEffects: AudioEffects by lazy {
+        AudioEffects().also { it.restore(settings, outputRoute.route.value.key) }
+    }
 
     val lyricsRepository: LyricsRepository by lazy { LyricsRepository() }
 

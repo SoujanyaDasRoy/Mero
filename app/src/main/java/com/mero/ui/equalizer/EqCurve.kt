@@ -2,8 +2,10 @@ package com.mero.ui.equalizer
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,10 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -64,7 +63,10 @@ fun EqCurve(
         val widthPx = with(density) { maxWidth.toPx() }
         val heightPx = with(density) { maxHeight.toPx() }
 
-        var dragging by remember { mutableIntStateOf(-1) }
+        // Read through these, so a gesture is not restarted by the very change it is making.
+        val current by rememberUpdatedState(bands)
+        val change by rememberUpdatedState(onBandChange)
+        val select by rememberUpdatedState(onSelect)
 
         fun bandCentre(band: EqBand): Offset = Offset(
             x = frequencyToFraction(band.frequencyHz) * widthPx,
@@ -74,7 +76,7 @@ fun EqCurve(
         fun nearest(position: Offset): Int {
             var best = -1
             var bestDistance = Float.MAX_VALUE
-            bands.forEachIndexed { index, band ->
+            current.forEachIndexed { index, band ->
                 val distance = (bandCentre(band) - position).getDistance()
                 if (distance < bestDistance) {
                     bestDistance = distance
@@ -87,38 +89,36 @@ fun EqCurve(
         Canvas(
             Modifier
                 .fillMaxSize()
-                .pointerInput(bands, widthPx, heightPx) {
-                    detectTapGestures { position -> nearest(position).takeIf { it >= 0 }?.let(onSelect) }
-                }
-                .pointerInput(bands, widthPx, heightPx) {
-                    detectDragGestures(
-                        onDragStart = { position ->
-                            dragging = nearest(position)
-                            if (dragging >= 0) onSelect(dragging)
-                        },
-                        onDragEnd = { dragging = -1 },
-                        onDragCancel = { dragging = -1 },
-                    ) { change, _ ->
-                        val index = dragging
-                        if (index < 0) return@detectDragGestures
-                        change.consume()
+                // A finger that starts on a dot moves it. Anywhere else is left alone, so a
+                // swipe over the curve scrolls the screen instead of bending the sound.
+                .pointerInput(widthPx, heightPx) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        val index = nearest(down.position)
+                        if (index < 0) return@awaitEachGesture
+                        select(index)
+                        down.consume()
+                        // Nothing moves until the finger does, so a tap only selects.
+                        val start = awaitTouchSlopOrCancellation(down.id) { moved, _ -> moved.consume() }
+                            ?: return@awaitEachGesture
 
-                        val band = bands[index]
-                        // Vertical is gain, horizontal is frequency: the two
-                        // things a band has, on the two axes it is drawn on.
-                        val gain = ((heightPx / 2f - change.position.y) /
-                            (heightPx / 2f - HANDLE_INSET_PX) * EqBand.MAX_GAIN_DB)
-                            .coerceIn(EqBand.MIN_GAIN_DB, EqBand.MAX_GAIN_DB)
-                        val frequency = com.mero.playback.fractionToFrequency(
-                            (change.position.x / widthPx).coerceIn(0f, 1f),
-                        )
-                        onBandChange(
-                            index,
-                            band.copy(
-                                gainDb = (gain * 2).roundToInt() / 2f,
-                                frequencyHz = frequency,
-                            ),
-                        )
+                        fun moveTo(position: Offset) {
+                            // Vertical is gain, horizontal is frequency: the two
+                            // things a band has, on the two axes it is drawn on.
+                            val gain = ((heightPx / 2f - position.y) /
+                                (heightPx / 2f - HANDLE_INSET_PX) * EqBand.MAX_GAIN_DB)
+                                .coerceIn(EqBand.MIN_GAIN_DB, EqBand.MAX_GAIN_DB)
+                            val frequency = com.mero.playback.fractionToFrequency(
+                                (position.x / widthPx).coerceIn(0f, 1f),
+                            )
+                            change(index, current[index].copy(gainDb = (gain * 2).roundToInt() / 2f, frequencyHz = frequency))
+                        }
+
+                        moveTo(start.position)
+                        drag(start.id) {
+                            it.consume()
+                            moveTo(it.position)
+                        }
                     }
                 },
         ) {

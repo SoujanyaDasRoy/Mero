@@ -38,7 +38,7 @@ fun NameDialog(
     var name by remember { mutableStateOf(initial) }
     val trimmed = name.trim()
 
-    AlertDialog(containerColor = com.mero.ui.theme.popupColor(), 
+    AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("What should we call you?") },
         text = {

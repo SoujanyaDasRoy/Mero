@@ -1,5 +1,7 @@
 package com.mero.playback
 
+import com.mero.data.SettingsStore
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * The equalizer settings the UI edits, and the bridge to the DSP applying them.
@@ -45,8 +47,26 @@ class AudioEffects {
     var crossfeed: Float = 0f
         private set
 
+    /** ExoPlayer does the skipping itself, so this is only carried to the playback service. */
+    val skipSilence = MutableStateFlow(false)
+
     init {
         push()
+    }
+
+    /** What was chosen last time, applied before anything plays: playback can start without any screen. */
+    fun restore(settings: SettingsStore, routeKey: String) {
+        setEnabled(settings.boolean(SettingsStore.EQ_ENABLED, true))
+        setNormalization(settings.boolean("toggle_norm", false))
+        skipSilence.value = settings.boolean("toggle_silence", false)
+        setCrossfeed(settings.float("crossfeed", 0f))
+        loadRoute(settings, routeKey)
+    }
+
+    /** The curve kept for one output (see OutputRoute). */
+    fun loadRoute(settings: SettingsStore, routeKey: String) {
+        setBands(decodeBands(settings.string(SettingsStore.bandsKey(routeKey), "")) ?: defaultBands())
+        setPreamp(settings.float(SettingsStore.preampKey(routeKey), 0.5f))
     }
 
     fun setEnabled(value: Boolean) {

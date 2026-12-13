@@ -2,6 +2,7 @@ package com.mero.ui.player
 
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.palette.graphics.Palette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -39,9 +40,12 @@ suspend fun coverAccentColor(url: String?): Color? {
             } ?: return@runCatching null
 
             val palette = Palette.from(bitmap).clearFilters().generate()
-            val picked = palette.darkMutedSwatch?.rgb
-                ?: palette.darkVibrantSwatch?.rgb
-                ?: palette.mutedSwatch?.rgb
+            // The commonest swatch that is actually a colour: near-black and
+            // grey areas carry a random hue that must not tint the player.
+            val hsv = FloatArray(3)
+            val picked = palette.swatches
+                .filter { android.graphics.Color.colorToHSV(it.rgb, hsv); hsv[1] > 0.35f && hsv[2] > 0.25f }
+                .maxByOrNull { it.population }?.rgb
                 ?: palette.dominantSwatch?.rgb
                 ?: return@runCatching null
 
@@ -56,34 +60,13 @@ suspend fun coverAccentColor(url: String?): Color? {
  * bright or saturated to sit behind white text.
  */
 fun Color.asPlayerBackdrop(): Color {
-    val factor = 0.42f
-    return Color(
-        red = red * factor,
-        green = green * factor,
-        blue = blue * factor,
-        alpha = 1f,
-    )
+    // Only the brightness is pinned: the poster's hue has to stay recognisable
+    // whether its swatch came out nearly black or nearly white.
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(toArgb(), hsv)
+    // A nearly black swatch has no real hue, so it is lifted as grey.
+    val saturation = hsv[1] * (hsv[2] / 0.25f).coerceAtMost(1f)
+    return Color.hsv(hsv[0], saturation, hsv[2].coerceIn(0.28f, 0.45f))
 }
 
 private val vividCache = ConcurrentHashMap<String, Int>()
-
-/** The cover's brightest character colour, for the glass player: vibrant first, so the poster's colour carries. */
-suspend fun coverVividColor(url: String?): Color? {
-    if (url.isNullOrBlank()) return null
-    vividCache[url]?.let { return Color(it) }
-    return withContext(Dispatchers.IO) {
-        runCatching {
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 5_000
-                readTimeout = 5_000
-            }
-            val bitmap = conn.inputStream.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 4 }) }
-                ?: return@runCatching null
-            val palette = Palette.from(bitmap).generate()
-            val picked = (palette.vibrantSwatch ?: palette.darkVibrantSwatch ?: palette.mutedSwatch ?: palette.dominantSwatch)?.rgb
-                ?: return@runCatching null
-            vividCache[url] = picked
-            Color(picked)
-        }.getOrNull()
-    }
-}
