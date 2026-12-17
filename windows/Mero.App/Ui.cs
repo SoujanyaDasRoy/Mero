@@ -151,14 +151,14 @@ public static class Ui
     public static UIElement Header(string title, string? subtitle = null)
     {
         var p = new StackPanel { Spacing = 4, Margin = new Thickness(0, 8, 0, 12) };
-        p.Children.Add(Text(title, 32, FontWeights.SemiBold));
-        if (subtitle != null) p.Children.Add(Text(subtitle, 14, null, "OnSurfVar"));
+        p.Children.Add(Text(title, 36, FontWeights.ExtraBold));
+        if (subtitle != null) p.Children.Add(Text(subtitle, 14, null, "Outline"));
         return p;
     }
 
     public static UIElement Section(string title) => new TextBlock
     {
-        Text = title, FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = B("OnBg"), Margin = new Thickness(0, 20, 0, 8),
+        Text = title, FontSize = 18, FontWeight = FontWeights.ExtraBold, Foreground = B("OnBg"), Margin = new Thickness(0, 22, 0, 10),
     };
 
     public static ScrollViewer ShelfRow(IEnumerable<UIElement> cards)
@@ -224,8 +224,9 @@ public static class Ui
     {
         var c = new Border
         {
-            CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(0, 0, 8, 0),
-            Background = B(selected ? "SecContainer" : "Surf3"), Child = Text(text, 14, selected ? FontWeights.SemiBold : FontWeights.Normal, selected ? "OnBg" : "OnSurfVar"),
+            CornerRadius = new CornerRadius(18), Padding = new Thickness(18, 8, 18, 8), Margin = new Thickness(0, 0, 8, 0),
+            Background = B(selected ? "SecContainer" : "Clear"), BorderBrush = B("OutlineVar"), BorderThickness = new Thickness(selected ? 0 : 1),
+            Child = Text(text, 13, selected ? FontWeights.Bold : FontWeights.SemiBold, "OnBg"),
         };
         c.Tapped += (_, _) => click();
         return c;

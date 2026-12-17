@@ -8,10 +8,19 @@ namespace Mero.App;
 
 public sealed class SettingsPage : ScrollPage
 {
+    /// <summary>A group of settings in a soft card with a bold heading, as on the Friends page.</summary>
+    private StackPanel Card(string title)
+    {
+        var inner = new StackPanel { Spacing = 10, Padding = new Thickness(22) };
+        inner.Children.Add(Ui.Text(title, 16, FontWeights.ExtraBold));
+        Body.Children.Add(new Border { Background = Ui.B("Surf2"), CornerRadius = new CornerRadius(24), Margin = new Thickness(0, 0, 0, 16), Width = 720, HorizontalAlignment = HorizontalAlignment.Left, Child = inner });
+        return inner;
+    }
+
     public SettingsPage()
     {
         Body.Children.Add(Ui.Header("Settings"));
-        Body.Children.Add(Ui.Section("Window"));
+        var window = Card("Window");
         var tray = new StackPanel { Orientation = Orientation.Horizontal };
         void Tray()
         {
@@ -21,9 +30,8 @@ public sealed class SettingsPage : ScrollPage
             tray.Children.Add(Ui.Chip("Quit when closed", !on, () => { Services.Library.SetString("close_to_tray", "off"); Tray(); }));
         }
         Tray();
-        Body.Children.Add(tray);
-        Body.Children.Add(Ui.Section("Mero ID"));
-        Body.Children.Add(new MeroIdSettings());
+        window.Children.Add(tray);
+        Card("Mero ID").Children.Add(new MeroIdSettings());
         Appearance();
         Sound();
         About();
@@ -31,7 +39,7 @@ public sealed class SettingsPage : ScrollPage
 
     private void Appearance()
     {
-        Body.Children.Add(Ui.Section("Appearance"));
+        var card = Card("Appearance");
         var lib = Services.Library;
         var mode = new StackPanel { Orientation = Orientation.Horizontal };
         void Modes()
@@ -47,10 +55,10 @@ public sealed class SettingsPage : ScrollPage
                 }));
         }
         Modes();
-        Body.Children.Add(mode);
+        card.Children.Add(mode);
 
-        Body.Children.Add(Ui.Text("Now Playing", 14, null, "OnSurfVar"));
-        var glass = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 16) };
+        card.Children.Add(Ui.Text("Now Playing", 13, null, "Outline"));
+        var glass = new StackPanel { Orientation = Orientation.Horizontal };
         void Glass()
         {
             glass.Children.Clear();
@@ -59,10 +67,10 @@ public sealed class SettingsPage : ScrollPage
             glass.Children.Add(Ui.Chip("Plain", !on, () => { lib.SetString("glass", "off"); MainWindow.Main.RefreshGlass(); Glass(); }));
         }
         Glass();
-        Body.Children.Add(glass);
+        card.Children.Add(glass);
 
-        Body.Children.Add(Ui.Text("Accent", 14, null, "OnSurfVar"));
-        var swatches = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 8, 0, 0) };
+        card.Children.Add(Ui.Text("Accent", 13, null, "Outline"));
+        var swatches = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
         void Swatches()
         {
             swatches.Children.Clear();
@@ -85,23 +93,20 @@ public sealed class SettingsPage : ScrollPage
             }
         }
         Swatches();
-        Body.Children.Add(swatches);
+        card.Children.Add(swatches);
     }
 
     private void Sound()
     {
-        Body.Children.Add(Ui.Section("Sound"));
-        var b = new Button { Content = "Equalizer", CornerRadius = new CornerRadius(18), Padding = new Thickness(16, 8, 16, 8), Background = Ui.B("Surf3") };
-        b.Click += (_, _) => Nav.To(typeof(EqualizerPage));
-        Body.Children.Add(b);
+        Card("Sound").Children.Add(Ui.Chip("Open Equalizer", false, () => Nav.To(typeof(EqualizerPage))));
     }
 
     private void About()
     {
-        Body.Children.Add(Ui.Section("About"));
-        Body.Children.Add(Ui.Text("Mero for Windows · free and ad-free · GPL-3.0", 14, null, "OnSurfVar"));
-        Body.Children.Add(Ui.Text("Music streams anonymously from YouTube Music. There is no Google sign-in.", 14, null, "OnSurfVar", 2));
-        Body.Children.Add(Ui.Text("Version " + Updater.Version, 14, null, "OnSurfVar", 2));
+        var card = Card("About");
+        card.Children.Add(Ui.Text("Mero for Windows · free and ad-free · GPL-3.0", 14, null, "OnSurfVar"));
+        card.Children.Add(Ui.Text("Music streams anonymously from YouTube Music. There is no Google sign-in.", 14, null, "OnSurfVar", 2));
+        card.Children.Add(Ui.Text("Version " + Updater.Version, 14, null, "OnSurfVar", 2));
         if (!Updater.Installed) return;
         var status = Ui.Text("", 14, null, "OnSurfVar", 2);
         var row = new StackPanel { Orientation = Orientation.Horizontal };
@@ -118,7 +123,7 @@ public sealed class SettingsPage : ScrollPage
             catch (Exception e) { status.Text = "Could not check: " + e.Message; }
         });
         row.Children.Add(btn);
-        Body.Children.Add(row);
-        Body.Children.Add(status);
+        card.Children.Add(row);
+        card.Children.Add(status);
     }
 }

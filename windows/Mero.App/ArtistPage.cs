@@ -25,7 +25,7 @@ public sealed class ArtistPage : ScrollPage
             head.Children.Add(Ui.IconButton(Ui.Back, "Back", Nav.Back, 40, 18));
             head.Children.Add(Ui.Cover(a.ThumbnailUrl, 180, 90, 360));
             var info = new Microsoft.UI.Xaml.Controls.StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Spacing = 8 };
-            info.Children.Add(Ui.Text(a.Name, 40, Microsoft.UI.Text.FontWeights.SemiBold, "OnBg", 2));
+            info.Children.Add(Ui.Text(a.Name, 40, Microsoft.UI.Text.FontWeights.ExtraBold, "OnBg", 2));
             if (a.Subscribers != null) info.Children.Add(Ui.Text(a.Subscribers, 14, null, "OnSurfVar"));
             if (a.TopSongs.Count > 0) info.Children.Add(PrimaryButton("Play", Ui.Play, () => PlaySongs(a.TopSongs, 0)));
             head.Children.Add(info);

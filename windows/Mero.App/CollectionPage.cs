@@ -103,12 +103,12 @@ public sealed class CollectionPage : ScrollPage
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         if (Nav.CanGoBack) head.Children.Add(Ui.IconButton(Ui.Back, "Back", Nav.Back, 40, 18));
-        var coverView = Ui.Cover(thumb, 200, 24, 400);
+        var coverView = Ui.Cover(thumb, 220, 20, 440);
         Grid.SetColumn(coverView, 1);
         head.Children.Add(coverView);
         var info = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Spacing = 8 };
-        info.Children.Add(Ui.Text(title, 34, Microsoft.UI.Text.FontWeights.SemiBold, "OnBg", 2));
-        info.Children.Add(Ui.Text(subtitle, 14, null, "OnSurfVar"));
+        info.Children.Add(Ui.Text(title, 36, Microsoft.UI.Text.FontWeights.ExtraBold, "OnBg", 2));
+        info.Children.Add(Ui.Text(subtitle, 14, null, "Outline"));
         if (!string.IsNullOrWhiteSpace(description)) info.Children.Add(Ui.Text(description, 14, null, "OnBg", 3));
         var buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         buttons.Children.Add(PrimaryButton("Play", Ui.Play, () => { if (songs.Count > 0) PlaySongs(songs, 0); }));
