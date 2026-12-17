@@ -1,0 +1,4 @@
+//! What is kept: the library and the files it points at.
+
+pub mod library;
+pub mod local_songs;

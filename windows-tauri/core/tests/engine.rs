@@ -2,8 +2,9 @@
 use std::{fs, path::Path, sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering::SeqCst}}, thread::sleep, time::{Duration, Instant}};
 
 use mero_core::{
+    data::library::Library,
     music::{audio_cache::AudioCache, fetch::{AudioSource, FetchError}, models::Song},
-    playback::{engine::{Change, Engine, Status}, queue::Repeat},
+    playback::{engine::{Change, Engine, Status}, queue::Repeat, recorder::Origin},
 };
 
 const MS: fn(u64) -> Duration = Duration::from_millis;
@@ -37,7 +38,8 @@ fn the_player_plays_a_queue() {
     let (fetches, changes) = (Arc::new(AtomicUsize::new(0)), Arc::new(Mutex::new(Vec::new())));
     let seen = changes.clone();
     let cache = AudioCache::new(Tones(fetches.clone()), dir.path().join("cache"), dir.path().join("kept"), 1 << 30);
-    let e = Engine::new(cache, runtime.handle().clone(), move |c| seen.lock().unwrap().push(c));
+    let library = Arc::new(Library::in_memory().unwrap());
+    let e = Engine::new(cache, library.clone(), runtime.handle().clone(), move |c| seen.lock().unwrap().push(c));
     e.set_volume(0.05);
     let now = || e.state().song.map(|s| s.id).unwrap_or_default();
     let until = |what: &str, done: &dyn Fn() -> bool| {
@@ -49,7 +51,7 @@ fn the_player_plays_a_queue() {
     };
     let playing = |id: &str| until(&format!("{id} playing"), &|| now() == id && e.state().status == Status::Playing);
 
-    e.play(&songs(&["a", "b", "c"]), 0);
+    e.play(&songs(&["a", "b", "c"]), 0, Origin::Chosen);
     assert_eq!((e.state().status, &*now()), (Status::Loading, "a"));
     playing("a");
     until("b fetched ahead", &|| fetches.load(SeqCst) == 2);
@@ -73,10 +75,10 @@ fn the_player_plays_a_queue() {
     e.resume();
 
     // a slow song does not hold up the next one asked for
-    e.play(&songs(&["slow"]), 0);
+    e.play(&songs(&["slow"]), 0, Origin::Chosen);
     sleep(MS(100));
     assert_eq!(e.state().status, Status::Loading);
-    e.play(&songs(&["broken", "d"]), 0);
+    e.play(&songs(&["broken", "d"]), 0, Origin::Chosen);
     until("broken to fail", &|| e.state().status == Status::Failed);
     assert_eq!(e.state().error.as_deref(), Some("Couldn't get this song from YouTube."));
     e.next();
@@ -96,7 +98,7 @@ fn the_player_plays_a_queue() {
     playing("d");
 
     let at = e.queue().index.unwrap();
-    e.add(songs(&["x"]));
+    e.add(songs(&["x"]), Origin::AutoQueue);
     assert!(!e.is_running_out());
     e.remove(at); // the one playing
     playing("x");
@@ -105,4 +107,27 @@ fn the_player_plays_a_queue() {
     }
     assert_eq!((e.state().status, e.state().song), (Status::Idle, None));
     assert!(changes.lock().unwrap().contains(&Change::Queue));
+
+    // what was heard is written down, with who chose it
+    let plays = library.plays_since(0).unwrap();
+    assert!(plays.iter().any(|p| p.track_id == "x" && p.origin == "AUTO_QUEUE"), "{plays:?}");
+    assert!(plays.iter().filter(|p| p.track_id == "a").count() == 2 && plays.iter().all(|p| p.listened_ms > 0 && p.listened_ms <= 4100), "{plays:?}");
+
+    // and the next start picks up where this one stopped
+    e.play(&songs(&["a", "b"]), 0, Origin::Chosen);
+    playing("a");
+    e.next();
+    playing("b");
+    e.seek(MS(2000));
+    let kept = e.resume_point().unwrap();
+    let again = Engine::new(AudioCache::new(Tones(fetches), dir.path().join("cache"), dir.path().join("kept"), 1 << 30), library, runtime.handle().clone(), |_| {});
+    again.set_volume(0.05);
+    again.restore(kept);
+    let s = again.state();
+    assert_eq!((s.status, s.song.unwrap().id.as_str(), s.position_ms / 100), (Status::Idle, "b", 20));
+    e.pause();
+    again.toggle();
+    sleep(MS(500));
+    let s = again.state();
+    assert!(s.status == Status::Playing && (2000..3000).contains(&s.position_ms), "{s:?}");
 }

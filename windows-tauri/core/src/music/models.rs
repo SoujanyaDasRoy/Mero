@@ -14,6 +14,14 @@ pub struct Song {
     pub thumbnail_url: Option<String>,
 }
 
+impl Song {
+    /// The artist a song is filed under: the first one named, in small letters (the phone's primaryArtist).
+    pub fn artist_key(&self) -> String {
+        let end = [",", "&", " x ", " feat", " ft."].iter().filter_map(|by| self.artist.find(by)).min().unwrap_or(self.artist.len());
+        self.artist[..end].trim().to_lowercase()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ItemKind {

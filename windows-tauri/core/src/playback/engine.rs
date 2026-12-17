@@ -2,6 +2,8 @@
 //! visible failure with a Retry (spec §9), never a silent hang.
 
 use std::{
+    collections::HashMap,
+    path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -9,7 +11,8 @@ use std::{
 use serde::Serialize;
 use tokio::{runtime::Handle, task::{JoinHandle, spawn_blocking}};
 
-use super::{decode::{DecodeError, Decoder}, equalizer::EqSettings, output::{Output, OutputEvent}, queue::{Queue, Repeat, Step}};
+use super::{decode::{DecodeError, Decoder}, equalizer::EqSettings, output::{Output, OutputEvent}, queue::{Queue, Repeat, Step}, recorder::{Origin, Recorder}, resume::Resume};
+use crate::data::{library::Library, local_songs};
 use crate::music::{audio_cache::AudioCache, fetch::{AudioSource, FetchError}, models::Song};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -58,6 +61,11 @@ struct Inner {
     output: Option<Output>,
     eq: EqSettings,
     volume: f32,
+    recorder: Recorder,
+    /// How each song came to be in the queue, when it was not simply chosen.
+    origins: HashMap<String, Origin>,
+    /// A song brought back from last time and where it was, until play is pressed.
+    resume: Option<(String, Duration)>,
     /// Counts the songs asked for: work for an older one sees it is out of date and stops.
     turn: u64,
     loading: Option<JoinHandle<()>>,
@@ -68,8 +76,32 @@ struct Inner {
 /// Cheap to clone: every clone is the same player.
 pub struct Engine<S>(Arc<Shared<S>>);
 
+impl Inner {
+    /// The song in the speakers is over, or over with: write down how much of it was heard, and stop it.
+    fn close_song(&mut self) {
+        if let Some(o) = self.output.take() {
+            self.recorder.ended(o.position().as_millis() as i64, o.duration().as_millis() as i64);
+        }
+    }
+
+    fn position(&self) -> Duration {
+        match (&self.output, &self.resume, self.queue.current()) {
+            (Some(o), ..) => o.position(),
+            (None, Some((id, at)), Some(song)) if *id == song.id => *at,
+            _ => Duration::ZERO,
+        }
+    }
+
+    fn came_by(&mut self, songs: &[Song], origin: Origin) {
+        for s in songs {
+            if origin == Origin::Chosen { self.origins.remove(&s.id) } else { self.origins.insert(s.id.clone(), origin) };
+        }
+    }
+}
+
 struct Shared<S> {
     inner: Mutex<Inner>,
+    library: Arc<Library>,
     cache: AudioCache<S>,
     runtime: Handle,
     on_change: Box<dyn Fn(Change) + Send + Sync>,
@@ -83,9 +115,9 @@ impl<S> Clone for Engine<S> {
 
 impl<S: AudioSource + 'static> Engine<S> {
     /// `on_change` is called after every change, on whatever thread made it and never while the player is held.
-    pub fn new(cache: AudioCache<S>, runtime: Handle, on_change: impl Fn(Change) + Send + Sync + 'static) -> Self {
-        let inner = Inner { queue: Queue::default(), status: Status::Idle, error: None, output: None, eq: EqSettings::default(), volume: 1., turn: 0, loading: None, warming: None };
-        Self(Arc::new(Shared { inner: Mutex::new(inner), cache, runtime, on_change: Box::new(on_change) }))
+    pub fn new(cache: AudioCache<S>, library: Arc<Library>, runtime: Handle, on_change: impl Fn(Change) + Send + Sync + 'static) -> Self {
+        let inner = Inner { queue: Queue::default(), status: Status::Idle, error: None, output: None, eq: EqSettings::default(), volume: 1., recorder: Recorder::new(library.clone()), origins: HashMap::new(), resume: None, turn: 0, loading: None, warming: None };
+        Self(Arc::new(Shared { inner: Mutex::new(inner), library, cache, runtime, on_change: Box::new(on_change) }))
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -102,7 +134,7 @@ impl<S: AudioSource + 'static> Engine<S> {
         let song = i.queue.current().cloned();
         PlayerState {
             status: i.status,
-            position_ms: i.output.as_ref().map_or(0, |o| ms(o.position())),
+            position_ms: ms(i.position()),
             at_ms: ms(SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default()),
             // what the file says, or until it is open what the list said
             duration_ms: i.output.as_ref().map(|o| ms(o.duration())).filter(|d| *d > 0).or(song.as_ref().map(|s| s.duration_sec as u64 * 1000)).unwrap_or(0),
@@ -127,8 +159,11 @@ impl<S: AudioSource + 'static> Engine<S> {
 
     // --- what to play ---
 
-    pub fn play(&self, songs: &[Song], start: usize) {
-        self.lock().queue.start(songs, start);
+    pub fn play(&self, songs: &[Song], start: usize, origin: Origin) {
+        let mut i = self.lock();
+        i.queue.start(songs, start);
+        i.came_by(songs, origin);
+        drop(i);
         self.play_current();
     }
 
@@ -148,7 +183,8 @@ impl<S: AudioSource + 'static> Engine<S> {
             Step::Moved | Step::Restart => self.play_current(),
             Step::End if auto => {
                 let mut i = self.lock();
-                (i.status, i.output) = (Status::Idle, None);
+                i.close_song();
+                i.status = Status::Idle;
                 drop(i);
                 self.tell(&[Change::Player]);
             }
@@ -158,7 +194,7 @@ impl<S: AudioSource + 'static> Engine<S> {
 
     pub fn previous(&self) {
         let mut i = self.lock();
-        let position = i.output.as_ref().map_or(0, |o| o.position().as_millis() as u64);
+        let position = i.position().as_millis() as u64;
         let step = i.queue.previous(position);
         let playing = i.output.is_some();
         drop(i);
@@ -166,12 +202,18 @@ impl<S: AudioSource + 'static> Engine<S> {
     }
 
     pub fn play_next(&self, song: Song) {
-        self.lock().queue.play_next(song);
+        let mut i = self.lock();
+        i.came_by(std::slice::from_ref(&song), Origin::Chosen);
+        i.queue.play_next(song);
+        drop(i);
         self.queue_grew();
     }
 
-    pub fn add(&self, songs: Vec<Song>) {
-        self.lock().queue.add(songs);
+    pub fn add(&self, songs: Vec<Song>, origin: Origin) {
+        let mut i = self.lock();
+        i.came_by(&songs, origin);
+        i.queue.add(songs);
+        drop(i);
         self.queue_grew();
     }
 
@@ -216,7 +258,8 @@ impl<S: AudioSource + 'static> Engine<S> {
     pub fn play_current(&self) {
         let mut i = self.lock();
         i.turn += 1;
-        (i.output, i.error) = (None, None);
+        i.close_song();
+        i.error = None;
         if let Some(old) = i.loading.take() {
             old.abort(); // stops its fetch too
         }
@@ -236,8 +279,16 @@ impl<S: AudioSource + 'static> Engine<S> {
         self.tell(&[Change::Queue, Change::Player]);
     }
 
+    /// Where the song's file is, fetching it if need be.
+    async fn file(&self, id: &str) -> Result<PathBuf, FetchError> {
+        if local_songs::is_local(id) {
+            return Ok(self.0.library.source_path(id).ok().flatten().unwrap_or_default().into()); // gone or unknown: opening it will say so
+        }
+        self.0.cache.get(id).await
+    }
+
     async fn load(&self, song: Song, turn: u64) {
-        let opened = match self.0.cache.get(&song.id).await {
+        let opened = match self.file(&song.id).await {
             Ok(path) => spawn_blocking(move || Decoder::open(&path)).await.expect("decoding does not panic").map_err(|e| match e {
                 DecodeError::Missing => "That file isn't on this computer any more.".to_owned(),
                 DecodeError::Unsupported(_) => "This song couldn't be played.".to_owned(),
@@ -257,9 +308,23 @@ impl<S: AudioSource + 'static> Engine<S> {
             return; // another song was asked for meanwhile
         }
         let this = self.clone();
-        let started = opened.and_then(|d| Output::start(d, Duration::ZERO, &i.eq, i.volume, move |e| this.finished(e, turn)).map_err(|_| "There is nothing to play through. Connect headphones or speakers.".to_owned()));
+        let Some(song) = i.queue.current().cloned() else { return };
+        let from = match i.resume.take() {
+            Some((id, at)) if id == song.id => at,
+            _ => Duration::ZERO,
+        };
+        let opened = opened.map(|mut d| {
+            let near_the_end = d.duration() > Duration::ZERO && from + Duration::from_secs(2) > d.duration();
+            let from = if near_the_end || from.is_zero() || d.seek(from).is_err() { Duration::ZERO } else { from };
+            (d, from)
+        });
+        let started = opened.and_then(|(d, from)| Output::start(d, from, &i.eq, i.volume, move |e| this.finished(e, turn)).map_err(|_| "There is nothing to play through. Connect headphones or speakers.".to_owned()));
         match started {
-            Ok(o) => (i.status, i.output) = (Status::Playing, Some(o)),
+            Ok(o) => {
+                let origin = i.origins.get(&song.id).copied().unwrap_or_default();
+                i.recorder.playing(&song, o.position().as_millis() as i64, origin);
+                (i.status, i.output) = (Status::Playing, Some(o));
+            }
             Err(e) => (i.status, i.error) = (Status::Failed, Some(e)),
         }
         drop(i);
@@ -279,7 +344,8 @@ impl<S: AudioSource + 'static> Engine<S> {
                 self.advance(true);
             }
             OutputEvent::Lost => {
-                (i.status, i.output, i.error) = (Status::Failed, None, Some("The speakers went away. Connect some and try again.".into()));
+                i.close_song();
+                (i.status, i.error) = (Status::Failed, Some("The speakers went away. Connect some and try again.".into()));
                 drop(i);
                 self.tell(&[Change::Player]);
             }
@@ -292,7 +358,7 @@ impl<S: AudioSource + 'static> Engine<S> {
         if i.status != Status::Playing {
             return;
         }
-        let Some(next) = i.queue.peek_next().map(|s| s.id.clone()) else { return };
+        let Some(next) = i.queue.peek_next().map(|s| s.id.clone()).filter(|id| !local_songs::is_local(id)) else { return };
         if i.warming.as_ref().is_some_and(|(id, job)| *id == next && !job.is_finished()) || self.0.cache.find(&next).is_some() {
             return;
         }
@@ -320,6 +386,11 @@ impl<S: AudioSource + 'static> Engine<S> {
         if let Some(o) = &i.output {
             o.set_playing(on);
         }
+        let at = i.position().as_millis() as i64;
+        match i.queue.current().cloned() {
+            Some(song) if on => i.recorder.playing(&song, at, Origin::Chosen), // the same row goes on
+            _ => i.recorder.paused(at),
+        }
         i.status = if on { Status::Playing } else { Status::Paused };
         drop(i);
         self.tell(&[Change::Player]);
@@ -338,11 +409,43 @@ impl<S: AudioSource + 'static> Engine<S> {
     }
 
     pub fn seek(&self, to: Duration) {
-        if let Some(o) = &self.lock().output {
+        let mut i = self.lock();
+        let from = i.position();
+        if let Some(o) = &i.output {
             // not quite to the end, where it would be over before it is heard
-            o.seek(to.min(o.duration().saturating_sub(Duration::from_millis(200))));
+            let to = if o.duration().is_zero() { to } else { to.min(o.duration().saturating_sub(Duration::from_millis(200))) };
+            o.seek(to);
+            i.recorder.sought(from.as_millis() as i64, to.as_millis() as i64);
+        } else if i.status == Status::Idle {
+            i.resume = i.queue.current().map(|s| (s.id.clone(), to)); // moving a song from last time before it plays
         }
+        drop(i);
         self.tell(&[Change::Player]);
+    }
+
+    // --- from one start to the next ---
+
+    /// The queue and the spot, to be kept for next time. None while there is nothing worth keeping.
+    pub fn resume_point(&self) -> Option<Resume> {
+        let i = self.lock();
+        Resume::of(&i.queue, i.position().as_millis() as u64).filter(|_| i.status != Status::Failed)
+    }
+
+    /// Brings back last time's queue, paused on the song. Nothing is fetched until play is pressed.
+    pub fn restore(&self, last: Resume) {
+        let mut i = self.lock();
+        if i.queue.current().is_some() {
+            return;
+        }
+        i.resume = last.songs.get(last.index).map(|s| (s.id.clone(), Duration::from_millis(last.position_ms)));
+        i.queue.restore(last.songs, last.index);
+        drop(i);
+        self.tell(&[Change::Queue, Change::Player]);
+    }
+
+    /// Mero is closing: the play under way is written down.
+    pub fn close(&self) {
+        self.lock().close_song();
     }
 
     pub fn set_volume(&self, volume: f32) {

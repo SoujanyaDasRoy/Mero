@@ -89,6 +89,14 @@ impl Queue {
         self.reorder(at);
     }
 
+    /// Puts a kept queue back, in list order.
+    pub fn restore(&mut self, items: Vec<Song>, index: usize) {
+        if index < items.len() {
+            (self.items, self.shuffle) = (items, false);
+            self.reorder(index);
+        }
+    }
+
     fn reorder(&mut self, current: usize) {
         self.order = (0..self.items.len()).collect();
         self.pos = current;
@@ -366,6 +374,14 @@ mod tests {
         assert_eq!((&*ids(q.items()), now(&q), q.index()), ("d a b c", "b", Some(2)));
         q.move_item(0, 3); // and back
         assert_eq!((&*ids(q.items()), now(&q), q.index()), ("a b c d", "b", Some(1)));
+    }
+
+    #[test]
+    fn a_kept_queue_comes_back_on_its_song_and_previous_still_walks_back() {
+        let mut q = Queue::default();
+        q.restore(songs("a b c"), 1);
+        assert_eq!(now(&q), "b");
+        assert_eq!((q.previous(0), now(&q)), (Step::Moved, "a"));
     }
 
     #[test]
