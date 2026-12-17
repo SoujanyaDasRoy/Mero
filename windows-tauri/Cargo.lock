@@ -1890,6 +1890,7 @@ name = "mero-core"
 version = "0.2.0"
 dependencies = [
  "cpal",
+ "fastrand",
  "regex-lite",
  "reqwest",
  "serde",

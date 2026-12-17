@@ -1,0 +1,189 @@
+//! Songs fetched once and played from disk, named by video id (CLAUDE.md 5: the key is the id, never an address).
+//! A song is whole or absent: the source writes it under another name and renames it when complete.
+
+use std::{fs, io, path::{Path, PathBuf}, time::SystemTime};
+
+use tokio::sync::Mutex;
+
+use super::fetch::{AudioSource, FetchError};
+
+pub struct AudioCache<S> {
+    source: S,
+    folder: PathBuf,
+    /// Downloads: kept copies that trimming never touches.
+    kept: PathBuf,
+    max_bytes: u64,
+    /// One fetch at a time. Whoever wants another song stops the one under way by dropping it.
+    fetching: Mutex<()>,
+}
+
+fn exists(path: PathBuf) -> Option<PathBuf> {
+    path.is_file().then_some(path)
+}
+
+impl<S: AudioSource> AudioCache<S> {
+    pub fn new(source: S, folder: PathBuf, kept: PathBuf, max_bytes: u64) -> Self {
+        Self { source, folder, kept, max_bytes, fetching: Mutex::new(()) }
+    }
+
+    /// An id made safe to be a file name, whatever it holds.
+    fn name(video_id: &str) -> String {
+        let safe: String = video_id.chars().filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_')).collect();
+        safe + ".m4a"
+    }
+
+    fn path(&self, video_id: &str) -> PathBuf {
+        self.folder.join(Self::name(video_id))
+    }
+
+    fn kept_path(&self, video_id: &str) -> PathBuf {
+        self.kept.join(Self::name(video_id))
+    }
+
+    /// Where the song is, if it is here already.
+    pub fn find(&self, video_id: &str) -> Option<PathBuf> {
+        exists(self.kept_path(video_id)).or_else(|| exists(self.path(video_id)))
+    }
+
+    pub fn is_kept(&self, video_id: &str) -> bool {
+        self.kept_path(video_id).is_file()
+    }
+
+    pub async fn get(&self, video_id: &str) -> Result<PathBuf, FetchError> {
+        if let Some(here) = self.find(video_id) {
+            touch(&here);
+            return Ok(here);
+        }
+        let _one = self.fetching.lock().await;
+        if let Some(here) = self.find(video_id) {
+            return Ok(here); // the fetch we waited for was of this very song
+        }
+        let to = self.path(video_id);
+        fs::create_dir_all(&self.folder).map_err(disk)?;
+        self.source.fetch(video_id, &to).await?;
+        self.trim(&to);
+        Ok(to)
+    }
+
+    /// Keeps the song for playing offline: fetched if needed, then copied out of the cache.
+    pub async fn keep(&self, video_id: &str) -> Result<(), FetchError> {
+        if self.is_kept(video_id) {
+            return Ok(());
+        }
+        let (from, to) = (self.get(video_id).await?, self.kept_path(video_id));
+        let part = to.with_extension("part");
+        fs::create_dir_all(&self.kept).and_then(|()| fs::copy(from, &part)).and_then(|_| fs::rename(&part, &to)).map_err(disk)
+    }
+
+    pub fn let_go(&self, video_id: &str) {
+        let _ = fs::remove_file(self.kept_path(video_id));
+    }
+
+    /// Deletes the songs played longest ago while the folder is over its limit; never the one just fetched.
+    fn trim(&self, newest: &Path) {
+        let songs = fs::read_dir(&self.folder).into_iter().flatten().flatten().filter(|f| f.path().extension().is_some_and(|e| e == "m4a"));
+        let mut songs: Vec<(SystemTime, u64, PathBuf)> = songs.filter_map(|f| f.metadata().ok().and_then(|m| Some((m.modified().ok()?, m.len(), f.path())))).collect();
+        songs.sort();
+        let mut total: u64 = songs.iter().map(|s| s.1).sum();
+        for (_, size, path) in songs {
+            if total <= self.max_bytes {
+                break;
+            }
+            if path != newest && fs::remove_file(&path).is_ok() {
+                total -= size;
+            }
+        }
+    }
+}
+
+fn disk(e: io::Error) -> FetchError {
+    FetchError::Extraction(format!("the song could not be saved: {e}"))
+}
+
+/// Marks a song as just played. (Windows does not keep "last opened" up to date, so the modified time says it.)
+fn touch(path: &Path) {
+    let _ = fs::File::options().write(true).open(path).and_then(|f| f.set_modified(SystemTime::now()));
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{sync::atomic::{AtomicUsize, Ordering::SeqCst}, time::Duration};
+
+    use tempfile::TempDir;
+
+    use super::*;
+
+    /// Gives files of a set size, or fails, and counts.
+    struct Fake {
+        bytes: usize,
+        fails: bool,
+        fetches: AtomicUsize,
+    }
+
+    impl AudioSource for Fake {
+        async fn fetch(&self, _: &str, dest: &Path) -> Result<(), FetchError> {
+            self.fetches.fetch_add(1, SeqCst);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            if self.fails { Err(FetchError::Network) } else { fs::write(dest, vec![0; self.bytes]).map_err(disk) }
+        }
+    }
+
+    fn cache(dir: &TempDir, bytes: usize, max: u64) -> AudioCache<Fake> {
+        AudioCache::new(Fake { bytes, fails: false, fetches: AtomicUsize::new(0) }, dir.path().join("cache"), dir.path().join("kept"), max)
+    }
+
+    #[tokio::test]
+    async fn a_second_request_for_the_same_song_does_not_fetch_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = cache(&dir, 100, 1 << 30);
+        let (a, b) = tokio::join!(c.get("abc"), c.get("abc")); // both at once
+        assert_eq!(a, b);
+        assert!(a.unwrap().ends_with("abc.m4a")); // named by video id, not by an address
+        c.get("abc").await.unwrap();
+        assert_eq!(c.source.fetches.load(SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_kept_song_plays_from_its_own_copy_and_survives_the_cache_being_cleared() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = cache(&dir, 100, 1 << 30);
+        c.keep("abc").await.unwrap();
+        fs::remove_dir_all(dir.path().join("cache")).unwrap(); // the cache is only a cache
+        assert!(c.get("abc").await.unwrap().starts_with(dir.path().join("kept")));
+        assert_eq!(c.source.fetches.load(SeqCst), 1);
+        c.let_go("abc");
+        assert!(!c.is_kept("abc"));
+    }
+
+    #[tokio::test]
+    async fn a_failed_fetch_leaves_nothing_to_be_played() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut c = cache(&dir, 100, 1 << 30);
+        c.source.fails = true;
+        assert_eq!(c.get("abc").await, Err(FetchError::Network));
+        assert_eq!(c.find("abc"), None);
+    }
+
+    #[tokio::test]
+    async fn going_over_the_limit_deletes_the_songs_played_longest_ago() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = cache(&dir, 400, 1000);
+        c.keep("kept").await.unwrap();
+        for (id, hours) in [("a", 3), ("b", 2)] {
+            let path = c.get(id).await.unwrap();
+            fs::File::options().write(true).open(path).unwrap().set_modified(SystemTime::now() - Duration::from_secs(hours * 3600)).unwrap();
+        }
+        fs::remove_file(dir.path().join("cache/kept.m4a")).unwrap();
+        c.get("a").await.unwrap(); // played again, so b is now the oldest
+        c.get("c").await.unwrap(); // 1200 bytes > 1000
+        assert!(c.find("a").is_some() && c.find("b").is_none() && c.find("c").is_some());
+        assert!(c.is_kept("kept"));
+    }
+
+    #[tokio::test]
+    async fn a_song_id_cannot_escape_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = cache(&dir, 10, 1 << 30).get("../../evil").await.unwrap();
+        assert_eq!(path.parent().unwrap(), dir.path().join("cache"));
+    }
+}
