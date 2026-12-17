@@ -3,12 +3,43 @@
   "productName": "Mero",
   "version": "0.2.0",
   "identifier": "app.mero.windows",
-  "build": { "beforeDevCommand": "npm run dev", "devUrl": "http://localhost:5173", "beforeBuildCommand": "npm run build", "frontendDist": "../dist" },
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
   "app": {
-    "windows": [{ "label": "main", "title": "Mero", "width": 1280, "height": 800, "minWidth": 900, "minHeight": 600, "transparent": true, "windowEffects": { "effects": ["mica"] }, "theme": "Dark" }],
+    "windows": [
+      {
+        "label": "main",
+        "title": "Mero",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 760,
+        "minHeight": 560,
+        "transparent": true,
+        "windowEffects": {
+          "effects": [
+            "mica"
+          ]
+        },
+        "decorations": false,
+        "shadow": true,
+        "center": true
+      }
+    ],
     "security": {
       "csp": "default-src 'self'; img-src 'self' https://*.googleusercontent.com https://i.ytimg.com; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
     }
   },
-  "bundle": { "active": true, "targets": ["nsis"], "icon": ["icons/icon.ico"] }
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico"
+    ]
+  }
 }

@@ -1,7 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-import { connect } from "./player";
-import "./styles.css";
+import { connect } from "./state";
+import "./styles/app.css";
 
 createRoot(document.getElementById("root")!).render(<App />);
 void connect();

@@ -11,6 +11,5 @@ tauri-build = { version = "2", features = [] }
 mero-core = { path = "../core" }
 serde = { version = "1", features = ["derive"] }
 tauri = { version = "2.13", features = ["tray-icon"] }
-tokio = { version = "1", features = ["fs"] }
-webview2-com = "=0.39.1"
-windows-core = "0.62.2"
+webview2-com = "=0.39.1" # the one Tauri uses: its types have to match
+windows = { version = "0.62", features = ["Win32_Globalization"] }

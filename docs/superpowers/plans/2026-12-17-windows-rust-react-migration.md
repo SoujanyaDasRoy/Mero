@@ -128,6 +128,34 @@ If extraction fails, stop: no UI stack fixes that. If only memory fails, the fal
 
 ---
 
+## Order of work, changed 2026-12-17
+
+The gate was passed and the go-ahead given. Each step now builds one screen together with the logic it needs, so there is something to use and comment on after every one. The tasks below stay as the list of what each part must do; their tests move with them.
+
+- [x] 1. App frame: sidebar, top bar, player bar, queue (18 tests), cache (6 → 5, one merged), engine, quick search for songs, tray. Already includes from step 2: Up next with drag, Related, lyric size, wrong lyrics
+- [ ] 2. The rest of Now Playing: likes, add to playlist. Media keys (`souvlaki`), fetching `yt-dlp.exe` on first need
+- [ ] 3. Library and playlists, on a copy of the real library. Plays are recorded from here on
+- [ ] 4. Home
+- [ ] 5. Search, artist and album pages
+- [ ] 6. Settings and Equalizer
+- [ ] 7. Mero ID, sync, groups, Friends
+
+The bridge is written by hand in `src/api.ts` beside `commands.rs`, not generated: `tauri-specta` for Tauri 2 is still a release candidate. Revisit if the two drift apart.
+
+### Asked for on 2026-12-17, not in the original plan
+
+- [x] Windows icon with the phone's launcher background (both Windows apps)
+- [ ] Layouts inspired by the UI libraries the user has in mind (names or links still to come)
+- [ ] Android: save an album or playlist from its page (`CollectionScreen.kt` has only Play and Shuffle), and an easy way to import a playlist (today only in Settings)
+- [ ] A much better recommendation engine on both apps. Own spec and plan; the notes so far:
+  - Every candidate comes from YouTube's radio for at most six seed songs. Nothing is learnt from which songs this person plays together, from their playlists, or from the group
+  - A skip is "left within 30 s"; how much of a song was heard and whether it was chosen or autoplayed are recorded and not used
+  - Taste is one number per artist: no language, era, mood, time of day, or what this session is about
+  - The same song in five versions (remix, lofi, reprise) counts as five songs; the only rule about order is "no artist three times in a row"
+  - Nothing measures whether a change helps. First step: replay the real play history and score how often the next chosen song is in the list, and how often suggestions are skipped
+
+---
+
 ## Phase 1: Logic, ported test-first
 
 For every row: port the C# test file to Rust, run it and watch it fail, port the source, run until the count passes, commit. The C# file is the specification. All 278 C# tests are accounted for: 252 in Tasks 4–6, 8 equalizer tests in Task 2, 6 cache tests in Task 7, 5 live tests in Task 8, 4 `Mp4Fix` tests (dropped if Task 2 shows they are not needed) and 3 format-choice tests (replaced by yt-dlp's `-f` selector).

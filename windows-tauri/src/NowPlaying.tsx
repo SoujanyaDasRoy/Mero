@@ -1,0 +1,208 @@
+import { CaretDown, DotsSixVertical, MusicNotes, X } from "@phosphor-icons/react";
+import { type FormEvent, type UIEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type Lyrics, type Song, api } from "./api";
+import { Timeline, Transport } from "./Frame";
+import { Cover, Failed, Guard, IconButton, Marquee, SongRow } from "./parts";
+import { art, currentLine, usePlayer, usePosition, useQueue, useUi } from "./state";
+
+export type Tab = "lyrics" | "queue" | "related";
+const TABS: [Tab, string][] = [["lyrics", "Lyrics"], ["queue", "Up next"], ["related", "Related"]];
+
+/**
+ * The cover, blurred once onto 96 pixels and stretched over the window: a live blur that size costs the graphics process over 100 MB.
+ * The new one fades in over the old, so the colour never dips.
+ */
+function Backdrop({ url }: { url?: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!url) return;
+    const cover = new Image();
+    let wanted = true;
+    cover.onload = () => {
+      if (!wanted || !box.current) return;
+      const c = Object.assign(document.createElement("canvas"), { width: 96, height: 54 });
+      const g = c.getContext("2d")!;
+      g.filter = "blur(5px) saturate(1.2)";
+      g.drawImage(cover, -12, -33, 120, 120); // past the edges, so the blur has something to take in there
+      box.current.append(c);
+      setTimeout(() => { while (c.previousSibling) c.previousSibling.remove(); }, 900);
+    };
+    cover.src = url;
+    return () => { wanted = false; };
+  }, [url]);
+  return <div className="backdrop" ref={box} aria-hidden />;
+}
+
+/** The lyric size, remembered. The phone's range: 70% to 180% of 34 pixels. */
+function useLyricScale() {
+  const [scale, setScale] = useState(() => Number(localStorage.getItem("lyrics_scale")) || 1);
+  const zoom = (by: number) => setScale((s) => {
+    const next = Math.round(Math.min(1.8, Math.max(0.7, s + by)) * 10) / 10;
+    localStorage.setItem("lyrics_scale", String(next));
+    return next;
+  });
+  return [scale, zoom] as const;
+}
+
+function WrongLyrics({ song, found, close }: { song: Song; found: (l: Lyrics) => void; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [words, setWords] = useState(`${song.title} ${song.artist}`);
+  const [state, setState] = useState<"" | "busy" | string>("");
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!words.trim()) return;
+    setState("busy");
+    api.searchLyrics(song, words.trim()).then((l) => { if (l.lines.length) { found(l); close(); } else setState("Nothing found for those words."); }, (x) => setState(String(x)));
+  };
+  return (
+    <dialog ref={dialog} onClose={close} aria-labelledby="wrong-title">
+      <form onSubmit={submit}>
+        <h2 id="wrong-title">Search lyrics</h2>
+        <label>Words from the song, or its title and artist<input value={words} onChange={(e) => setWords(e.currentTarget.value)} autoFocus /></label>
+        {state && state !== "busy" && <p role="alert">{state}</p>}
+        <footer><button type="button" className="text-button" onClick={close}>Cancel</button><button className="text-button primary" disabled={state === "busy"}>{state === "busy" ? "Searching…" : "Search"}</button></footer>
+      </form>
+    </dialog>
+  );
+}
+
+function LyricsTab({ song }: { song: Song }) {
+  const [found, setFound] = useState<Lyrics | string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [wrong, setWrong] = useState(false);
+  const [scale, zoom] = useLyricScale();
+  const box = useRef<HTMLDivElement>(null);
+  const position = usePosition();
+  const lyrics = typeof found === "object" ? found : null;
+  const current = lyrics?.synced ? currentLine(lyrics.lines, position) : -1;
+
+  useEffect(() => {
+    let wanted = true;
+    setFound(null);
+    api.lyrics(song).then((l) => wanted && setFound(l), (e) => wanted && setFound(String(e)));
+    return () => { wanted = false; };
+  }, [song.id, attempt]);
+
+  const centre = (behavior: ScrollBehavior) => {
+    const line = box.current?.querySelector<HTMLElement>(`[data-line="${current}"]`);
+    if (line && box.current) box.current.scrollTo({ top: line.offsetTop + line.offsetHeight / 2 - box.current.clientHeight / 2, behavior });
+  };
+  useEffect(() => centre("smooth"), [current]);
+  useLayoutEffect(() => centre("instant"), [scale]);
+
+  const body = found === null ? <p className="note">Loading lyrics…</p>
+    : typeof found === "string" ? <Failed message={found} retry={() => setAttempt((a) => a + 1)} />
+    : found.lines.length === 0 ? <p className="note"><MusicNotes size={32} />No lyrics for this song<small>Try “Wrong lyrics?” to search with your own words.</small></p>
+    : (
+      <div
+        className="lyrics" ref={box} data-synced={found.synced} style={{ fontSize: Math.round(34 * scale) }}
+        onWheel={(e) => { if (e.ctrlKey) zoom(e.deltaY < 0 ? 0.1 : -0.1); }}
+      >
+        {found.lines.map((l, i) => (
+          <button
+            key={i} data-line={i} disabled={!found.synced} lang={/[ऀ-ॿ]/.test(l.text) ? "hi" : undefined}
+            className={i === current ? "now" : i < current ? "past" : ""} aria-current={i === current || undefined} onClick={() => void api.seek(l.atMs)}
+          >
+            {l.text}
+          </button>
+        ))}
+      </div>
+    );
+  return (
+    <>
+      {body}
+      <footer className="lyric-tools">
+        <button className="text-button" aria-label="Smaller text" title="Smaller text" onClick={() => zoom(-0.1)}>A−</button>
+        <button className="text-button" aria-label="Larger text" title="Larger text" onClick={() => zoom(0.1)}>A+</button>
+        <button className="text-button quiet" onClick={() => setWrong(true)}>Wrong lyrics?</button>
+        {lyrics && lyrics.lines.length > 0 && <small>{lyrics.synced ? "Synced lyrics" : "Lyrics"} from {lyrics.source}</small>}
+      </footer>
+      {wrong && <WrongLyrics song={song} found={setFound} close={() => setWrong(false)} />}
+    </>
+  );
+}
+
+function QueueTab() {
+  const { songs, index } = useQueue();
+  const list = useRef<HTMLDivElement>(null);
+  const [dragged, setDragged] = useState<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  useLayoutEffect(() => { list.current?.querySelector("[data-current]")?.scrollIntoView({ block: "start" }); }, []); // braces: it returns a promise, which React would take for a clean-up
+  const drop = () => {
+    if (dragged !== null && over !== null && dragged !== over) void api.moveInQueue(dragged, over);
+    setDragged(null);
+    setOver(null);
+  };
+  return (
+    <div className="list" ref={list}>
+      {songs.map((song, i) => (
+        <div
+          key={`${song.id}-${i}`} className="queue-row" draggable data-dragged={dragged === i || undefined}
+          data-over={over === i && dragged !== i ? (dragged! < i ? "below" : "above") : undefined}
+          onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; setDragged(i); }}
+          onDragOver={(e) => { e.preventDefault(); if (over !== i) setOver(i); }} onDrop={drop} onDragEnd={drop}
+          onKeyDown={(e) => {
+            const to = e.key === "ArrowUp" ? i - 1 : e.key === "ArrowDown" ? i + 1 : -1;
+            if (e.altKey && to >= 0 && to < songs.length) { e.preventDefault(); void api.moveInQueue(i, to); }
+          }}
+        >
+          <DotsSixVertical size={18} className="grip" aria-hidden />
+          <SongRow song={song} current={i === index} onPlay={() => void api.jumpTo(i)} actions={<IconButton icon={X} label="Remove from Up next" size={16} onClick={() => void api.removeFromQueue(i)} />} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function RelatedTab({ song }: { song: Song }) {
+  const [found, setFound] = useState<Song[] | string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let wanted = true;
+    setFound(null);
+    api.radio(song.id).then((s) => wanted && setFound(s.slice(0, 30)), (e) => wanted && setFound(String(e)));
+    return () => { wanted = false; };
+  }, [song.id, attempt]);
+  if (found === null) return <p className="note">Loading similar songs…</p>;
+  if (typeof found === "string") return <Failed message={found} retry={() => setAttempt((a) => a + 1)} />;
+  if (found.length === 0) return <p className="note">No similar songs found.</p>;
+  return <div className="list">{found.map((s, i) => <SongRow key={s.id} song={s} onPlay={() => void api.play(found, i)} />)}</div>;
+}
+
+export function NowPlaying({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
+  const { song, status, error } = usePlayer();
+  const tabs = useRef<HTMLDivElement>(null);
+  const [line, setLine] = useState(0);
+  useLayoutEffect(() => {
+    const on = tabs.current?.querySelector<HTMLElement>("[aria-selected=true]");
+    if (on) setLine(on.offsetLeft + on.offsetWidth / 2 - 11);
+  }, [tab]);
+  if (!song) return null;
+  // a list of songs fades at its edge only while there is more to scroll to
+  const edge = (e: UIEvent<HTMLElement>) => { e.currentTarget.dataset.scrolled = String((e.target as HTMLElement).scrollTop > 4); };
+  return (
+    <section className="now-playing" aria-label="Now Playing">
+      <Backdrop url={art(song.thumbnailUrl, 120)} />
+      <div className="now-drag" data-tauri-drag-region />
+      <IconButton icon={CaretDown} label="Close Now Playing (Esc)" className="now-close glass" onClick={() => useUi.setState({ nowPlaying: false })} />
+      <div className="now-song">
+        <Cover url={song.thumbnailUrl} size={460} under={120} />
+        <Marquee text={song.title} className="now-title" />
+        <Marquee text={[song.artist, song.album].filter(Boolean).join(" · ")} className="now-artist" />
+        <Timeline stacked />
+        <Transport large />
+        {status === "failed" && <Failed message={error ?? "This song couldn't be played."} retry={() => void api.retry()} />}
+      </div>
+      <div className="now-side">
+        <div className="tabs" role="tablist" ref={tabs}>
+          {TABS.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}
+          <span className="tab-line" style={{ translate: `${line}px` }} />
+        </div>
+        <div className="tab-page" role="tabpanel" key={tab} onScrollCapture={edge}>
+          <Guard>{tab === "lyrics" ? <LyricsTab song={song} /> : tab === "queue" ? <QueueTab /> : <RelatedTab song={song} />}</Guard>
+        </div>
+      </div>
+    </section>
+  );
+}
