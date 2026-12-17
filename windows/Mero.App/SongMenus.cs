@@ -17,7 +17,7 @@ public static class SongMenus
         var m = new MenuFlyout();
         Add(m, "Play next", Ui.Next, () => { if (q.Current == null) _ = Services.Player.PlayAsync([song], 0); else q.PlayNext(song); });
         Add(m, "Add to queue", Ui.Queue, () => { if (q.Current == null) _ = Services.Player.PlayAsync([song], 0); else q.Add([song]); });
-        var pl = new MenuFlyoutSubItem { Text = "Add to playlist", Icon = new FontIcon { Glyph = Ui.Add, FontFamily = Ui.IconFont } };
+        var pl = new MenuFlyoutSubItem { Text = "Add to playlist", Icon = new PathIcon { Data = Ui.Geo(Ui.Add, 16), Width = 16, Height = 16 } };
         foreach (var p in lib.Playlists().Where(p => p.GroupCode == null))
             Add(pl, p.Name, null, () => { lib.EnsureSong(song); lib.AddToPlaylist(p.Id, song); Services.NotifyLibraryChanged(); });
         if (pl.Items.Count == 0) pl.Items.Add(new MenuFlyoutItem { Text = "No playlists yet", IsEnabled = false });
@@ -71,7 +71,7 @@ public static class SongMenus
     private static MenuFlyoutItem Item(string text, string? glyph, Action click)
     {
         var i = new MenuFlyoutItem { Text = text };
-        if (glyph != null) i.Icon = new FontIcon { Glyph = glyph, FontFamily = Ui.IconFont };
+        if (glyph != null) i.Icon = new PathIcon { Data = Ui.Geo(glyph, 16), Width = 16, Height = 16 };
         i.Click += (_, _) => click();
         return i;
     }

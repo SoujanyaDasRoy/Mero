@@ -56,7 +56,7 @@ public sealed class FriendsPage : ScrollPage
         _main.Children.Clear();
         _side.Children.Clear();
         var o = Services.Friends.Last;
-        _main.Children.Add(Ui.Text("Friends", 34, FontWeights.ExtraBold));
+        _main.Children.Add(Ui.Header("Friends"));
         if (Services.IdStore.Account() == null)
         {
             _main.Children.Add(Ui.Text("Friends use your Mero ID: it keeps your library in step across devices and lets friends find you. No email, no Google account.", 15, null, "OnSurfVar", 6));
@@ -72,7 +72,7 @@ public sealed class FriendsPage : ScrollPage
             _main.Children.Add(_error);
             return;
         }
-        if (o == null) { _main.Children.Add(Ui.Text("Looking for your friends…", 14, null, "OnSurfVar")); return; }
+        if (o == null) { _main.Children.Add(Ui.Text("Loading friends…", 14, null, "OnSurfVar")); return; }
 
         foreach (var ask in o.ListenAsks)
             _main.Children.Add(Banner($"{ask.Name} wants to listen along with you", "They'll hear what you play, at the same spot in the song.",
@@ -99,12 +99,12 @@ public sealed class FriendsPage : ScrollPage
 
     private Border Banner(string title, string? line, params (string Label, Func<Task> Act)[] buttons)
     {
-        var grid = new Grid { ColumnSpacing = 12, Padding = new Thickness(16, 12, 12, 12) };
+        var grid = new Grid { ColumnSpacing = 12, Padding = new Thickness(14, 10, 10, 10) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var text = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        text.Children.Add(Ui.Text(title, 15, FontWeights.Bold, "OnBg", 2));
-        if (line != null) text.Children.Add(Ui.Text(line, 13, null, "OnSurfVar", 2));
+        text.Children.Add(Ui.Text(title, 15, FontWeights.SemiBold, "OnBg", 2));
+        if (line != null) text.Children.Add(Ui.Text(line, 14, null, "OnSurfVar", 2));
         grid.Children.Add(text);
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         for (var i = 0; i < buttons.Length; i++)
@@ -117,53 +117,45 @@ public sealed class FriendsPage : ScrollPage
         }
         Grid.SetColumn(row, 1);
         grid.Children.Add(row);
-        return new Border { Background = Ui.B("SecContainer"), CornerRadius = new CornerRadius(20), Child = grid };
+        return new Border { Background = Ui.B("SecContainer"), CornerRadius = new CornerRadius(Ui.RadiusGroup), Child = grid };
     }
 
-    private static Button Pill(string label, bool primary) => new()
-    {
-        Content = Ui.Text(label, 13, FontWeights.Bold, primary ? "OnAccent" : "OnBg"), Height = 36, Padding = new Thickness(16, 0, 16, 0),
-        CornerRadius = new CornerRadius(18), Background = Ui.B(primary ? "Accent" : "Clear"), BorderThickness = new Thickness(0),
-    };
+    private static Button Pill(string label, bool primary) => Ui.TextButton(label, primary, () => { });
 
     /// <summary>A friend's initial in a soft circle: there are no profile pictures.</summary>
-    private static Border Avatar(string name, double size)
+    private static Border Avatar(string name, double size) => new()
     {
-        var hue = Theme.Accents[Math.Abs(name.GetHashCode()) % Theme.Accents.Length];
-        return new Border
-        {
-            Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = new SolidColorBrush(Theme.Argb(hue.Dark[2])),
-            Child = new TextBlock { Text = name[..1].ToUpperInvariant(), FontFamily = Ui.Font, FontSize = size * 0.42, FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(Theme.Argb(hue.Dark[3])), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
-        };
-    }
+        Width = size, Height = size, CornerRadius = new CornerRadius(Ui.Radius), Background = Ui.B("Surf3"),
+        Child = new TextBlock { Text = name[..1].ToUpperInvariant(), FontFamily = Ui.Font, FontSize = size * 0.42, FontWeight = FontWeights.SemiBold,
+            Foreground = Ui.B("OnSurfVar"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+    };
 
     private static string Ago(long ms) => ms < 60_000 ? "just now" : ms < 3_600_000 ? $"{ms / 60_000} min ago" : ms < 86_400_000 ? $"{ms / 3_600_000} h ago" : $"{ms / 86_400_000} d ago";
 
     private Grid FriendRow(Friend f, FriendsOverview o, bool live)
     {
-        var row = new Grid { ColumnSpacing = 14, Padding = new Thickness(14, 10, 12, 10), CornerRadius = new CornerRadius(18), Background = Ui.B("Surf2") };
+        var row = new Grid { ColumnSpacing = 12, Padding = new Thickness(10, 8, 8, 8), CornerRadius = new CornerRadius(Ui.RadiusGroup), Background = Ui.B("Surf1") };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var avatar = new Grid();
-        avatar.Children.Add(Avatar(f.Name, 46));
-        if (live) avatar.Children.Add(new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(7), Background = new SolidColorBrush(Theme.Argb(0xFF7FD8CA)),
-            BorderBrush = Ui.B("Surf2"), BorderThickness = new Thickness(3), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom });
+        avatar.Children.Add(Avatar(f.Name, 48));
+        if (live) avatar.Children.Add(new Border { Width = 12, Height = 12, CornerRadius = new CornerRadius(6), Background = Ui.B("Accent"),
+            BorderBrush = Ui.B("Surf1"), BorderThickness = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, -3, -3) });
         row.Children.Add(avatar);
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2 };
-        text.Children.Add(Ui.Text(f.Name + (f.Username != null ? "  ·  @" + f.Username : ""), 15, FontWeights.Bold));
+        text.Children.Add(Ui.Text(f.Name + (f.Username != null ? "  @" + f.Username : ""), 15, FontWeights.SemiBold));
         var p = f.Presence;
         var line = !f.Sharing ? "Keeps what they play private"
             : p == null ? "Hasn't played anything yet"
             : (live ? "▶ " : "") + p.Title + " · " + p.Artist + (live ? "" : " · " + Ago(o.Now - p.At));
-        text.Children.Add(Ui.Text(line, 13, null, "OnSurfVar"));
+        text.Children.Add(Ui.Text(line, 14, null, "OnSurfVar"));
         Grid.SetColumn(text, 1); row.Children.Add(text);
         if (p != null && f.Sharing)
         {
-            var cover = Ui.Cover(p.Thumb, 44, 10, 88);
+            var cover = Ui.Cover(p.Thumb, 44, Ui.Radius, 88);
             Grid.SetColumn(cover, 2); row.Children.Add(cover);
         }
         Button? action = null;
@@ -183,7 +175,7 @@ public sealed class FriendsPage : ScrollPage
             action.Click += (_, _) => PlaySongs([new Song(p.Video, p.Title, p.Artist, "", (int)(p.DurationMs / 1000), p.Thumb)], 0);
         }
         if (action != null) { Grid.SetColumn(action, 3); row.Children.Add(action); }
-        var more = Ui.IconButton(Ui.More, "More", () => { }, 36, 16, "OnSurfVar");
+        var more = Ui.IconButton(Ui.More, "More", () => { }, 28, 14, "OnSurfVar");
         more.Click += (_, _) =>
         {
             var m = new MenuFlyout();
@@ -198,9 +190,9 @@ public sealed class FriendsPage : ScrollPage
 
     private static Border Card(params UIElement[] children)
     {
-        var p = new StackPanel { Spacing = 10, Padding = new Thickness(18) };
+        var p = new StackPanel { Spacing = 10, Padding = new Thickness(16) };
         foreach (var c in children) p.Children.Add(c);
-        return new Border { Background = Ui.B("Surf2"), CornerRadius = new CornerRadius(22), Child = p };
+        return new Border { Background = Ui.B("Surf1"), CornerRadius = new CornerRadius(Ui.RadiusGroup), Child = p };
     }
 
     private void Side(FriendsOverview o)
@@ -212,24 +204,23 @@ public sealed class FriendsPage : ScrollPage
         who.KeyDown += async (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter && who.Text.Trim().Length > 0) await Run((api, t) => api.Ask(t, who.Text)); };
         var link = FriendLink.For(o.Me.Code);
         var copy = Pill("Copy", false);
-        copy.Background = Ui.B("Surf3");
-        copy.Click += (_, _) =>
+                copy.Click += (_, _) =>
         {
             var pkg = new Windows.ApplicationModel.DataTransfer.DataPackage();
             pkg.SetText(link);
             Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
-            copy.Content = Ui.Text("Copied", 13, FontWeights.Bold);
+            copy.Content = Ui.Text("Copied", 15, FontWeights.SemiBold);
         };
         var linkRow = new Grid { ColumnSpacing = 8 };
         linkRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         linkRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        linkRow.Children.Add(new Border { Background = Ui.B("Bg"), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 9, 12, 9), Child = Ui.Text(link.Replace("https://", ""), 13, FontWeights.SemiBold) });
+        linkRow.Children.Add(new Border { Background = Ui.B("Bg"), CornerRadius = new CornerRadius(Ui.Radius), Padding = new Thickness(10, 7, 10, 7), Child = Ui.Text(link.Replace("https://", ""), 12, FontWeights.SemiBold) });
         Grid.SetColumn(copy, 1); linkRow.Children.Add(copy);
-        _side.Children.Add(Card(Ui.Text("Add a friend", 16, FontWeights.ExtraBold), who, send, Ui.Text("Your friend link", 13, null, "OnSurfVar"), linkRow));
+        _side.Children.Add(Card(Ui.Text("Add a friend", 17, FontWeights.SemiBold), who, send, Ui.Text("Your friend link", 14, null, "OnSurfVar"), linkRow));
 
         if (o.Incoming.Count + o.Outgoing.Count > 0)
         {
-            var list = new List<UIElement> { Ui.Text("Requests", 16, FontWeights.ExtraBold) };
+            var list = new List<UIElement> { Ui.Text("Requests", 17, FontWeights.SemiBold) };
             foreach (var r in o.Incoming) list.Add(RequestRow(r, true));
             foreach (var r in o.Outgoing) list.Add(RequestRow(r, false));
             _side.Children.Add(Card([.. list]));
@@ -239,7 +230,7 @@ public sealed class FriendsPage : ScrollPage
         name.LostFocus += async (_, _) => { if (name.Text.Trim() != (o.Me.Name ?? "")) await Run((api, t) => api.SetMe(t, name: name.Text.Trim())); };
         var share = new ToggleSwitch { Header = "Friends can see what I'm playing", IsOn = o.Me.Share, FontFamily = Ui.Font };
         share.Toggled += async (_, _) => await Run((api, t) => api.SetMe(t, share: share.IsOn));
-        _side.Children.Add(Card(Ui.Text("You", 16, FontWeights.ExtraBold), name, share));
+        _side.Children.Add(Card(Ui.Text("You", 17, FontWeights.SemiBold), name, share));
     }
 
     private Grid RequestRow(Person r, bool incoming)
@@ -248,8 +239,8 @@ public sealed class FriendsPage : ScrollPage
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.Children.Add(Avatar(r.Name, 34));
-        var name = Ui.Text(incoming ? r.Name : r.Name + " · waiting", 14, FontWeights.SemiBold);
+        row.Children.Add(Avatar(r.Name, 30));
+        var name = Ui.Text(incoming ? r.Name : r.Name + " (waiting)", 15, FontWeights.SemiBold);
         name.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(name, 1); row.Children.Add(name);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };

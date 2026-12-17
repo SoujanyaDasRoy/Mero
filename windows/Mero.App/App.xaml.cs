@@ -19,7 +19,7 @@ public partial class App : Application
         try
         {
             Directory.CreateDirectory(Services.DataDir);
-            File.AppendAllText(Path.Combine(Services.DataDir, "crash.log"), $"{DateTime.Now:u}\n{e}\n\n");
+            File.AppendAllText(Path.Combine(Services.DataDir, "crash.log"), $"{DateTime.UtcNow:u}\n{e}\n\n");
         }
         catch (IOException) { }
     }
@@ -30,7 +30,7 @@ public partial class App : Application
         {
             Services.Start();
             var mode = Services.Library.GetString("theme_mode", "Dark");
-            Theme.Apply(Services.Library.GetString("accent", "amber"), !mode.Equals("Light", StringComparison.OrdinalIgnoreCase));
+            Theme.Apply(Services.Library.GetString("accent", "cherry"), !mode.Equals("Light", StringComparison.OrdinalIgnoreCase));
             _window = new MainWindow();
             _window.Activate();
         }

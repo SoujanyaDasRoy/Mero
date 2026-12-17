@@ -12,6 +12,7 @@ public sealed class InnerTubeClient(HttpClient http)
 {
     private const string ApiKey = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30";
     private const string ClientVersion = "1.20220606.03.00";
+    private static readonly TimeSpan HedgeAfter = TimeSpan.FromSeconds(2.5);
     private const string UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/74.0.3729.157 Safari/537.36";
 
     private static readonly Dictionary<SearchResultType, string> Filters = new()
@@ -42,16 +43,34 @@ public sealed class InnerTubeClient(HttpClient http)
         {
             ["client"] = new JsonObject { ["clientName"] = "WEB_REMIX", ["clientVersion"] = ClientVersion, ["gl"] = Region, ["hl"] = "en" },
         };
-        using var req = new HttpRequestMessage(HttpMethod.Post, $"{endpoint}?key={ApiKey}&prettyPrint=false{query}") { Content = JsonContent.Create(body) };
-        req.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
-        req.Headers.TryAddWithoutValidation("Referer", "https://music.youtube.com/");
-        req.Headers.TryAddWithoutValidation("x-origin", "https://music.youtube.com");
-        req.Headers.TryAddWithoutValidation("X-Goog-Api-Format-Version", "1");
-        req.Headers.TryAddWithoutValidation("X-YouTube-Client-Name", "WEB_REMIX");
-        req.Headers.TryAddWithoutValidation("X-YouTube-Client-Version", ClientVersion);
-        using var res = await http.SendAsync(req, ct);
-        res.EnsureSuccessStatusCode();
-        return JsonNode.Parse(await res.Content.ReadAsStringAsync(ct)) ?? throw new HttpRequestException("Empty answer from YouTube Music");
+        async Task<string> Once(CancellationToken token)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"{endpoint}?key={ApiKey}&prettyPrint=false{query}") { Content = JsonContent.Create(body) };
+            req.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
+            req.Headers.TryAddWithoutValidation("Referer", "https://music.youtube.com/");
+            req.Headers.TryAddWithoutValidation("x-origin", "https://music.youtube.com");
+            req.Headers.TryAddWithoutValidation("X-Goog-Api-Format-Version", "1");
+            req.Headers.TryAddWithoutValidation("X-YouTube-Client-Name", "WEB_REMIX");
+            req.Headers.TryAddWithoutValidation("X-YouTube-Client-Version", ClientVersion);
+            using var res = await http.SendAsync(req, token);
+            res.EnsureSuccessStatusCode();
+            return await res.Content.ReadAsStringAsync(token);
+        }
+
+        // Most answers take under a second but some connections stall for ten. These calls only read, so a second try is harmless:
+        // after HedgeAfter ask again and take whichever answers first.
+        using var both = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var first = Once(both.Token);
+        string json;
+        if (await Task.WhenAny(first, Task.Delay(HedgeAfter, ct)) == first) json = await first;
+        else
+        {
+            var second = Once(both.Token);
+            var winner = await Task.WhenAny(first, second);
+            json = await (winner.IsFaulted ? (winner == first ? second : first) : winner);
+        }
+        both.Cancel(); // let the slower one go
+        return JsonNode.Parse(json) ?? throw new HttpRequestException("Empty answer from YouTube Music");
     }
 
     public async Task<List<SearchItem>> Search(string query, SearchResultType type, CancellationToken ct = default) =>

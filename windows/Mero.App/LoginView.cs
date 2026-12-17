@@ -24,7 +24,7 @@ public sealed class LoginView : UserControl
         var shell = new Grid { Background = Ui.B("Scrim") };
         shell.Children.Add(new Border
         {
-            Background = Ui.B("Surf2"), CornerRadius = new CornerRadius(28), Padding = new Thickness(32), Child = _card,
+            Background = Ui.B("Surf2"), CornerRadius = new CornerRadius(Ui.RadiusGroup + 2), Padding = new Thickness(32), Child = _card,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         });
         Content = shell;
@@ -42,13 +42,10 @@ public sealed class LoginView : UserControl
 
     private static Button Wide(string text, Action click, bool primary = false)
     {
-        var b = new Button
-        {
-            Content = Ui.Text(text, 15, FontWeights.SemiBold, primary ? "OnAccent" : "OnBg"), HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(16, 12, 16, 12), CornerRadius = new CornerRadius(22),
-            Background = Ui.B(primary ? "Accent" : "Surf3"),
-        };
-        b.Click += (_, _) => click();
+        var b = Ui.TextButton(text, primary, click);
+        b.HorizontalAlignment = HorizontalAlignment.Stretch;
+        b.HorizontalContentAlignment = HorizontalAlignment.Center;
+        b.Height = 40;
         return b;
     }
 

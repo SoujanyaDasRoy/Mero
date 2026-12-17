@@ -37,8 +37,11 @@ public sealed class RadioService(InnerTubeClient yt)
     /// <summary>Tracks to continue with after <paramref name="videoId"/>, pulled toward what the listener loves.</summary>
     public async Task<List<Song>> RadioFor(string videoId, Taste taste, CancellationToken ct = default)
     {
-        var current = await Raw(videoId, ct);
-        var others = await TasteRadios(taste.Seeds.Where(s => s.Song.Id != videoId).Take(OtherSeeds), ct);
+        // both stages at once: the song's own radio and the favourites' radios
+        var currentTask = Raw(videoId, ct);
+        var othersTask = TasteRadios(taste.Seeds.Where(s => s.Song.Id != videoId).Take(OtherSeeds), ct);
+        var current = await currentTask;
+        var others = await othersTask;
         return Recommender.BlendRadios([(CurrentWeight, current), .. others], taste, new HashSet<string> { videoId });
     }
 
@@ -56,8 +59,11 @@ public sealed class RadioService(InnerTubeClient yt)
     /// <summary>A mix from one song (an artist's Made for you card): its radio with this week's mix songs held back.</summary>
     public async Task<List<Song>> MixFrom(string videoId, Taste taste, IReadOnlyDictionary<string, long>? served, CancellationToken ct = default)
     {
-        var current = await Raw(videoId, ct);
-        var others = await TasteRadios(taste.Seeds.Where(s => s.Song.Id != videoId).Take(OtherSeeds), ct);
+        // both stages at once: the song's own radio and the favourites' radios
+        var currentTask = Raw(videoId, ct);
+        var othersTask = TasteRadios(taste.Seeds.Where(s => s.Song.Id != videoId).Take(OtherSeeds), ct);
+        var current = await currentTask;
+        var others = await othersTask;
         return Recommender.BlendRadios([(CurrentWeight, current), .. others], taste, new HashSet<string> { videoId }, served: served);
     }
 

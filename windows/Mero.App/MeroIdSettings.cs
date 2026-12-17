@@ -61,7 +61,7 @@ public sealed class MeroIdSettings : StackPanel
         try
         {
             var me = await Services.Id.Me();
-            _body.Children.Add(Ui.Text("Devices", 16, FontWeights.SemiBold));
+            _body.Children.Add(Ui.Text("Devices", 14, FontWeights.SemiBold));
             foreach (var s in me.Sessions)
             {
                 var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
@@ -81,8 +81,8 @@ public sealed class MeroIdSettings : StackPanel
 
     private static Button Row(string text, Action click)
     {
-        var b = new Button { Content = text, CornerRadius = new CornerRadius(18), Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(0, 0, 8, 8), Background = Ui.B("Surf3") };
-        b.Click += (_, _) => click();
+        var b = Ui.TextButton(text, false, click);
+        b.Margin = new Thickness(0, 0, 8, 8);
         return b;
     }
 

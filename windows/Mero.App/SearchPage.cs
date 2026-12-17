@@ -7,8 +7,8 @@ namespace Mero.App;
 
 public sealed class SearchPage : ScrollPage
 {
-    private readonly AutoSuggestBox _box = new() { PlaceholderText = "Songs, artists, albums, playlists", QueryIcon = new SymbolIcon(Symbol.Find), Width = 640, HorizontalAlignment = HorizontalAlignment.Left, Height = 44 };
-    private readonly StackPanel _results = new();
+    private readonly AutoSuggestBox _box = new() { PlaceholderText = "Songs, artists, albums, playlists" };
+    private readonly StackPanel _results = new() { Margin = new Thickness(0, 12, 0, 0) };
     private CancellationTokenSource? _suggest;
     private int _version;
     private static string _last = "";
@@ -19,12 +19,25 @@ public sealed class SearchPage : ScrollPage
     public SearchPage()
     {
         Body.Children.Add(Ui.Header("Search"));
-        Body.Children.Add(_box);
+        var field = Ui.Field(_box, Ui.Search);
+        field.Width = 640;
+        field.HorizontalAlignment = HorizontalAlignment.Left;
+        Body.Children.Add(field);
         Body.Children.Add(_results);
+        if (_last.Length == 0) _results.Children.Add(Welcome());
         _box.TextChanged += OnText;
         _box.QuerySubmitted += (_, e) => Run(e.QueryText);
         _box.SuggestionChosen += (_, e) => _box.Text = (string)e.SelectedItem;
         Loaded += (_, _) => { _box.Focus(FocusState.Programmatic); if (_last.Length > 0) { _box.Text = _last; Run(_last); } };
+    }
+
+    /// <summary>What the page says before anything is searched.</summary>
+    private static UIElement Welcome()
+    {
+        var p = new StackPanel { Spacing = 6, Margin = new Thickness(2, 40, 0, 0), MaxWidth = 440, HorizontalAlignment = HorizontalAlignment.Left };
+        p.Children.Add(Ui.Text("Search YouTube Music", 16, Microsoft.UI.Text.FontWeights.SemiBold));
+        p.Children.Add(Ui.Text("Songs, artists, albums and playlists. Paste a YouTube link to play it straight away.", 14, null, "OnSurfVar", 3));
+        return p;
     }
 
     private async void OnText(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs e)

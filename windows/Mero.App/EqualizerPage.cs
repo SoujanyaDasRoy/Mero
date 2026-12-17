@@ -34,7 +34,7 @@ public sealed class EqualizerPage : ScrollPage
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var titles = new StackPanel { Spacing = 4 };
-        titles.Children.Add(Ui.Text("Equalizer", 34, FontWeights.ExtraBold));
+        titles.Children.Add(Ui.Text("Equalizer", 32, FontWeights.SemiBold));
         titles.Children.Add(Ui.Text("Applies to everything you play on this PC", 14, null, "OnSurfVar"));
         head.Children.Add(titles);
         Grid.SetColumn(_on, 1); head.Children.Add(_on);
@@ -48,7 +48,7 @@ public sealed class EqualizerPage : ScrollPage
         _plot.Children.Add(zero);
         _plot.Children.Add(_curve);
         _plot.SizeChanged += (_, e) => { zero.X1 = 0; zero.X2 = e.NewSize.Width; zero.Y1 = zero.Y2 = e.NewSize.Height / 2; Redraw(); };
-        Body.Children.Add(new Border { Background = Ui.B("Surf2"), CornerRadius = new CornerRadius(20), Padding = new Thickness(16), Margin = new Thickness(0, 16, 0, 8), Child = _plot });
+        Body.Children.Add(new Border { Background = Ui.B("Surf2"), CornerRadius = new CornerRadius(Ui.RadiusGroup), Padding = new Thickness(16), Margin = new Thickness(0, 16, 0, 8), Child = _plot });
 
         var row = new Grid { Margin = new Thickness(0, 8, 0, 0) };
         for (var i = 0; i < 10; i++)

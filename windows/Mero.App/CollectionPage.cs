@@ -102,14 +102,14 @@ public sealed class CollectionPage : ScrollPage
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        if (Nav.CanGoBack) head.Children.Add(Ui.IconButton(Ui.Back, "Back", Nav.Back, 40, 18));
-        var coverView = Ui.Cover(thumb, 220, 20, 440);
+        if (Nav.CanGoBack) head.Children.Add(Ui.IconButton(Ui.Back, "Back", Nav.Back));
+        var coverView = Ui.Cover(thumb, 232, Ui.RadiusGroup, 400);
         Grid.SetColumn(coverView, 1);
         head.Children.Add(coverView);
         var info = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Spacing = 8 };
-        info.Children.Add(Ui.Text(title, 36, Microsoft.UI.Text.FontWeights.ExtraBold, "OnBg", 2));
-        info.Children.Add(Ui.Text(subtitle, 14, null, "Outline"));
-        if (!string.IsNullOrWhiteSpace(description)) info.Children.Add(Ui.Text(description, 14, null, "OnBg", 3));
+        info.Children.Add(Ui.Text(title, 34, Microsoft.UI.Text.FontWeights.SemiBold, "OnBg", 2));
+        info.Children.Add(Ui.Text(subtitle, 15, null, "OnSurfVar"));
+        if (!string.IsNullOrWhiteSpace(description)) info.Children.Add(Ui.Text(description, 13, null, "OnBg", 3));
         var buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         buttons.Children.Add(PrimaryButton("Play", Ui.Play, () => { if (songs.Count > 0) PlaySongs(songs, 0); }));
         buttons.Children.Add(SecondaryButton("Shuffle", Ui.Shuffle, () =>
@@ -144,6 +144,6 @@ public sealed class CollectionPage : ScrollPage
         Grid.SetColumn(info, 2);
         head.Children.Add(info);
         Body.Children.Add(head);
-        Body.Children.Add(songs.Count == 0 ? Ui.Text("No songs yet.", 14, null, "OnSurfVar") : SongList(songs, numbered: true, remove: editable ? RemoveSong : null));
+        Body.Children.Add(songs.Count == 0 ? Ui.Text("No songs yet.", 13, null, "OnSurfVar") : SongList(songs, numbered: true, remove: editable ? RemoveSong : null));
     }
 }

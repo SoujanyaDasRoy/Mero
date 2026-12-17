@@ -15,28 +15,35 @@ public sealed class LibraryPage : ScrollPage
     private static readonly string[] Tabs = ["Playlists", "Songs", "Liked", "Recent", "Most played", "Downloads", "On this PC"];
     private static int _tab;
     private static string _sort = "Recent";
-    private readonly StackPanel _chips = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
+    private readonly ItemsRepeater _cats = new() { Layout = new UniformGridLayout { MinItemWidth = 148, MinColumnSpacing = 10, MinRowSpacing = 10, ItemsStretch = UniformGridLayoutItemsStretch.Fill } };
+    private readonly StackPanel _heading = new() { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel _content = new() { Spacing = 0 };
-    private readonly Button _sortButton = new() { Background = Ui.B("Clear"), BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(18), Height = 36, Padding = new Thickness(14, 0, 14, 0) };
-    private readonly TextBox _filter = new() { PlaceholderText = "Search your library", Width = 220, Height = 36, CornerRadius = new CornerRadius(18), FontFamily = Ui.Font };
+    private readonly Button _sortButton = new() { BorderThickness = new Thickness(0), Height = 40, Padding = new Thickness(16, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBox _filter = new() { PlaceholderText = "Filter playlists", FontFamily = Ui.Font, FontSize = 14, VerticalAlignment = VerticalAlignment.Center, BorderThickness = new Thickness(0), Background = Ui.B("Clear") };
+
+    // each category's icon: the tiles at the top of the page, which also say how much is in each
+    private static readonly string[] Glyphs = [Ui.Queue, Ui.Music, Ui.HeartFill, Ui.Clock, Ui.ChartBar, Ui.Download, Ui.Desktop];
 
     public LibraryPage()
     {
-        var head = new Grid { Margin = new Thickness(0, 0, 0, 22), ColumnSpacing = 12 };
+        _sortButton.CornerRadius = new CornerRadius(Ui.Radius);
+        Ui.Colors(_sortButton, "Surf2", "Surf3");
+        var head = new Grid { Margin = new Thickness(0, 0, 0, 18), ColumnSpacing = 8 };
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var title = Ui.Text("Library", 36, FontWeights.ExtraBold);
+        var title = Ui.Text("Library", 32, FontWeights.SemiBold);
+        title.FontFamily = Ui.DisplayFont;
         title.VerticalAlignment = VerticalAlignment.Center;
         head.Children.Add(title);
-        var create = HeaderButton("+ New playlist", true);
+        var create = Ui.TextButton("New playlist", true, () => { }, Ui.Add);
         var menu = new MenuFlyout();
         menu.Items.Add(MenuItem("Playlist", NewPlaylist));
         menu.Items.Add(MenuItem("Smart playlist", NewSmart));
         menu.Items.Add(MenuItem("Join a group", () => JoinDialog.Show(XamlRoot, "")));
         create.Flyout = menu;
         Grid.SetColumn(create, 1); head.Children.Add(create);
-        var import = HeaderButton("Import", false);
+        var import = Ui.TextButton("Import", false, () => { }, Ui.Download);
         var from = new MenuFlyout();
         from.Items.Add(MenuItem("Music files…", async () => await LocalImport.PickFiles()));
         from.Items.Add(MenuItem("A folder of music…", async () => await LocalImport.PickFolder()));
@@ -48,17 +55,22 @@ public sealed class LibraryPage : ScrollPage
         foreach (var s in new[] { "Recent", "A–Z", "Most songs" }) sorts.Items.Add(MenuItem(s, () => { _sort = s; Build(); }));
         _sortButton.Flyout = sorts;
         _filter.TextChanged += (_, _) => Build();
-        var bar = new Grid { Margin = new Thickness(0, 0, 0, 22), ColumnSpacing = 8 };
+        // the filter is a pill with a magnifier, not a bare text box
+        Ui.Plain(_filter);
+        var pill = new Grid { Width = 250, Height = 40, CornerRadius = new CornerRadius(Ui.Radius), Background = Ui.B("Surf2"), ColumnSpacing = 4, Padding = new Thickness(14, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+        pill.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        pill.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var mag = Ui.Glyph(Ui.Search, 17, "OnSurfVar");
+        pill.Children.Add(mag);
+        Grid.SetColumn(_filter, 1); pill.Children.Add(_filter);
+        Body.Children.Add(_cats);
+        var bar = new Grid { Margin = new Thickness(0, 28, 0, 14), ColumnSpacing = 10 };
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        bar.Children.Add(new ScrollViewer
-        {
-            Content = _chips, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled,
-        });
+        bar.Children.Add(_heading);
         Grid.SetColumn(_sortButton, 1); bar.Children.Add(_sortButton);
-        Grid.SetColumn(_filter, 2); bar.Children.Add(_filter);
+        Grid.SetColumn(pill, 2); bar.Children.Add(pill);
         Body.Children.Add(bar);
         Body.Children.Add(_content);
         Build();
@@ -80,43 +92,55 @@ public sealed class LibraryPage : ScrollPage
         return item;
     }
 
-    private static Button HeaderButton(string text, bool primary) => new()
-    {
-        Content = Ui.Text(text, 14, FontWeights.Bold, primary ? "OnAccent" : "OnBg"), Height = 40, Padding = new Thickness(18, 0, 18, 0),
-        CornerRadius = new CornerRadius(20), Background = Ui.B(primary ? "Accent" : "Surf3"), BorderThickness = new Thickness(0), VerticalAlignment = VerticalAlignment.Center,
-    };
-
-    /// <summary>A tab: filled when open, otherwise an outline.</summary>
-    private static Border Tab(string text, bool on, Action click)
-    {
-        var c = new Border
-        {
-            Height = 36, CornerRadius = new CornerRadius(18), Padding = new Thickness(18, 0, 18, 0), Background = Ui.B(on ? "SecContainer" : "Clear"),
-            BorderBrush = Ui.B("OutlineVar"), BorderThickness = new Thickness(on ? 0 : 1),
-            Child = Ui.Text(text, 13, on ? FontWeights.Bold : FontWeights.SemiBold, "OnBg"),
-        };
-        ((TextBlock)c.Child).VerticalAlignment = VerticalAlignment.Center;
-        c.Tapped += (_, _) => click();
-        return c;
-    }
-
     protected override void Rebuild() => Build();
 
     private string Query => _filter.Text.Trim();
 
     private void Build()
     {
-        _chips.Children.Clear();
-        for (var i = 0; i < Tabs.Length; i++)
-        {
-            var idx = i;
-            _chips.Children.Add(Tab(Tabs[i], i == _tab, () => { _tab = idx; Build(); }));
-        }
+        var lib = Services.Library;
+        int[] counts = [lib.Playlists().Count + lib.SmartPlaylists().Count + 1, lib.AllSongs().Count, lib.Liked().Count, lib.RecentlyPlayed().Count, lib.MostPlayed().Count, lib.DownloadedNow().Count, lib.LocalNow().Count];
+        _cats.ItemsSource = Enumerable.Range(0, Tabs.Length).Select(i => CategoryTile(i, counts[i])).ToList();
+        _heading.Children.Clear();
+        var h = Ui.Text(Tabs[_tab], 22, FontWeights.Bold); h.VerticalAlignment = VerticalAlignment.Center;
+        _heading.Children.Add(h);
+        var n = Ui.Text(counts[_tab].ToString(), 15, null, "OnSurfVar"); n.VerticalAlignment = VerticalAlignment.Center;
+        _heading.Children.Add(n);
+        _filter.PlaceholderText = _tab == 0 ? "Filter playlists" : "Filter songs";
         _sortButton.Visibility = _tab == 0 ? Visibility.Visible : Visibility.Collapsed;
-        _sortButton.Content = Ui.Text("Sort: " + _sort, 13, FontWeights.SemiBold, "OnSurfVar");
+        var sortRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        sortRow.Children.Add(Ui.Text("Sort: " + _sort, 14, FontWeights.SemiBold, "OnSurfVar"));
+        sortRow.Children.Add(Ui.Glyph(Ui.Collapse, 16, "OnSurfVar"));
+        _sortButton.Content = sortRow;
         _content.Children.Clear();
         if (_tab == 0) { Playlists(); return; }
         Songs(SongsOf(Tabs[_tab]));
+    }
+
+    /// <summary>A category as a tile with its count; the open one is washed with the accent.</summary>
+    private UIElement CategoryTile(int i, int count)
+    {
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        words.Children.Add(Ui.Text(Tabs[i], 14, FontWeights.SemiBold));
+        words.Children.Add(Ui.Text(count == 1 ? "1 item" : count + " items", 12, null, "OnSurfVar"));
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        row.Children.Add(Ui.Tile(Glyphs[i], 34, 19));
+        row.Children.Add(words);
+        var b = new Button
+        {
+            Content = row, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
+            Height = 64, Padding = new Thickness(10, 0, 8, 0), CornerRadius = new CornerRadius(Ui.RadiusGroup), BorderThickness = new Thickness(0),
+        };
+        if (i == _tab)
+        {
+            var col = Theme.Brush("Accent").Color;
+            var wash = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(Theme.Dark ? (byte)0x30 : (byte)0x22, col.R, col.G, col.B));
+            b.Background = wash; b.Resources["ButtonBackground"] = wash; b.Resources["ButtonBackgroundPointerOver"] = wash; b.Resources["ButtonBackgroundPressed"] = wash;
+        }
+        else Ui.Colors(b, "Surf1", "Surf2");
+        var idx = i;
+        b.Click += (_, _) => { _tab = idx; Build(); };
+        return b;
     }
 
     private static List<Song> SongsOf(string tab)
@@ -162,8 +186,8 @@ public sealed class LibraryPage : ScrollPage
         if (q.Length == 0 || "liked songs".Contains(q))
         {
             var liked = lib.Liked();
-            cards.Add(CollectionCard("Liked songs", Count(liked.Count), liked.FirstOrDefault(s => s.ThumbnailUrl != null)?.ThumbnailUrl,
-                () => Nav.To(typeof(CollectionPage), new CollectionRef("liked", ""))));
+            cards.Add(CollectionCard("Liked songs", Count(liked.Count), null,
+                () => Nav.To(typeof(CollectionPage), new CollectionRef("liked", "")), LikedCover()));
         }
         foreach (var i in items) cards.Add(CollectionCard(i.Name, i.Sub, i.Art, i.Open));
         if (cards.Count == 0)
@@ -171,29 +195,34 @@ public sealed class LibraryPage : ScrollPage
         else
             _content.Children.Add(new ItemsRepeater
             {
-                ItemsSource = cards,
-                Layout = new UniformGridLayout { MinItemWidth = 190, MinColumnSpacing = 20, MinRowSpacing = 24, ItemsStretch = UniformGridLayoutItemsStretch.Fill },
+                ItemsSource = cards, Margin = new Thickness(-8, 0, -8, 0),
+                Layout = new UniformGridLayout { MinItemWidth = 190, MinColumnSpacing = 14, MinRowSpacing = 14, ItemsStretch = UniformGridLayoutItemsStretch.Fill },
             });
         if (q.Length > 0) Songs(SongsOf("Songs"), "Songs");
     }
 
     private static string Count(int n) => n == 1 ? "1 song" : $"{n} songs";
 
+    /// <summary>Liked songs wears a cover of its own: a heart on the accent colour.</summary>
+    private static Border LikedCover() =>
+        new() { CornerRadius = new CornerRadius(14), Background = Ui.B("Accent"), Child = Ui.Glyph(Ui.HeartFill, 72, "OnAccent") };
+
     /// <summary>A square cover that grows with its column, then the name and how many songs.</summary>
-    private static UIElement CollectionCard(string name, string sub, string? art, Action open)
+    private static UIElement CollectionCard(string name, string sub, string? art, Action open, Border? custom = null)
     {
-        var cover = Ui.Cover(art, 160, 20, 420);
+        var cover = custom ?? Ui.Cover(art, 160, 14, 420);
         cover.Width = double.NaN;
         cover.HorizontalAlignment = HorizontalAlignment.Stretch;
-        var card = new StackPanel { Spacing = 8, Background = Ui.B("Clear") };
+        var card = new StackPanel { Spacing = 8, Padding = new Thickness(8), CornerRadius = new CornerRadius(Ui.RadiusGroup), Background = Ui.B("Clear") };
         card.Children.Add(cover);
-        var words = new StackPanel { Spacing = 2, Margin = new Thickness(2, 0, 2, 0) };
-        words.Children.Add(Ui.Text(name, 14, FontWeights.Bold));
-        words.Children.Add(Ui.Text(sub, 12, null, "Outline"));
+        var words = new StackPanel { Spacing = 1 };
+        words.Children.Add(Ui.Text(name, 14, FontWeights.SemiBold));
+        words.Children.Add(Ui.Text(sub, 13, null, "OnSurfVar"));
         card.Children.Add(words);
-        card.SizeChanged += (_, e) => cover.Height = e.NewSize.Width;
-        card.Tapped += (_, _) => open();
-        Ui.Lift(card, 1.02f);
+        card.SizeChanged += (_, e) => cover.Height = e.NewSize.Width - 16;
+        card.PointerEntered += (_, _) => { if (!Ui.Scrolling) card.Background = Ui.B("Surf1"); };
+        card.PointerExited += (_, _) => card.Background = Ui.B("Clear");
+        card.Hand().Tapped += (_, _) => open();
         ToolTipService.SetToolTip(card, name);
         return card;
     }

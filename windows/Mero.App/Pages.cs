@@ -76,7 +76,7 @@ public sealed record CollectionRef(string Kind, string Id);
 /// <summary>A scrolling page with a padded column; subclasses fill <see cref="Body"/>.</summary>
 public abstract class ScrollPage : UserControl
 {
-    protected StackPanel Body { get; } = new() { Padding = new Thickness(44, 32, 44, 24), MaxWidth = 1400, HorizontalAlignment = HorizontalAlignment.Stretch };
+    protected StackPanel Body { get; } = new() { Padding = new Thickness(32, 24, 32, 140), MaxWidth = 1800, HorizontalAlignment = HorizontalAlignment.Stretch };
     protected ScrollViewer Scroller { get; }
 
     /// <summary>Called once after the screen is created, with what was passed to Nav.To.</summary>
@@ -86,6 +86,9 @@ public abstract class ScrollPage : UserControl
     {
         Scroller = new ScrollViewer { Content = Body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         Content = Scroller;
+        var idle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
+        idle.Tick += (_, _) => { idle.Stop(); Ui.Scrolling = false; };
+        Scroller.ViewChanging += (_, _) => { Ui.Scrolling = true; idle.Stop(); idle.Start(); };
         Services.LibraryChanged += OnLibraryChanged;
         Unloaded += (_, _) => Services.LibraryChanged -= OnLibraryChanged;
     }
@@ -98,7 +101,7 @@ public abstract class ScrollPage : UserControl
     protected void BackHeader(string title, string? subtitle = null)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        if (Nav.CanGoBack) row.Children.Add(Ui.IconButton(Ui.Back, "Back", Nav.Back, 40, 18));
+        if (Nav.CanGoBack) row.Children.Add(Ui.IconButton(Ui.Back, "Back", Nav.Back));
         row.Children.Add(Ui.Header(title, subtitle));
         Body.Children.Add(row);
     }
@@ -107,21 +110,15 @@ public abstract class ScrollPage : UserControl
 
     protected static Button PrimaryButton(string text, string glyph, Action click)
     {
-        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        content.Children.Add(Ui.Glyph(glyph, 16, "OnAccent"));
-        content.Children.Add(Ui.Text(text, 14, Microsoft.UI.Text.FontWeights.Bold, "OnAccent"));
-        var b = new Button { Content = content, Background = Ui.B("Accent"), CornerRadius = new CornerRadius(20), Height = 40, Padding = new Thickness(20, 0, 20, 0), Margin = new Thickness(0, 0, 8, 8) };
-        b.Click += (_, _) => click();
+        var b = Ui.TextButton(text, true, click, glyph);
+        b.Margin = new Thickness(0, 0, 8, 8);
         return b;
     }
 
     protected static Button SecondaryButton(string text, string glyph, Action click)
     {
-        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        content.Children.Add(Ui.Glyph(glyph, 16, "OnBg"));
-        content.Children.Add(Ui.Text(text, 14, Microsoft.UI.Text.FontWeights.Bold, "OnBg"));
-        var b = new Button { Content = content, Background = Ui.B("Surf3"), CornerRadius = new CornerRadius(20), Height = 40, Padding = new Thickness(20, 0, 20, 0), Margin = new Thickness(0, 0, 8, 8) };
-        b.Click += (_, _) => click();
+        var b = Ui.TextButton(text, false, click, glyph);
+        b.Margin = new Thickness(0, 0, 8, 8);
         return b;
     }
 

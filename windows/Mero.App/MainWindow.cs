@@ -7,14 +7,15 @@ using Microsoft.UI.Text;
 namespace Mero.App;
 
 /// <summary>
-/// Rail on the left, navigation Frame on the right, player bar under both, Now Playing as an overlay over the
-/// Frame. The player lives outside the Frame so navigating never touches it (CLAUDE.md constraint 7).
+/// The top bar, the navigation Frame, the player bar under it, and Now Playing as an overlay over all three. The player lives outside the Frame so navigating never touches it (CLAUDE.md constraint 7).
 /// </summary>
 public sealed class MainWindow : Window
 {
     private static MainWindow? _instance;
     private readonly Grid _root = new();
-    private readonly Sidebar _sidebar = new();
+    private readonly Sidebar _side = new();
+    private PlayerBar _bar = null!;
+    private readonly TopBar _top = new();
     private readonly ContentControl _frame = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
     private readonly NowPlayingView _now = new() { Visibility = Visibility.Collapsed };
     private Autoplay? _autoplay;
@@ -69,7 +70,7 @@ public sealed class MainWindow : Window
     {
         if (_login != null) return;
         _login = new LoginView();
-        Grid.SetRowSpan(_login, 2); Grid.SetColumnSpan(_login, 2);
+        Grid.SetRowSpan(_login, 2);
         _root.Children.Add(_login);
         _login.Finished += ok =>
         {
@@ -89,35 +90,49 @@ public sealed class MainWindow : Window
         var w = Math.Min(1280, area.Width - 64); var h = Math.Min(820, area.Height - 64);
         AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h));
 
-        _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        _root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-        _root.Background = Ui.B("Surf0");
-        _sidebar.OpenLibrary += () => Nav.Root(typeof(LibraryPage));
-        _root.Children.Add(_sidebar);
-
-        // The page sits in its own rounded panel.
-        var content = new Grid { Margin = new Thickness(8, 12, 12, 8), CornerRadius = new CornerRadius(20) };
-        content.Children.Add(new Border { Background = Ui.B("Bg"), Child = _frame });
-        Grid.SetColumn(content, 1);
-        _root.Children.Add(content);
-
-        var bar = new PlayerBar();
-        bar.Expand += ToggleNow;
-        bar.ToggleQueue += () => ToggleNow();
+        _root.Background = Ui.B("ChromeGlass"); // sidebar and top bar: a step off the page, with Mica faintly behind
+        _bar = new PlayerBar();
+        _bar.CastShadowOn(_frame);
+        _bar.Expand += ToggleNow;
+        _bar.ToggleQueue += () => ToggleNow();
         _now.Close += ToggleNow;
-        Grid.SetRow(bar, 1); Grid.SetColumnSpan(bar, 2);
-        _root.Children.Add(bar);
-        // Now Playing covers the whole window, sidebar and bar included, as in the design.
-        Grid.SetRowSpan(_now, 2); Grid.SetColumnSpan(_now, 2);
+        _root.Children.Add(_top);
+
+        // Under the top bar: the source list, then the page, flat against it.
+        var body = new Grid();
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        body.Children.Add(_side);
+        // The page is a rounded panel set into the frame that the top bar and sidebar make.
+        var content = new Border { Background = Ui.B("Bg"), CornerRadius = new CornerRadius(Ui.RadiusGroup), Margin = new Thickness(0, 0, 12, 12), Child = _frame };
+        content.SizeChanged += (_, e) =>
+        {
+            var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(content);
+            var geo = visual.Compositor.CreateRoundedRectangleGeometry();
+            geo.Size = new System.Numerics.Vector2((float)e.NewSize.Width, (float)e.NewSize.Height);
+            geo.CornerRadius = new System.Numerics.Vector2((float)Ui.RadiusGroup, (float)Ui.RadiusGroup);
+            visual.Clip = visual.Compositor.CreateGeometricClip(geo);
+        };
+        Grid.SetColumn(content, 1);
+        body.Children.Add(content);
+        // The player floats over the bottom of the page, so the page runs full height behind it.
+        Grid.SetColumn(_bar, 1);
+        body.Children.Add(_bar);
+        Grid.SetRow(body, 1);
+        _root.Children.Add(body);
+        // Now Playing covers the whole window, bars and sidebar included.
+        Grid.SetRowSpan(_now, 2);
         _root.Children.Add(_now);
 
         Content = _root;
-        SetTitleBar(new Border { Height = 32, Background = Ui.B("Clear"), VerticalAlignment = VerticalAlignment.Top });
+        // One handler: a hand over anything clickable, the arrow elsewhere.
+        _root.AddHandler(UIElement.PointerMovedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, e) => Hover.Track(_root, e.OriginalSource)), true);
+        SetTitleBar(_top);
         Nav.Init(_frame);
-        SizeChanged += (_, e) => _sidebar.SetCompact(e.Size.Width < 960);
+        _root.SizeChanged += (_, e) => { _side.SetCompact(e.NewSize.Width < 1000); _bar.SetWidth(e.NewSize.Width); _top.SetWidth(e.NewSize.Width); };
         Nav.Root(typeof(HomePage));
         // Start with focus on the page, not on the first button (which then wore a focus ring for no reason).
         _root.Loaded += (_, _) => _frame.Focus(FocusState.Programmatic);
@@ -140,7 +155,7 @@ public sealed class MainWindow : Window
         Services.Friends.Changed += () => DispatcherQueue.TryEnqueue(() =>
         {
             var o = Services.Friends.Last;
-            _sidebar.SetFriendsLive(o?.LiveCount() ?? 0, (o?.ListenAsks.Count ?? 0) + (o?.Incoming.Count ?? 0));
+            _side.SetFriendsLive(o?.LiveCount() ?? 0, (o?.ListenAsks.Count ?? 0) + (o?.Incoming.Count ?? 0));
         });
     }
 
@@ -181,7 +196,7 @@ public sealed class MainWindow : Window
     {
         if (_quick != null) { _quick.Close(); return; }
         _quick = new QuickSearchOverlay();
-        Grid.SetRowSpan(_quick, 2); Grid.SetColumnSpan(_quick, 2);
+        Grid.SetRowSpan(_quick, 2);
         _quick.Closed += () => { _root.Children.Remove(_quick); _quick = null; _frame.Focus(FocusState.Programmatic); };
         _root.Children.Add(_quick);
     }
@@ -199,7 +214,19 @@ public sealed class MainWindow : Window
         var mode = lib.GetString("theme_mode", "Dark");
         var dark = mode.Equals("Dark", StringComparison.OrdinalIgnoreCase)
             || mode.Equals("System", StringComparison.OrdinalIgnoreCase) && Application.Current.RequestedTheme == ApplicationTheme.Dark;
-        Theme.Apply(lib.GetString("accent", "amber"), dark);
+        Theme.Apply(lib.GetString("accent", "cherry"), dark);
         if (_instance?.Content is FrameworkElement root) root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
+        if (_instance == null) return;
+        _instance._top.SetMark(dark);
+        _instance._bar.ApplyMaterial(); _instance._now.ApplyGlass();
+        // The window's own buttons don't follow the page theme by themselves: ink on light, off-white on dark.
+        var bar = _instance.AppWindow.TitleBar;
+        var ink = dark ? Windows.UI.Color.FromArgb(255, 0xE9, 0xEC, 0xEE) : Windows.UI.Color.FromArgb(255, 0x2B, 0x26, 0x20);
+        var none = Windows.UI.Color.FromArgb(0, 0, 0, 0);
+        var hover = dark ? Windows.UI.Color.FromArgb(0x22, 255, 255, 255) : Windows.UI.Color.FromArgb(0x1A, 0, 0, 0);
+        bar.ButtonForegroundColor = ink; bar.ButtonHoverForegroundColor = ink; bar.ButtonPressedForegroundColor = ink;
+        bar.ButtonInactiveForegroundColor = Windows.UI.Color.FromArgb(255, 0x72, 0x7A, 0x83);
+        bar.ButtonBackgroundColor = none; bar.ButtonInactiveBackgroundColor = none;
+        bar.ButtonHoverBackgroundColor = hover; bar.ButtonPressedBackgroundColor = hover;
     }
 }
