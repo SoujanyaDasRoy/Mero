@@ -1,0 +1,121 @@
+//! YouTube Music's anonymous web API (WEB_REMIX): no sign-in, no cookies, no account of any kind (CLAUDE.md 1).
+//! Only the calls the screens need. Reading the answers is `parsers`' job, so it can be tested on saved ones.
+
+use std::time::Duration;
+
+use reqwest::{Client, Url};
+use serde_json::{Value, json};
+use tokio::time::sleep;
+
+use super::{models::*, parsers};
+
+const KEY: &str = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30"; // the public key every browser sends, not a secret
+const VERSION: &str = "1.20220606.03.00";
+const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/74.0.3729.157 Safari/537.36";
+/// Most answers take under a second but some connections stall for ten. Every call here only reads, so asking again is harmless.
+const ASK_AGAIN_AFTER: Duration = Duration::from_millis(2500);
+
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum YtError {
+    #[error("no connection")]
+    Network,
+    #[error("YouTube Music answered in a way Mero does not understand: {0}")]
+    Answer(String),
+}
+
+impl From<reqwest::Error> for YtError {
+    fn from(e: reqwest::Error) -> Self {
+        if e.is_connect() || e.is_timeout() { Self::Network } else { Self::Answer(e.without_url().to_string()) }
+    }
+}
+
+pub struct InnerTube {
+    http: Client,
+    /// Two letters, such as IN: charts and Home depend on it.
+    region: String,
+}
+
+impl InnerTube {
+    pub fn new(region: String) -> Self {
+        Self { http: Client::builder().user_agent(USER_AGENT).timeout(Duration::from_secs(20)).build().expect("an HTTP client"), region }
+    }
+
+    async fn ask(&self, url: &Url, body: &Value) -> Result<Value, YtError> {
+        let request = self.http.post(url.clone()).json(body)
+            .header("Referer", "https://music.youtube.com/")
+            .header("x-origin", "https://music.youtube.com")
+            .header("X-Goog-Api-Format-Version", "1")
+            .header("X-YouTube-Client-Name", "WEB_REMIX")
+            .header("X-YouTube-Client-Version", VERSION);
+        Ok(request.send().await?.error_for_status()?.json().await?)
+    }
+
+    async fn post(&self, endpoint: &str, mut body: Value, query: &[(&str, &str)]) -> Result<Value, YtError> {
+        body["context"] = json!({ "client": { "clientName": "WEB_REMIX", "clientVersion": VERSION, "gl": self.region, "hl": "en" } });
+        let mut url = Url::parse(&format!("https://music.youtube.com/youtubei/v1/{endpoint}?key={KEY}&prettyPrint=false")).expect("a fixed address");
+        url.query_pairs_mut().extend_pairs(query);
+        let mut first = std::pin::pin!(self.ask(&url, &body));
+        tokio::select! {
+            answer = &mut first => return answer,
+            () = sleep(ASK_AGAIN_AFTER) => {}
+        }
+        let mut second = std::pin::pin!(self.ask(&url, &body));
+        tokio::select! {
+            answer = &mut first => if answer.is_ok() { answer } else { second.await },
+            answer = &mut second => if answer.is_ok() { answer } else { first.await },
+        }
+    }
+
+    pub async fn search(&self, query: &str, kind: ItemKind) -> Result<Vec<SearchItem>, YtError> {
+        let filter = match kind {
+            ItemKind::Song => "EgWKAQIIAWoKEAkQBRAKEAMQBA==",
+            ItemKind::Album => "EgWKAQIYAWoKEAkQChAFEAMQBA==",
+            ItemKind::Artist => "EgWKAQIgAWoKEAkQChAFEAMQBA==",
+            ItemKind::Playlist => "EgeKAQQoADgBagwQDhAKEAMQBRAJEAQ=",
+        };
+        Ok(parsers::search_results(&self.post("search", json!({ "query": query, "params": filter }), &[]).await?, kind))
+    }
+
+    pub async fn suggest(&self, input: &str) -> Result<Vec<String>, YtError> {
+        Ok(parsers::suggestions(&self.post("music/get_search_suggestions", json!({ "input": input }), &[]).await?))
+    }
+
+    /// "What plays after this": YouTube Music's own radio for a song. Pass a page's continuation for more.
+    pub async fn radio(&self, video_id: &str, continuation: Option<&str>) -> Result<RadioPage, YtError> {
+        let mut body = json!({ "videoId": video_id, "playlistId": format!("RDAMVM{video_id}") });
+        if let Some(c) = continuation {
+            body["continuation"] = c.into();
+        }
+        Ok(parsers::radio(&self.post("next", body, &[]).await?))
+    }
+
+    async fn browse(&self, id: &str) -> Result<Value, YtError> {
+        self.post("browse", json!({ "browseId": id }), &[]).await
+    }
+
+    pub async fn artist(&self, id: &str) -> Result<ArtistPage, YtError> {
+        Ok(parsers::artist(id, &self.browse(id).await?))
+    }
+
+    pub async fn album(&self, id: &str) -> Result<CollectionPage, YtError> {
+        Ok(parsers::collection(id, &self.browse(id).await?))
+    }
+
+    pub async fn playlist(&self, id: &str) -> Result<CollectionPage, YtError> {
+        Ok(parsers::collection(id, &self.browse(&format!("VL{id}")).await?))
+    }
+
+    /// Home shelves: the first page, then up to `extra` more that YouTube Music offers (anonymous Home is only one shelf on page one).
+    pub async fn home(&self, extra: usize) -> Result<Vec<Shelf>, YtError> {
+        let mut page = self.browse("FEmusic_home").await?;
+        let mut shelves = parsers::home(&page);
+        for _ in 0..extra {
+            let Some(token) = parsers::home_continuation(&page) else { break };
+            let query = [("ctoken", &*token), ("continuation", &*token), ("type", "next")];
+            let Ok(next) = self.post("browse", json!({ "continuation": token }), &query).await else { break }; // what came before is still worth showing
+            shelves.extend(parsers::home(&next));
+            page = next;
+        }
+        Ok(shelves)
+    }
+}
