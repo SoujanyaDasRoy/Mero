@@ -1,0 +1,16 @@
+[package]
+name = "mero"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+mero-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2.13", features = ["tray-icon"] }
+tokio = { version = "1", features = ["fs"] }
+webview2-com = "=0.39.1"
+windows-core = "0.62.2"

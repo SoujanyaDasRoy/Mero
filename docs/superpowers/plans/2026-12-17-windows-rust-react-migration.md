@@ -91,9 +91,9 @@
 
 **Files:** Create `src-tauri/`, `src/` with a bare Now Playing screen
 
-- [ ] Type a search, play a result, and show blurred cover, synced lyrics, seek bar and EQ toggle over a Mica window. Close to the tray; the music keeps going
-- [ ] Record on this PC: total memory of **all** the app's processes while playing, cold start to first paint, click to sound (uncached and cached), and installer size
-- [ ] Write the numbers into this file and decide
+- [x] Type a search, play a result, and show blurred cover, synced lyrics, seek bar and EQ toggle over a Mica window. Close to the tray; the music keeps going
+- [x] Record on this PC: total memory of **all** the app's processes while playing, cold start to first paint, click to sound (uncached and cached), and installer size
+- [ ] Write the numbers into this file (done, below) and decide
 
 **Go only if all hold:**
 
@@ -104,6 +104,24 @@
 | Audio | seek, EQ, device change and edit-list file all correct |
 | Memory, all processes, playing | ≤ 350 MB |
 | Now Playing scroll and crossfade | no visible stutter |
+
+**Measured 2026-12-17, release build, window maximised at 1920 × 1080:**
+
+| | Trial | Current app |
+|---|---|---|
+| Extraction, day one | the method: 30 of 30 within four tries; the Rust code: 10 of 10 | 30 of 30 after its fix |
+| Click to sound | 0.98 s uncached (one song), 25–31 ms cached | not measured |
+| Audio | seek, EQ, pause and edit lists pass; **change of speakers not tried** | |
+| Memory playing, as Task Manager counts it | 127 MB | 26 MB, but idle in the background |
+| Memory playing, private bytes of all 7 processes | 325 MB (361 with a live CSS blur) | 111 MB, idle |
+| Memory playing, working sets added up (counts shared memory several times) | 428 MB | 102 MB, idle |
+| Memory in the tray, as Task Manager counts it | 100 MB | |
+| CPU playing with lyrics | 5% of one core | not measured |
+| Start to window | 0.75–0.8 s | not measured |
+| Installer | 3.5 MB, without yt-dlp (24 MB) | 105 MB |
+| Smoothness | **to be judged by eye** | |
+
+The memory gate did not say how to count. By private bytes it passes, narrowly; by added working sets it does not.
 
 If extraction fails, stop: no UI stack fixes that. If only memory fails, the fallback is to stay on WinUI. Either way, Task 1's yt-dlp finding is worth carrying back to the C# app.
 
