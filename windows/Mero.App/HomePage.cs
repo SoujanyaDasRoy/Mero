@@ -85,6 +85,11 @@ public sealed class HomePage : ScrollPage
     private UIElement MoodRow()
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        row.Children.Add(new Border
+        {
+            Height = 36, CornerRadius = new CornerRadius(18), Padding = new Thickness(18, 0, 18, 0), Background = Ui.B("Accent"),
+            Child = new TextBlock { Text = "All", FontSize = 13, FontWeight = FontWeights.Bold, FontFamily = Ui.Font, Foreground = Ui.B("OnAccent"), VerticalAlignment = VerticalAlignment.Center },
+        });
         foreach (var (label, query) in Moods)
         {
             var b = new Button
@@ -161,7 +166,7 @@ public sealed class HomePage : ScrollPage
         if (seeds.Count == 0 && taste.Seeds.Count == 0) return;
         var cards = new List<UIElement>();
         if (taste.Seeds.Count > 0)
-            cards.Add(MixCard("Your Mix", "Made for you", taste.Seeds.Select(s => s.Song.ThumbnailUrl).Where(u => u != null).Distinct().Take(4).ToList(), async () =>
+            cards.Add(MixCard("Your Mix", "Made for you", "From your likes and plays", taste.Seeds.Select(s => s.Song.ThumbnailUrl).Where(u => u != null).Distinct().Take(4).ToList(), async () =>
             {
                 var songs = await Services.Radio.MixFor(Recommender.TasteFrom(lib, seedLimit: 15), Served());
                 RememberServed(songs);
@@ -170,7 +175,7 @@ public sealed class HomePage : ScrollPage
         foreach (var m in seeds)
         {
             var mix = m;
-            cards.Add(MixCard(mix.Artist, "Mix", [mix.Seed.ThumbnailUrl], async () =>
+            cards.Add(MixCard(mix.Artist + " Mix", "Mix", "New every day", [mix.Seed.ThumbnailUrl], async () =>
             {
                 var rest = await Services.Radio.MixFrom(mix.Seed.Id, Recommender.TasteFrom(lib), Served());
                 RememberServed(rest);
@@ -181,10 +186,12 @@ public sealed class HomePage : ScrollPage
     }
 
     /// <summary>A mix card: one cover, or for Your Mix four different favourites as a 2×2 collage.</summary>
-    private static UIElement MixCard(string title, string kicker, IReadOnlyList<string?> art, Func<Task> play)
+    private static UIElement MixCard(string title, string kicker, string subtitle, IReadOnlyList<string?> art, Func<Task> play)
     {
         const double size = 188;
-        var card = new Grid { Width = size, Height = size, CornerRadius = new CornerRadius(22), Margin = new Thickness(0, 0, 14, 0) };
+        var outer = new StackPanel { Width = size, Spacing = 8, Margin = new Thickness(0, 0, 14, 0) };
+        var card = new Grid { Width = size, Height = size, CornerRadius = new CornerRadius(22) };
+        outer.Children.Add(card);
         if (art.Count >= 4)
         {
             var collage = new Grid();
@@ -207,16 +214,18 @@ public sealed class HomePage : ScrollPage
                 GradientStops = { new GradientStop { Color = Theme.Argb(0x00000000), Offset = 0 }, new GradientStop { Color = Theme.Argb(0xD0000000), Offset = 1 } },
             },
         });
-        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(16, 0, 16, 14), Spacing = 2 };
-        var k = new TextBlock { Text = kicker.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.Bold, CharacterSpacing = 80, Foreground = new SolidColorBrush(Theme.Argb(0xCCFFFFFF)), FontFamily = Ui.Font };
-        var t = new TextBlock { Text = title, FontSize = 20, FontWeight = FontWeights.ExtraBold, Foreground = new SolidColorBrush(Theme.Argb(0xFFFFFFFF)), FontFamily = Ui.Font, TextTrimming = TextTrimming.CharacterEllipsis };
-        words.Children.Add(k);
-        words.Children.Add(t);
-        card.Children.Add(words);
-        card.Tapped += async (_, _) => await play();
-        Ui.Lift(card);
-        ToolTipService.SetToolTip(card, "Play " + title);
-        return card;
+        card.Children.Add(new TextBlock
+        {
+            Text = kicker.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.Bold, CharacterSpacing = 80, Foreground = new SolidColorBrush(Theme.Argb(0xFFFFFFFF)),
+            FontFamily = Ui.Font, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(16, 0, 16, 14),
+        });
+        outer.Children.Add(Ui.Text(title, 15, FontWeights.Bold));
+        outer.Children.Add(Ui.Text(subtitle, 12, null, "Outline"));
+        outer.Background = Ui.B("Clear");
+        outer.Tapped += async (_, _) => await play();
+        Ui.Lift(outer);
+        ToolTipService.SetToolTip(outer, "Play " + title);
+        return outer;
     }
 
     /// <summary>More like your last song, Discover (new to you), Rediscover (loved, not heard in a month).</summary>

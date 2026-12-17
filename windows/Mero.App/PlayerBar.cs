@@ -21,8 +21,10 @@ public sealed class PlayerBar : UserControl
     private readonly TextBlock _error = Ui.Text("", 12, null, "Error");
     private readonly Button _retry = new() { Content = "Retry", Visibility = Visibility.Collapsed, Padding = new Thickness(10, 0, 10, 0), Height = 24, FontSize = 12 };
     private readonly DispatcherTimerWrap _tick;
-    private bool _dragging;
+    private readonly Border _along = new() { Visibility = Visibility.Collapsed, Height = 32, CornerRadius = new CornerRadius(16), Padding = new Thickness(14, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
+    private bool _dragging, _hooked;
     private string? _shownSong;
+    private string _shownArtist = "Pick a song to start";
 
     public event Action? Expand;
     public event Action? ToggleQueue;
@@ -74,6 +76,10 @@ public sealed class PlayerBar : UserControl
 
         // right
         var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        _along.Background = Ui.B("SecContainer");
+        _along.Child = Ui.Text("Listening along", 12, FontWeights.Bold);
+        ((TextBlock)_along.Child).VerticalAlignment = VerticalAlignment.Center;
+        right.Children.Add(_along);
         right.Children.Add(queue);
         right.Children.Add(_mute);
         right.Children.Add(_volume);
@@ -113,6 +119,7 @@ public sealed class PlayerBar : UserControl
 
     private void Tick()
     {
+        if (!_hooked && Services.Friends != null) { _hooked = true; Services.Friends.Changed += () => DispatcherQueue.TryEnqueue(Refresh); }
         var p = Services.Player;
         var dur = p.Duration.TotalSeconds;
         if (dur > 0 && _seek.Maximum != dur) _seek.Maximum = dur;
@@ -131,8 +138,11 @@ public sealed class PlayerBar : UserControl
             _shownSong = s?.Id;
             Ui.SetCover(_cover, s?.ThumbnailUrl, 112);
             _title.Text = s?.Title ?? "Nothing playing";
-            _artist.Text = s?.Artist ?? "Pick a song to start";
+            _shownArtist = s?.Artist ?? "Pick a song to start";
         }
+        var host = Services.Friends?.Following is { Accepted: true } f ? f.Host.Name : null;
+        _artist.Text = host == null ? _shownArtist : _shownArtist + " · with " + host;
+        _along.Visibility = host == null ? Visibility.Collapsed : Visibility.Visible;
         ((FontIcon)_play.Content).Glyph = p.Status == PlayerStatus.Playing ? Ui.Pause : Ui.Play;
         var liked = s != null && Services.Library.IsLiked(s.Id);
         ((FontIcon)_like.Content).Glyph = liked ? Ui.HeartFill : Ui.Heart;

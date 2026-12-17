@@ -98,10 +98,9 @@ public sealed class MainWindow : Window
         _sidebar.OpenLibrary += () => Nav.Root(typeof(LibraryPage));
         _root.Children.Add(_sidebar);
 
-        // The page sits in its own rounded panel; Now Playing covers the panel, never the sidebar or the bar.
+        // The page sits in its own rounded panel.
         var content = new Grid { Margin = new Thickness(8, 12, 12, 8), CornerRadius = new CornerRadius(20) };
         content.Children.Add(new Border { Background = Ui.B("Bg"), Child = _frame });
-        content.Children.Add(_now);
         Grid.SetColumn(content, 1);
         _root.Children.Add(content);
 
@@ -111,6 +110,9 @@ public sealed class MainWindow : Window
         _now.Close += ToggleNow;
         Grid.SetRow(bar, 1); Grid.SetColumnSpan(bar, 2);
         _root.Children.Add(bar);
+        // Now Playing covers the whole window, sidebar and bar included, as in the design.
+        Grid.SetRowSpan(_now, 2); Grid.SetColumnSpan(_now, 2);
+        _root.Children.Add(_now);
 
         Content = _root;
         SetTitleBar(new Border { Height = 32, Background = Ui.B("Clear"), VerticalAlignment = VerticalAlignment.Top });

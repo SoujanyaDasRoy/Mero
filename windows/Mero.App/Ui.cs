@@ -182,9 +182,14 @@ public static class Ui
         var head = new Grid { Margin = new Thickness(0, 24, 0, 10) };
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var titles = new StackPanel { Spacing = 2 };
+        var titles = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Bottom };
         titles.Children.Add(Text(title, 22, FontWeights.ExtraBold));
-        if (subtitle != null) titles.Children.Add(Text(subtitle, 13, null, "OnSurfVar"));
+        if (subtitle != null)
+        {
+            var sub = Text(subtitle, 13, null, "OnSurfVar");
+            sub.VerticalAlignment = VerticalAlignment.Bottom; sub.Margin = new Thickness(0, 0, 0, 3);
+            titles.Children.Add(sub);
+        }
         head.Children.Add(titles);
         var arrows = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Bottom };
         arrows.Children.Add(IconButton(Back, "Scroll left", () => scroller.ChangeView(Math.Max(0, scroller.HorizontalOffset - scroller.ViewportWidth * 0.8), null, null), 32, 12, "OnBg", "Surf3"));

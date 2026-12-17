@@ -17,7 +17,8 @@ public sealed class Sidebar : UserControl
     private readonly TextBlock _friendsBadge = Ui.Text("", 12, FontWeights.Bold, "Accent");
     private readonly Grid _layout = new() { RowSpacing = 8, Padding = new Thickness(12, 12, 0, 8) };
     private readonly List<FrameworkElement> _labels = [];
-    private string _filter = "All";
+    private string _filter = "Playlists";
+    private string? _active;
     private bool _compact;
 
     /// <summary>The library panel's header was clicked: open the full Library page.</summary>
@@ -34,6 +35,7 @@ public sealed class Sidebar : UserControl
         Content = _layout;
         Width = 288;
         Nav.Navigated += Highlight;
+        _friendsBadge.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Theme.Argb(0xFF7FD8CA));
         Services.LibraryChanged += () => DispatcherQueue.TryEnqueue(FillList);
         FillList();
     }
@@ -125,7 +127,7 @@ public sealed class Sidebar : UserControl
         void Chips()
         {
             chips.Children.Clear();
-            foreach (var f in new[] { "All", "Playlists", "Smart" })
+            foreach (var f in new[] { "Playlists", "Artists", "Downloaded" })
                 chips.Children.Add(SmallChip(f, f == _filter, () => { _filter = f; Chips(); FillList(); }));
         }
         Chips();
@@ -152,47 +154,70 @@ public sealed class Sidebar : UserControl
     {
         _list.Children.Clear();
         var lib = Services.Library;
-        if (_filter == "All")
+        if (_filter == "Playlists")
         {
             var liked = lib.Liked();
-            _list.Children.Add(Row("Liked songs", $"Playlist · {liked.Count} songs", liked.FirstOrDefault()?.ThumbnailUrl, false,
+            _list.Children.Add(Row("liked", "Liked songs", $"Playlist · {Count(liked.Count)}", liked.FirstOrDefault()?.ThumbnailUrl, false,
                 () => Nav.To(typeof(CollectionPage), new CollectionRef("liked", ""))));
-        }
-        if (_filter is "All" or "Playlists")
             foreach (var p in lib.Playlists().OrderByDescending(p => p.CreatedAt))
             {
                 var songs = lib.PlaylistSongs(p.Id);
-                _list.Children.Add(Row(p.Name, (p.GroupCode != null ? "Group · " : "Playlist · ") + Count(songs.Count), Ui.PlaylistArt(p, songs), false,
+                _list.Children.Add(Row("p" + p.Id, p.Name, (p.GroupCode != null ? "Group · " : "Playlist · ") + Count(songs.Count), Ui.PlaylistArt(p, songs), false,
                     () => Nav.To(typeof(CollectionPage), new CollectionRef("mine", p.Id))));
             }
-        if (_filter is "All" or "Smart")
             foreach (var s in lib.SmartPlaylists().OrderByDescending(s => s.CreatedAt))
             {
                 var songs = lib.SmartSongs(s);
-                _list.Children.Add(Row(s.Name, "Smart · " + Count(songs.Count), songs.FirstOrDefault()?.ThumbnailUrl, false,
+                _list.Children.Add(Row("s" + s.Id, s.Name, "Smart playlist · " + Count(songs.Count), songs.FirstOrDefault()?.ThumbnailUrl, false,
                     () => Nav.To(typeof(CollectionPage), new CollectionRef("smart", s.Id))));
             }
+        }
+        else if (_filter == "Artists")
+        {
+            var all = lib.AllSongs();
+            foreach (var g in all.Where(x => x.Artist.Length > 0).GroupBy(x => x.Artist).OrderByDescending(g => g.Count()).Take(60))
+            {
+                var songs = g.ToList();
+                _list.Children.Add(Row("a" + g.Key, g.Key, "Artist · " + Count(songs.Count), songs.FirstOrDefault(x => x.ThumbnailUrl != null)?.ThumbnailUrl, true,
+                    () => _ = Services.Player.PlayAsync(songs, 0), keepActive: false));
+            }
+        }
+        else
+        {
+            var songs = lib.DownloadedNow();
+            for (var i = 0; i < songs.Count; i++)
+            {
+                var idx = i;
+                _list.Children.Add(Row("d" + songs[i].Id, songs[i].Title, songs[i].Artist, songs[i].ThumbnailUrl, false,
+                    () => _ = Services.Player.PlayAsync(songs, idx), keepActive: false));
+            }
+        }
         if (_list.Children.Count == 0)
-            _list.Children.Add(Ui.Text(_filter == "Smart" ? "No smart playlists yet." : "No playlists yet. Press + to make one.", 13, null, "OnSurfVar", 3));
+            _list.Children.Add(Ui.Text(_filter == "Artists" ? "Artists from your songs show up here." : "Nothing downloaded yet.", 13, null, "OnSurfVar", 3));
     }
 
     private static string Count(int n) => n == 1 ? "1 song" : $"{n} songs";
 
-    private Grid Row(string name, string sub, string? art, bool round, Action open)
+    private Grid Row(string key, string name, string sub, string? art, bool round, Action open, bool keepActive = true)
     {
-        var row = new Grid { ColumnSpacing = 12, Padding = new Thickness(8, 6, 8, 6), CornerRadius = new CornerRadius(14), Background = Ui.B("Clear") };
+        var row = new Grid { ColumnSpacing = 12, Padding = new Thickness(8, 7, 8, 7), CornerRadius = new CornerRadius(14), Background = Ui.B(key == _active ? "Surf2" : "Clear") };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.Children.Add(Ui.Cover(art, 44, round ? 22 : 10, 88));
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 };
-        text.Children.Add(Ui.Text(name, 14, FontWeights.SemiBold));
-        text.Children.Add(Ui.Text(sub, 12, null, "OnSurfVar"));
+        text.Children.Add(Ui.Text(name, 14, FontWeights.Bold));
+        text.Children.Add(Ui.Text(sub, 12, null, "Outline"));
         Grid.SetColumn(text, 1); row.Children.Add(text);
         text.Visibility = _compact ? Visibility.Collapsed : Visibility.Visible;
         ToolTipService.SetToolTip(row, name);
-        row.PointerEntered += (_, _) => row.Background = Ui.B("Hover");
-        row.PointerExited += (_, _) => row.Background = Ui.B("Clear");
-        row.Tapped += (_, _) => { open(); MainWindow.Main.CloseNowPlaying(); };
+        row.PointerEntered += (_, _) => { if (key != _active) row.Background = Ui.B("Hover"); };
+        row.PointerExited += (_, _) => row.Background = Ui.B(key == _active ? "Surf2" : "Clear");
+        row.Tapped += (_, _) =>
+        {
+            if (keepActive) { _active = key; FillList(); }
+            open();
+            MainWindow.Main.CloseNowPlaying();
+        };
         return row;
     }
 
@@ -211,6 +236,7 @@ public sealed class Sidebar : UserControl
 
     private void Highlight(Type page)
     {
+        if (page != typeof(CollectionPage) && _active != null) { _active = null; FillList(); }
         foreach (var (p, b) in _nav)
         {
             if (p == typeof(SettingsPage) || p == typeof(LibraryPage)) continue;
