@@ -19,6 +19,7 @@ public sealed class PlayerEngine : IDisposable
     private readonly PlayRecorder _recorder;
     private readonly object _gate = new();
     private CancellationTokenSource? _load;
+    private (string SongId, CancellationTokenSource Cts)? _warm;
     private WasapiOut? _output;
     private MediaFoundationReader? _reader;
     private bool _stoppingOurselves;
@@ -103,6 +104,8 @@ public sealed class PlayerEngine : IDisposable
         {
             _load?.Cancel();
             _load = cts = new CancellationTokenSource();
+            // Songs are fetched one at a time: a head start on some other song must not hold up the one just asked for.
+            if (_warm is { } w && w.SongId != song.Id) { w.Cts.Cancel(); _warm = null; }
         }
         FinishRecording();
         StopOutput();
@@ -234,7 +237,10 @@ public sealed class PlayerEngine : IDisposable
 
     private void WarmNext()
     {
-        if (Queue.PeekNext() is { } next && !_cache.Has(next.Id)) _ = _cache.Get(next.Id).ContinueWith(_ => { }, TaskScheduler.Default); // best effort
+        if (Queue.PeekNext() is not { } next || _cache.Has(next.Id)) return;
+        var cts = new CancellationTokenSource();
+        lock (_gate) _warm = (next.Id, cts);
+        _ = _cache.Get(next.Id, cts.Token).ContinueWith(t => _ = t.Exception, TaskScheduler.Default); // best effort
     }
 
     private void FinishRecording()

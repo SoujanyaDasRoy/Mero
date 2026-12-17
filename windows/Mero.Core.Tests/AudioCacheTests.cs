@@ -83,6 +83,26 @@ public sealed class AudioCacheTests : IDisposable
         Assert.True(cache.Has("c"));
     }
 
+    [Fact] public async Task ARefusalIsTriedTheOtherWayAndThenAgain()
+    {
+        var first = new FakeSource(_ => throw new HttpRequestException("403"));
+        var tries = 0;
+        var second = new FakeSource(_ => ++tries < 2 ? throw new HttpRequestException("403") : Bytes(7));
+        await using var got = await new StreamResolver(first, second).Open("abc", default);
+        Assert.Equal((7, 2, 2), (got.Length, first.Opens, second.Opens));
+    }
+
+    [Fact] public async Task WhenEveryWayIsRefusedItIsAnExtractionFailure() =>
+        Assert.Equal("abc", (await Assert.ThrowsAsync<ExtractionFailed>(() => new StreamResolver(new FakeSource(_ => throw new HttpRequestException("403"))).Open("abc", default))).VideoId);
+
+    [Fact] public async Task MovingOnToAnotherSongStopsTheTries()
+    {
+        using var cts = new CancellationTokenSource();
+        var src = new FakeSource(_ => { cts.Cancel(); throw new OperationCanceledException(cts.Token); });
+        await Assert.ThrowsAsync<OperationCanceledException>(() => new StreamResolver(src, src).Open("abc", cts.Token));
+        Assert.Equal(1, src.Opens);
+    }
+
     [Fact] public async Task ASongIdCannotEscapeTheFolder()
     {
         var cache = new AudioCache(_dir, new FakeSource(_ => Bytes(10)));
@@ -102,6 +122,11 @@ public class FormatChoiceTests
         Assert.Null(StreamResolver.ChooseFormat(opusOnly));
         Assert.Equal(133_000, StreamResolver.ChooseFormat(opusOnly, allowOpus: true)!.BitsPerSecond);
     }
+
+    [Theory]
+    [InlineData("dQw4w9WgXcQ", true)] [InlineData("-_abcDEF123", true)]
+    [InlineData("", false)] [InlineData("--exec=calc", false)] [InlineData("../../evil1", false)] [InlineData("dQw4w9WgXcQ\n", false)]
+    public void OnlyARealVideoIdReachesTheCommandLine(string id, bool ok) => Assert.Equal(ok, YtDlp.IsVideoId(id));
 
     [Fact] public void NothingPlayableIsNull() => Assert.Null(StreamResolver.ChooseFormat([], allowOpus: true));
 }

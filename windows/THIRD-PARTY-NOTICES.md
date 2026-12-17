@@ -33,3 +33,9 @@ The typeface files in `Mero.App/Assets/Fonts/` are Inter
 licensed under the SIL Open Font License 1.1
 (https://openfontlicense.org). The full licence text ships with the upstream
 release; add its `OFL.txt` next to the font files before publishing a build.
+
+## yt-dlp
+
+Not shipped with Mero. When YouTube refuses Mero's own request, the app fetches the official
+`yt-dlp.exe` from https://github.com/yt-dlp/yt-dlp/releases and runs it as a separate program.
+yt-dlp is released under the Unlicense; its Windows executable includes GPLv3+ components.

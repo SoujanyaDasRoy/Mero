@@ -25,7 +25,7 @@ public sealed class LiveEngineTests : IDisposable
         var lib = new Library(db);
         var yt = InnerTubeClient.Create();
         var songs = (await yt.Search("coldplay yellow", SearchResultType.Song)).Take(3).Select(s => s.Song!).ToList();
-        using var engine = new PlayerEngine(new AudioCache(_dir, new StreamResolver()), new PlayRecorder(lib));
+        using var engine = new PlayerEngine(new AudioCache(_dir, StreamResolver.Create(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Mero", "tools"))), new PlayRecorder(lib));
 
         await engine.PlayAsync(songs, 0);
         Assert.Equal(PlayerStatus.Playing, engine.Status);

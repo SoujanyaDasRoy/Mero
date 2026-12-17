@@ -31,8 +31,12 @@ public sealed class LiveYouTubeTests : IDisposable
         Assert.NotEmpty((await yt.Album(album.Id)).Songs);
         Assert.NotEmpty((await yt.Home()).Shelves);
 
-        var cache = new AudioCache(_dir, new StreamResolver());
+        var cache = new AudioCache(_dir, StreamResolver.Create(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Mero", "tools")));
         var path = await cache.Get(yellow.Id);
         Assert.True(new FileInfo(path).Length > 1_000_000);
+        // the slower way on its own, whether or not it was needed above, and playable by Windows
+        var alone = await new AudioCache(Path.Combine(_dir, "alone"), new YtDlp(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Mero", "tools"))).Get("fJ9rUzIMcZQ");
+        using var reader = new NAudio.Wave.MediaFoundationReader(alone);
+        Assert.InRange(reader.TotalTime.TotalSeconds, 300, 420);
     }
 }
