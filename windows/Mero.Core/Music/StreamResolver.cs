@@ -12,14 +12,18 @@ public sealed class ExtractionFailed(string videoId, Exception inner) : Exceptio
 public sealed record AudioOption(string Container, string Codec, long BitsPerSecond);
 
 /// <summary>
-/// Finds a song's audio on YouTube anonymously and chooses a format the PC can always play. YouTube refuses requests at random
-/// (a 403 for a song that works a moment later), so there are several tries: YoutubeExplode (a second or two) more often than yt-dlp.
+/// Finds a song's audio on YouTube anonymously and chooses a format the PC can always play. YouTube refuses some anonymous
+/// visitors (a 403 for a song that another gets a moment later), so there are several tries: YoutubeExplode (a second or two) more often than yt-dlp.
 /// </summary>
 public sealed class StreamResolver(params IAudioSource[] sources) : IAudioSource
 {
     private const int Rounds = 2;
 
-    public static StreamResolver Create(string toolsDirectory) => new(new QuickSource(), new QuickSource(), new YtDlp(toolsDirectory));
+    public static StreamResolver Create(string toolsDirectory)
+    {
+        var quick = new QuickSource();
+        return new(quick, quick, quick, new YtDlp(toolsDirectory));
+    }
 
     /// <summary>
     /// The best AAC in an MP4 (Media Foundation always decodes it). Opus/WebM only when <paramref name="allowOpus"/>
@@ -51,11 +55,25 @@ public sealed class QuickSource : IAudioSource
     /// <summary>Some connections go quiet for a minute or more. Nothing arriving for this long ends the try, and the next one is usually fine.</summary>
     private static readonly TimeSpan Quiet = TimeSpan.FromSeconds(6);
 
+    /// <summary>
+    /// Each client is one anonymous visitor to YouTube. One that works goes on working, and one that is refused stays refused, so it
+    /// is replaced at once. Keeping a refused one for the life of the app is what stopped all new songs on 2026-12-17.
+    /// </summary>
+    private YoutubeClient _yt = new();
+
     public async Task<Stream> Open(string videoId, CancellationToken ct)
     {
-        // A new client every time. Each gets its own anonymous visitor id, and YouTube stops serving one that is reused:
-        // measured 2026-12-17, 0 of 30 songs with one client kept, all 30 with a new one per try.
-        var yt = new YoutubeClient();
+        var yt = _yt;
+        try { return await OpenAs(yt, videoId, ct); }
+        catch when (!ct.IsCancellationRequested)
+        {
+            Interlocked.CompareExchange(ref _yt, new YoutubeClient(), yt);
+            throw;
+        }
+    }
+
+    private static async Task<Stream> OpenAs(YoutubeClient yt, string videoId, CancellationToken ct)
+    {
         using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
         stall.CancelAfter(Quiet);
         var manifest = await yt.Videos.Streams.GetManifestAsync(videoId, stall.Token);
