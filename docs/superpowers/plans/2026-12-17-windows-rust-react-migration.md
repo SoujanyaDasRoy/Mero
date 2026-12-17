@@ -22,6 +22,15 @@
 | Windows files in the GitHub release | None | No installed users to migrate, only this PC's library |
 | Rust toolchain | Not installed. MSVC Build Tools, WebView2, Node and CMake are | Task 1 installs Rust |
 
+### Found while doing Tasks 1 and 2 (2026-12-17, evening)
+
+- YouTube stops serving an anonymous visitor id that is reused. One kept: 0 of 30 songs. A new one per try: 27 of 30 on the first try, 30 of 30 within four, 1.2 s median. This was the C# app's fault too, and is fixed there.
+- So the primary way is a direct request as the Vision Pro client with a fresh visitor id each try (`music/visionos.rs`), and yt-dlp is the **fallback**. yt-dlp alone: 29 of 30 with two tries, 8.1 s median.
+- In Rust, 10 of 10 songs arrived in 0.6–1.6 s.
+- Some connections go quiet for a minute or more. Every network wait ends after 6 s without a byte.
+- symphonia decodes all 19 songs cached on this PC, and edit lists, so `Mp4Fix` is not ported. Its m4a reader cannot seek after reaching the end (their pull request 536); the file is reopened.
+- `rubato` is not needed: Windows converts the rate. cpal does not follow a change of speakers on Windows; the stream is rebuilt.
+
 ## Global Constraints
 
 - No Google sign-in, ever. Every YouTube request is anonymous: yt-dlp never gets `--cookies` or `--cookies-from-browser`.
@@ -58,11 +67,11 @@
 **Interfaces:**
 - Produces: `trait AudioSource { async fn fetch(&self, video_id: &str, dest: &Path) -> Result<(), FetchError>; }`; `struct YtDlp { exe: PathBuf }` implementing it; `enum FetchError { Network, Extraction(String), Cancelled, BadId }`
 
-- [ ] Commit or set aside the uncommitted WinUI work on `windows-redesign`, then branch `windows-tauri` from it
-- [ ] Install Rust with rustup (ask first: it is a download), set user variable `CARGO_TARGET_DIR` outside OneDrive. `cargo --version` prints a version
-- [ ] Test `rejects_bad_ids`: `"../x"`, `"--exec=calc"` and `""` give `BadId` without starting a process
-- [ ] Implement `fetch`: `yt-dlp --ignore-config --no-playlist -f "bestaudio[ext=m4a]" -o <dest> -- https://music.youtube.com/watch?v=<id>`, with no console window, killed when the future is dropped. Use the official standalone `yt-dlp.exe`
-- [ ] Live test, run only when `MERO_YT=1`: 30 songs (10 chart, 10 Hindi film, 5 older than 2000, 5 under 10k views), spaced 5 s apart. Print time and result for each
+- [x] Commit or set aside the uncommitted WinUI work on `windows-redesign`, then branch `windows-tauri` from it
+- [x] Install Rust with rustup (ask first: it is a download), set user variable `CARGO_TARGET_DIR` outside OneDrive. `cargo --version` prints a version
+- [x] Test `rejects_bad_ids`: `"../x"`, `"--exec=calc"` and `""` give `BadId` without starting a process
+- [x] Implement `fetch`: `yt-dlp --ignore-config --no-playlist -f "bestaudio[ext=m4a]" -o <dest> -- https://music.youtube.com/watch?v=<id>`, with no console window, killed when the future is dropped. Use the official standalone `yt-dlp.exe`
+- [x] Live test, run only when `MERO_YT=1`: 30 songs (10 chart, 10 Hindi film, 5 older than 2000, 5 under 10k views), spaced 5 s apart. Print time and result for each
 - [ ] Repeat the live test a day later, and once with Node and Deno off `PATH`, since friends will not have either
 
 ### Task 2: Play, seek and equalize
@@ -72,10 +81,10 @@
 **Interfaces:**
 - Produces: `Decoder::open(path) -> Result<Decoder>` with `duration()`, `seek(Duration)`, `read(&mut [f32])`; `Output::start(Decoder, EqState) -> Output` with `pause/resume/seek/position/set_volume/set_eq`; `Biquad::peaking(freq, gain_db, q, rate)`
 
-- [ ] Port `EqualizerTests.cs` (8). Run: fails
-- [ ] Implement with symphonia → biquads and volume → cpal (WASAPI), resampling when the device rate differs. All 8 pass
-- [ ] Test that `edit-list-head.mp4` opens with a non-zero duration. If it does, `Mp4Fix.cs` is not ported
-- [ ] Test decoding one file each of mp3, m4a, flac, wav, ogg, opus (opus through `symphonia-adapter-libopus`)
+- [x] Port `EqualizerTests.cs` (8). Run: fails
+- [x] Implement with symphonia → biquads and volume → cpal (WASAPI), resampling when the device rate differs. All 8 pass
+- [x] Test that `edit-list-head.mp4` opens with a non-zero duration. If it does, `Mp4Fix.cs` is not ported
+- [x] Test decoding one file each of mp3, m4a, flac, wav, ogg, opus (opus through `symphonia-adapter-libopus`)
 - [ ] By hand: play, seek ten times, change the EQ while playing, unplug headphones, change the default device
 
 ### Task 3: One screen, and the decision
