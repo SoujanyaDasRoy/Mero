@@ -26,3 +26,32 @@ async fn songs_are_fetched_whole_and_play() {
     }
     assert!(Decoder::open(&dest).unwrap().duration() > Duration::from_secs(300));
 }
+
+/// How reliable fetching is, over 60 songs of every kind. Runs only when MERO_YT=many.
+#[tokio::test]
+async fn sixty_songs_of_every_kind_arrive() {
+    use mero_core::music::{innertube::InnerTube, models::ItemKind};
+    let (Ok("many"), Ok(exe)) = (std::env::var("MERO_YT").as_deref(), std::env::var("MERO_YTDLP")) else { return };
+    let (search, yt, dir) = (InnerTube::new("IN".into()), YouTube::new(exe.into()), tempfile::tempdir().unwrap());
+    let kinds = [
+        "arijit singh hits", "kumar sanu 90s", "kishore kumar", "lata mangeshkar old", "ap dhillon", "anirudh tamil", "telugu hits", "bengali rabindra sangeet", "ghazal jagjit singh", "bhajan",
+        "global hits", "beatles", "jazz 1959", "classical piano", "metal", "kpop", "lofi instrumental", "indie folk unsigned", "ambient drone", "podcast theme",
+    ];
+    let (mut took, mut failed) = (Vec::new(), Vec::new());
+    for kind in kinds {
+        for song in search.search(kind, ItemKind::Song).await.unwrap().into_iter().take(3) {
+            let (dest, t) = (dir.path().join(&song.id).with_extension("m4a"), Instant::now());
+            match yt.fetch(&song.id, &dest).await {
+                Ok(()) => {
+                    took.push(t.elapsed().as_secs_f64());
+                    Decoder::open(&dest).unwrap_or_else(|e| panic!("{} came but does not play: {e}", song.id));
+                }
+                Err(e) => failed.push(format!("{} ({kind}): {e}", song.id)),
+            }
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+        }
+    }
+    took.sort_by(f64::total_cmp);
+    println!("{} of {} arrived; median {:.1}s, nine in ten under {:.1}s, slowest {:.1}s; failed: {failed:?}", took.len(), took.len() + failed.len(), took[took.len() / 2], took[took.len() * 9 / 10], took[took.len() - 1]);
+    assert!(failed.len() * 30 <= took.len() + failed.len(), "more than one in thirty failed");
+}

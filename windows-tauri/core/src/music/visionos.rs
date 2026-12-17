@@ -1,7 +1,7 @@
 //! YouTube's own player request, as its Vision Pro app makes it: the one client that gives plain audio addresses without running
 //! any of YouTube's JavaScript (the client yt-dlp itself uses for that reason). No sign-in, no cookies.
 
-use std::{future::IntoFuture, path::Path, time::Duration};
+use std::{future::IntoFuture, path::Path, sync::Mutex, time::Duration};
 
 use reqwest::{Client, StatusCode, header::RANGE};
 use serde_json::{Value, json};
@@ -17,6 +17,9 @@ const PIECE: u64 = 10_000_000;
 
 pub struct VisionOs {
     http: Client,
+    /// The anonymous visitor YouTube last served. Kept while it works and dropped when refused. Measured 2026-12-17: one that works
+    /// goes on working (240 of 240), about one new one in four is refused, and a refused one stays refused (0 of 120).
+    visitor: Mutex<Option<String>>,
 }
 
 async fn within<T>(work: impl IntoFuture<Output = reqwest::Result<T>>) -> Result<T, FetchError> {
@@ -30,13 +33,27 @@ async fn within<T>(work: impl IntoFuture<Output = reqwest::Result<T>>) -> Result
 
 impl VisionOs {
     pub fn new() -> Self {
-        Self { http: Client::builder().user_agent(USER_AGENT).build().expect("an HTTP client") }
+        Self { http: Client::builder().user_agent(USER_AGENT).build().expect("an HTTP client"), visitor: Mutex::new(None) }
     }
 
     /// One try.
     pub async fn fetch(&self, video_id: &str, to: &Path) -> Result<(), FetchError> {
-        // A new anonymous visitor every time: YouTube stops serving one that is reused (0 of 30 songs with one kept).
-        let visitor = visitor_in(&within(within(self.http.get("https://www.youtube.com/sw.js_data").send()).await?.text()).await?).ok_or_else(|| FetchError::Extraction("no visitor id".into()))?;
+        let known = self.visitor.lock().unwrap().take();
+        let visitor = match known {
+            Some(v) => v,
+            None => self.new_visitor().await?,
+        };
+        self.fetch_as(&visitor, video_id, to).await?;
+        *self.visitor.lock().unwrap() = Some(visitor); // only now: a refused one is never used again
+        Ok(())
+    }
+
+    async fn new_visitor(&self) -> Result<String, FetchError> {
+        let answer = within(self.http.get("https://www.youtube.com/sw.js_data").send()).await?;
+        visitor_in(&within(answer.text()).await?).ok_or_else(|| FetchError::Extraction("no visitor id".into()))
+    }
+
+    async fn fetch_as(&self, visitor: &str, video_id: &str, to: &Path) -> Result<(), FetchError> {
         let body = json!({
             "videoId": video_id, "contentCheckOk": true, "racyCheckOk": true,
             "context": { "client": {
@@ -46,7 +63,7 @@ impl VisionOs {
         });
         let answer = self.http.post("https://www.youtube.com/youtubei/v1/player?prettyPrint=false").json(&body)
             .header("X-YouTube-Client-Name", "101").header("X-YouTube-Client-Version", "1.02")
-            .header("X-Goog-Visitor-Id", &visitor).header("Origin", "https://www.youtube.com").send();
+            .header("X-Goog-Visitor-Id", visitor).header("Origin", "https://www.youtube.com").send();
         let (url, size) = best_audio(&within(within(answer).await?.json()).await?)?;
         self.download(&url, size, to).await
     }
@@ -86,7 +103,12 @@ fn best_audio(answer: &Value) -> Result<(String, u64), FetchError> {
         .filter_map(|f| Some((f["bitrate"].as_u64()?, f["url"].as_str()?.to_owned(), f["contentLength"].as_str()?.parse().ok()?)))
         .max_by_key(|f| f.0)
         .map(|(_, url, size)| (url, size))
-        .ok_or_else(|| FetchError::Extraction(answer["playabilityStatus"]["reason"].as_str().unwrap_or("no audio offered").to_owned()))
+        .ok_or_else(|| {
+            let status = &answer["playabilityStatus"];
+            let reason = status["reason"].as_str().unwrap_or("no audio offered").to_owned();
+            // "Sign in to confirm you're not a bot" is about this visitor, not the song: the next one may be let through.
+            if status["status"] == "LOGIN_REQUIRED" { FetchError::Extraction(reason) } else { FetchError::Unavailable(reason) }
+        })
 }
 
 #[cfg(test)]
@@ -102,7 +124,8 @@ mod tests {
 
     #[test]
     fn a_song_that_cannot_be_had_says_why() {
-        assert_eq!(best_audio(&json!({ "playabilityStatus": { "reason": "Video unavailable" } })), Err(FetchError::Extraction("Video unavailable".into())));
+        assert_eq!(best_audio(&json!({ "playabilityStatus": { "status": "ERROR", "reason": "Video unavailable" } })), Err(FetchError::Unavailable("Video unavailable".into())));
+        assert_eq!(best_audio(&json!({ "playabilityStatus": { "status": "LOGIN_REQUIRED", "reason": "Sign in" } })), Err(FetchError::Extraction("Sign in".into())));
         assert!(best_audio(&json!({ "streamingData": { "adaptiveFormats": [{ "mimeType": "audio/mp4", "bitrate": 1, "signatureCipher": "x" }] } })).is_err());
     }
 

@@ -24,9 +24,9 @@
 
 ### Found while doing Tasks 1 and 2 (2026-12-17, evening)
 
-- YouTube stops serving an anonymous visitor id that is reused. One kept: 0 of 30 songs. A new one per try: 27 of 30 on the first try, 30 of 30 within four, 1.2 s median. This was the C# app's fault too, and is fixed there.
-- So the primary way is a direct request as the Vision Pro client with a fresh visitor id each try (`music/visionos.rs`), and yt-dlp is the **fallback**. yt-dlp alone: 29 of 30 with two tries, 8.1 s median.
-- In Rust, 10 of 10 songs arrived in 0.6–1.6 s.
+- YouTube refuses some anonymous visitor ids from the start (about one new one in four) and goes on refusing them: 0 of 120 requests. One that works goes on working: 240 of 240. So an id is kept while it works and replaced the moment it is refused. The C# app kept a refused one for its whole life, which is why no new song played; fixed there too.
+- The primary way is a direct request as the Vision Pro client (`music/visionos.rs`), and yt-dlp is the **fallback**. yt-dlp alone: 29 of 30 with two tries, 8.1 s median.
+- In Rust, 60 of 60 songs of twenty kinds arrived, three runs in a row on one evening; 0.7–0.8 s median. The slow tenth are all hour-long mixes of 45–180 MB (Task 7).
 - Some connections go quiet for a minute or more. Every network wait ends after 6 s without a byte.
 - symphonia decodes all 19 songs cached on this PC, and edit lists, so `Mp4Fix` is not ported. Its m4a reader cannot seek after reaching the end (their pull request 536); the file is reopened.
 - `rubato` is not needed: Windows converts the rate. cpal does not follow a change of speakers on Windows; the stream is rebuilt.
@@ -72,7 +72,8 @@
 - [x] Test `rejects_bad_ids`: `"../x"`, `"--exec=calc"` and `""` give `BadId` without starting a process
 - [x] Implement `fetch`: `yt-dlp --ignore-config --no-playlist -f "bestaudio[ext=m4a]" -o <dest> -- https://music.youtube.com/watch?v=<id>`, with no console window, killed when the future is dropped. Use the official standalone `yt-dlp.exe`
 - [x] Live test, run only when `MERO_YT=1`: 30 songs (10 chart, 10 Hindi film, 5 older than 2000, 5 under 10k views), spaced 5 s apart. Print time and result for each
-- [ ] Repeat the live test a day later, and once with Node and Deno off `PATH`, since friends will not have either
+- [x] Run with Node and Deno off `PATH`, since friends will not have either
+- [ ] Run `MERO_YT=many` again from time to time: one evening cannot show what YouTube changes from day to day
 
 ### Task 2: Play, seek and equalize
 
@@ -109,7 +110,7 @@
 
 | | Trial | Current app |
 |---|---|---|
-| Extraction, day one | the method: 30 of 30 within four tries; the Rust code: 10 of 10 | 30 of 30 after its fix |
+| Extraction | 60 of 60, three runs, all on one evening | 30 of 30 after its fix |
 | Click to sound | 0.98 s uncached (one song), 25–31 ms cached | not measured |
 | Audio | seek, EQ, pause and edit lists pass; **change of speakers not tried** | |
 | Memory playing, as Task Manager counts it | 127 MB | 26 MB, but idle in the background |
@@ -189,6 +190,7 @@ For every row: port the C# test file to Rust, run it and watch it fail, port the
 - [ ] Port `AudioCacheTests` (6), adding: two callers asking for one song start one yt-dlp, and a cancelled fetch leaves no `.part` file
 - [ ] One yt-dlp at a time. The song the person pressed goes ahead of a prefetch. The phone's `StreamRepository.kt` records why: parallel runs turned 8 s into 42 s
 - [ ] The next song is fetched as soon as the current one starts
+- [ ] A long song starts playing while it is still arriving: a 180 MB mix takes 14 s to fetch whole. Test: a file that grows behind the decoder plays, and a seek past what has arrived waits for it
 - [ ] Failure texts are the C# ones, word for word
 - [ ] yt-dlp lives in `%LOCALAPPDATA%\Mero\tools\`, copied from the installer on first run. It updates itself with `yt-dlp -U` at most once a day, and immediately after an `Extraction` failure, followed by one automatic retry
 

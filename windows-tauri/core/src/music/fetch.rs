@@ -12,6 +12,9 @@ pub enum FetchError {
     Network,
     #[error("YouTube did not give this song: {0}")]
     Extraction(String),
+    /// Asking again the same way will not help; another way might.
+    #[error("YouTube says: {0}")]
+    Unavailable(String),
 }
 
 /// Where a song's audio comes from. Dropping the future stops the work.
@@ -25,8 +28,8 @@ pub fn is_video_id(id: &str) -> bool {
     id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// YouTube refuses about one request in ten at random. Measured 2026-12-17: 27 of 30 songs on the first try, all 30 within four.
-const TRIES: usize = 4;
+/// A new visitor is refused about one time in four, at a third of a second each, so it is worth asking often before yt-dlp's several seconds.
+const TRIES: usize = 8;
 
 /// Asks YouTube directly (about a second), and yt-dlp when that keeps failing: it is slower but mends itself when YouTube changes.
 pub struct YouTube {
@@ -50,6 +53,10 @@ impl AudioSource for YouTube {
         for _ in 0..TRIES {
             match self.direct.fetch(video_id, &partial.0).await {
                 Ok(()) => return partial.keep(dest).await,
+                Err(e @ FetchError::Unavailable(_)) => {
+                    last = e;
+                    break;
+                }
                 Err(e) => last = e,
             }
         }
