@@ -24,8 +24,8 @@ export function WindowButtons() {
 }
 
 /**
- * The top bar, balanced: Mero and the left box (left panel, back) on one side, search in the middle, the right box (the Now
- * panel) on the other. The panel buttons never move or disappear, whether their panel is open or folded, so they are always
+ * The top bar sits on the same columns as the panels below it: Mero, the left panel button and Back in one box over the left
+ * panel, search over the page, and the Now button over the panel it controls. The panel buttons never move or disappear, whether their panel is open or folded, so they are always
  * where they were last seen.
  */
 export function TopBar() {
@@ -33,11 +33,12 @@ export function TopBar() {
   return (
     <header className="top-bar" data-tauri-drag-region>
       <div className="tb-side" data-tauri-drag-region>
-        <div className="brand" data-tauri-drag-region>
-          <img className="brand-tile" src={tile} alt="" draggable={false} />
-          <span>Mero</span>
-        </div>
         <div className="tb-box">
+          <div className="brand" data-tauri-drag-region>
+            <img className="brand-tile" src={tile} alt="" draggable={false} />
+            <span>Mero</span>
+          </div>
+          <span className="tb-line" aria-hidden />
           <button className="tb-button" aria-pressed={left} aria-label={left ? "Fold the left panel" : "Open the left panel"} title={left ? "Fold the left panel" : "Open the left panel"} onClick={toggleLeft}>
             <SidebarSimple size={18} weight={left ? "duotone" : "regular"} />
           </button>
