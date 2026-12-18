@@ -189,7 +189,7 @@ export function MeroIdSection() {
     : s.lastSynced ? `Synced ${ago(s.lastSynced)}` : "Not synced yet";
   return (
     <>
-      <Section title="Mero ID" subtitle="Likes, playlists, history and your theme, the same on your phone and this PC" />
+      <p className="id-note">Likes, playlists, history and your theme, the same on your phone and this PC.</p>
       <div className="id-hero">
         <span className="avatar xl">{(s.username ?? "M")[0].toUpperCase()}</span>
         <div className="id-who">
@@ -200,13 +200,13 @@ export function MeroIdSection() {
         {s.state === "off" && <Button kind="primary" onClick={() => void attempt(api.idTurnOn(), "Sync is on")} disabled={!s.allowed}>Turn on sync</Button>}
       </div>
 
-      <h3 className="id-label">{s.state === "on" ? "Log in as a different Mero ID" : "Bring your library over"}</h3>
-      <div className="id-tiles">
-        <button className="id-tile" onClick={() => setOpen("phone")} disabled={!s.allowed}><span className="row-icon"><DeviceMobile size={20} /></span><b>With your phone</b><i>Approve this PC from Mero on your phone</i></button>
-        <button className="id-tile" onClick={() => setOpen("pin")} disabled={!s.allowed}><span className="row-icon"><Password size={20} /></span><b>Username and password</b><i>The ones you chose in Mero</i></button>
-        <button className="id-tile" onClick={() => setOpen("code")} disabled={!s.allowed}><span className="row-icon"><Key size={20} /></span><b>Recovery code</b><i>If you forgot your password</i></button>
+      <Section title={s.state === "on" ? "Log in as a different Mero ID" : "Bring your library over"} />
+      <div className="setting-list">
+        <button className="setting-row link" onClick={() => setOpen("phone")} disabled={!s.allowed}><span className="row-icon"><DeviceMobile size={18} /></span><div><b>With your phone</b><i>Approve this PC from Mero on your phone</i></div><CaretRight size={16} className="chev" /></button>
+        <button className="setting-row link" onClick={() => setOpen("pin")} disabled={!s.allowed}><span className="row-icon"><Password size={18} /></span><div><b>Username and password</b><i>The ones you chose in Mero</i></div><CaretRight size={16} className="chev" /></button>
+        <button className="setting-row link" onClick={() => setOpen("code")} disabled={!s.allowed}><span className="row-icon"><Key size={18} /></span><div><b>Recovery code</b><i>If you forgot your password</i></div><CaretRight size={16} className="chev" /></button>
       </div>
-      <p className="hint id-note">Your libraries are put together, so nothing on this PC is lost.</p>
+      <p className="id-note">Your libraries are put together, so nothing on this PC is lost.</p>
 
       {s.state === "on" && (<>
         <Section title="Your account" />

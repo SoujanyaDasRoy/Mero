@@ -5,11 +5,11 @@ import {
 } from "@phosphor-icons/react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useId, useRef, useState } from "react";
-import { api, songLink } from "./api";
+import { type Song, api, songLink } from "./api";
 import tile from "./assets/mero_tile.png";
 import { DropdownMenu } from "radix-ui";
 import { toast } from "sonner";
-import { AddButton, Cover, IconButton, LikeButton, Marquee, Slider, newPlaylistWith } from "./parts";
+import { AddButton, Cover, IconButton, LikeButton, Marquee, Slider, SongMenuButton, attempt, newPlaylistWith } from "./parts";
 import { SearchBox } from "./SearchBox";
 import { useFriends } from "./Friends";
 import { toggleLeft, toggleRight } from "./Panels";
@@ -39,6 +39,12 @@ export function WindowButtons() {
   );
 }
 
+async function shareSong(song: Song | null) {
+  if (!song) return toast("Play a song to share it");
+  if (song.id.startsWith("local-")) return toast("A file on this PC has no link to share");
+  await attempt(navigator.clipboard.writeText(songLink(song.id)), `Copied the link to ${song.title}`);
+}
+
 /**
  * The top bar, copied from Safari's toolbar: the sidebar button with its menu and the Back / Forward pair on the left, one
  * rounded field in the middle (which is also the search), and on the right Share, New playlist and the Now panel. Plain
@@ -47,11 +53,6 @@ export function WindowButtons() {
 export function TopBar() {
   const { left, right, history, ahead } = useUi();
   const song = usePlayer((p) => p.song);
-  const share = async () => {
-    if (!song) return toast("Play a song to share it");
-    await navigator.clipboard.writeText(songLink(song.id));
-    toast(`Copied the link to ${song.title}`);
-  };
   return (
     <header className="top-bar" data-tauri-drag-region>
       <div className="tb-side" data-tauri-drag-region>
@@ -78,7 +79,7 @@ export function TopBar() {
       <SearchBox />
       <div className="tb-side end" data-tauri-drag-region>
         <div className="tb-pill">
-          <button className="tb-icon tb-extra" aria-label="Share the playing song" title="Copy a link to the playing song" onClick={() => void share()}><ShareNetwork size={21} /></button>
+          <button className="tb-icon tb-extra" aria-label="Share the playing song" title="Copy a link to the playing song" onClick={() => void shareSong(song)}><ShareNetwork size={21} /></button>
           <button className="tb-icon tb-extra" aria-label="New playlist" title="New playlist" onClick={() => void newPlaylistWith([])}><Plus size={22} /></button>
           <button className="tb-icon" aria-pressed={right} aria-label={right ? "Hide the Now panel" : "Show the Now panel"} title={right ? "Hide the Now panel" : "Show the Now panel"} onClick={toggleRight}>
             <SidebarGlyph on={right} className="mirror" />
@@ -160,17 +161,23 @@ export function PlayerBar({ showQueue }: { showQueue: () => void }) {
           </span>
         </button>
         {status === "failed" && <IconButton icon={ArrowClockwise} label="Try again" onClick={() => void api.retry()} />}
-        {song && status !== "failed" && <span className="bar-actions"><LikeButton song={song} /><AddButton song={song} /></span>}
         <AlongPill />
       </div>
       <div className="bar-center">
-        <Transport />
+        {/* two song actions each side of the transport; the slots keep play in the middle with or without a song */}
+        <div className="bar-controls">
+          <span className="bar-slot">{song && <IconButton icon={ShareNetwork} label="Copy a link to this song" onClick={() => void shareSong(song)} />}</span>
+          <span className="bar-slot">{song && <LikeButton song={song} />}</span>
+          <Transport />
+          <span className="bar-slot">{song && <AddButton song={song} />}</span>
+          <span className="bar-slot">{song && <SongMenuButton song={song} />}</span>
+        </div>
         <Timeline />
       </div>
       <div className="bar-right">
         <IconButton icon={Queue} label="Up next" onClick={showQueue} disabled={!song} />
         <Volume />
-        <IconButton icon={CaretUp} label="Now Playing" onClick={expand} disabled={!song} />
+        <IconButton icon={CaretUp} label="Now Playing" className="bar-expand" onClick={expand} disabled={!song} />
       </div>
     </section>
   );

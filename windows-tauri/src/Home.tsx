@@ -3,7 +3,7 @@ import { Play, Sparkle } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { type SearchItem, type Shelf as ShelfData, type Song, api } from "./api";
 import { Card, Cover, Empty, Failed, Shelf, attempt } from "./parts";
-import { failed, go, useLibrary, useLoad } from "./state";
+import { failed, go, kept, useLibrary, useLoad } from "./state";
 
 const MOODS = ["Chill", "Focus", "Workout", "Party", "Romance", "Sad", "Sleep", "Commute"];
 
@@ -27,7 +27,7 @@ const songCard = (list: Song[]) => (s: Song, i: number) => (
 
 export function Home() {
   const version = useLibrary((l) => l.counts.join());
-  const [taste, againTaste] = useLoad(() => api.taste(), [version]);
+  const [taste, againTaste] = useLoad(() => api.taste(), [version], "taste");
   return (
     <div className="home">
       <header className="page-head"><h1>{greeting()}{taste && !failed(taste) && taste.name ? `, ${taste.name}` : ""}</h1></header>
@@ -69,7 +69,7 @@ export function Home() {
 
 /** Daily Mixes (your favourites grouped by mood, from YouTube radios, so they arrive a moment later), then one per artist. */
 function MadeForYou({ version, mixes }: { version: string; mixes: { artist: string; seed: Song }[] }) {
-  const [daily] = useLoad(() => api.dailyMixes(), [version.split(",")[1]]);
+  const [daily] = useLoad(() => api.dailyMixes(), [version.split(",")[1]], "daily");
   const days = daily && !failed(daily) ? daily : [];
   if (!days.length && !mixes.length) return null;
   return (
@@ -81,25 +81,25 @@ function MadeForYou({ version, mixes }: { version: string; mixes: { artist: stri
 }
 
 function MoreLike({ version }: { version: string }) {
-  const [more] = useLoad(() => api.moreLike(), [version.split(",")[2]]);
+  const [more] = useLoad(() => api.moreLike(), [version.split(",")[2]], "more");
   if (!more || failed(more) || more.songs.length < 4) return null;
   return <Shelf title={`More like ${more.seed.title}`}>{more.songs.map(songCard(more.songs))}</Shelf>;
 }
 
 function TopPicks({ version }: { version: string }) {
-  const [picks] = useLoad(() => api.topPicks(), [version.split(",")[1]]);
+  const [picks] = useLoad(() => api.topPicks(), [version.split(",")[1]], "picks");
   if (!picks || failed(picks) || picks.length < 4) return null;
   return <Shelf title="Top picks for you" subtitle="New to you, close to what you play">{picks.map(songCard(picks))}</Shelf>;
 }
 
 /** YouTube Music's Home: the last one at once, then a fresh one behind it. */
 function YouTubeShelves() {
-  const [shelves, setShelves] = useState<ShelfData[] | string | undefined>();
+  const [shelves, setShelves] = useState<ShelfData[] | string | undefined>(() => kept.get("youtube") as ShelfData[] | undefined);
   const [attemptNo, setAttempt] = useState(0);
   useEffect(() => {
     let wanted = true;
     api.youtubeHome(false).then((s) => wanted && s.length && setShelves(s), () => {});
-    api.youtubeHome(true).then((s) => wanted && setShelves(s), (e) => wanted && setShelves((old) => (Array.isArray(old) ? old : String(e))));
+    api.youtubeHome(true).then((s) => { kept.set("youtube", s); if (wanted) setShelves(s); }, (e) => wanted && setShelves((old) => (Array.isArray(old) ? old : String(e))));
     return () => { wanted = false; };
   }, [attemptNo]);
   if (typeof shelves === "string") return <Failed message={shelves} retry={() => setAttempt((a) => a + 1)} />;

@@ -77,7 +77,7 @@ export function Friends() {
         <header className="page-head"><h1>Friends</h1></header>
         <Empty icon={UsersThree} title="Listen with friends">
           <p>See what your friends play and listen along in step, from your phone or this PC. It needs a Mero ID, which Mero sets up for you.</p>
-          <Button kind="primary" onClick={() => go({ page: "settings" })}>Set up Mero ID</Button>
+          <Button kind="primary" onClick={() => go({ page: "settings", tab: "meroid" })}>Set up Mero ID</Button>
         </Empty>
       </>
     );

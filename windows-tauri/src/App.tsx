@@ -63,8 +63,8 @@ function Page({ route }: { route: Route }) {
     case "library": return <Library tab={route.tab} />;
     case "collection": return <Collection source={route.source} />;
     case "artist": return <Artist id={route.id} />;
-    case "search": return <Search query={route.query} kind={route.kind} />;
-    case "settings": return <Settings />;
+    case "search": return <Search key={route.kind} query={route.query} kind={route.kind} />;
+    case "settings": return <Settings tab={route.tab} />;
     case "equalizer": return <Equalizer />;
     case "friends": return <Friends />;
   }
@@ -96,7 +96,8 @@ export function App() {
         <AnimatePresence mode="wait" initial={false}>
           <motion.main
             className="page panel"
-            key={`${history.length}-${JSON.stringify(route)}-${reload}`}
+            // a tab inside a page is not another page: what is on screen stays
+            key={`${JSON.stringify({ ...route, tab: undefined, kind: undefined })}-${reload}`}
             ref={setScroller}
             initial={still ? false : { opacity: 0, y: 10, filter: "blur(4px)" }}
             animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
@@ -113,7 +114,7 @@ export function App() {
       <WindowButtons />
       <Popups />
       <QuestionDialog />
-      <Toaster position="bottom-center" offset={112} theme={dark ? "dark" : "light"} toastOptions={{ className: "toast" }} />
+      <Toaster position="bottom-center" offset={126} theme={dark ? "dark" : "light"} toastOptions={{ className: "toast" }} />
     </>
   );
 }

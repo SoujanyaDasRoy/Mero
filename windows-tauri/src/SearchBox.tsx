@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { type SearchItem, api } from "./api";
 import { openPasted } from "./Library";
 import { Cover, attempt } from "./parts";
-import { go, refreshLibrary, useUi } from "./state";
+import { go, kept, refreshLibrary, useUi } from "./state";
 
 // what Windows' speech recognition reports, as advice (see voice.rs)
 const VOICE_TROUBLE: Record<string, string> = {
@@ -94,7 +94,7 @@ export function SearchBox() {
         <Microphone size={17} weight={listening ? "fill" : "regular"} />
       </button>
       {!searching && (
-        <button className="reload" aria-label="Reload this page" title="Reload this page" onClick={() => { void refreshLibrary(); useUi.setState((u) => ({ reload: u.reload + 1 })); }}>
+        <button className="reload" aria-label="Reload this page" title="Reload this page" onClick={() => { kept.clear(); void refreshLibrary(); useUi.setState((u) => ({ reload: u.reload + 1 })); }}>
           <ArrowClockwise size={17} />
         </button>
       )}

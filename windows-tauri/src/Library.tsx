@@ -6,7 +6,7 @@ import {
 import { DropdownMenu } from "radix-ui";
 import { useState } from "react";
 import { type CollectionPage, type PlaylistCard, type Song, type Source, api, why } from "./api";
-import { Button, Card, Cover, Empty, Failed, Loading, SongList, ask, attempt, newPlaylistWith } from "./parts";
+import { Button, Card, Cover, Empty, Failed, SongList, ask, attempt, newPlaylistWith } from "./parts";
 import { type LibraryTab, failed, go, songs as count, swap, useLibrary, useLoad } from "./state";
 import { toast } from "sonner";
 
@@ -36,7 +36,7 @@ export async function openPasted(text: string) {
   }
 }
 
-async function importPlaylist() {
+export async function importPlaylist() {
   const link = await ask("Import a playlist", "YouTube or YouTube Music playlist address", "", "Open");
   if (link) await openPasted(link);
 }
@@ -67,7 +67,7 @@ export function Library({ tab = "playlists" }: { tab?: LibraryTab }) {
           </button>
         ))}
       </div>
-      {tab === "playlists" ? <Playlists /> : <LibrarySongs tab={tab} />}
+      {tab === "playlists" ? <Playlists /> : <LibrarySongs key={tab} tab={tab} />}
     </>
   );
 }
@@ -123,8 +123,8 @@ const EMPTY: Record<Exclude<LibraryTab, "playlists">, [string, string]> = {
 
 function LibrarySongs({ tab }: { tab: Exclude<LibraryTab, "playlists"> }) {
   const version = useLibrary((l) => l.counts.join());
-  const [list, again] = useLoad(() => api.songs({ kind: tab }), [tab, version]);
-  if (list === undefined) return <Loading what="Loading…" />;
+  const [list, again] = useLoad(() => api.songs({ kind: tab }), [tab, version], `songs ${tab}`);
+  if (list === undefined) return null; // the library on this PC: there in a blink, a note would only flash
   if (failed(list)) return <Failed message={list.failed} retry={again} />;
   if (list.length === 0) return <Empty title={EMPTY[tab][0]}><p>{EMPTY[tab][1]}</p></Empty>;
   return (
@@ -162,7 +162,7 @@ export function Collection({ source }: { source: CollectionSource }) {
   const { playlists, counts } = useLibrary();
   const remote = source.kind === "album" || source.kind === "youtube";
   // the library's own lists follow its changes; YouTube's stay as fetched
-  const [page, again] = useLoad(() => load(source, playlists), [JSON.stringify(source), remote ? 0 : playlists.length + counts.join() + JSON.stringify(playlists.find((p) => "id" in source && p.id === source.id))]);
+  const [page, again] = useLoad(() => load(source, playlists), [JSON.stringify(source), remote ? 0 : playlists.length + counts.join() + JSON.stringify(playlists.find((p) => "id" in source && p.id === source.id))], `page ${JSON.stringify(source)}`);
   if (page === undefined) return <div className="collection-skeleton"><span /><div><b /><i /></div></div>;
   if (failed(page)) return <Failed message={page.failed} retry={again} />;
   const own = page.own?.kind === "playlist" ? page.own : undefined;

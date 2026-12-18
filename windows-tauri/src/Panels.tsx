@@ -18,7 +18,8 @@ export const toggleLeft = () => useUi.setState((u) => { localStorage.setItem("pa
 export const toggleRight = () => useUi.setState((u) => { localStorage.setItem("panel_right", String(!u.right)); return { right: !u.right }; });
 
 function NavRow({ page, label, icon: Glyph }: { page: Page; label: string; icon: Icon }) {
-  const active = useUi((u) => u.history[0].page === page);
+  // the latest sidebar page or Settings in the trail: a playlist opened from Library still lights Library, Settings lights nothing
+  const active = useUi((u) => u.history.findLast((r) => r.page === "settings" || PAGES.some(([p]) => p === r.page))?.page === page);
   const waiting = useWaiting();
   const still = useReducedMotion();
   return (
@@ -73,7 +74,7 @@ function You() {
   const name = me?.username ? `@${me.username}` : signedIn ? "Choose a username" : "Set up your Mero ID";
   return (
     <footer className="you">
-      <button className="you-chip" onClick={() => go({ page: "settings" })} title="Mero ID and settings">
+      <button className="you-chip" onClick={() => go({ page: "settings", tab: "meroid" })} title="Mero ID and settings">
         <span className="avatar">{(me?.username || me?.name || "M")[0].toUpperCase()}</span>
         <span className="you-words"><b>{name}</b><i>{me?.username ? "Mero ID" : signedIn ? "So friends can find you" : "Sync, friends and listening along"}</i></span>
       </button>

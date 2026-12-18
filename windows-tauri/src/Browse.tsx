@@ -8,7 +8,7 @@ import { failed, swap, useInfinite, useLoad } from "./state";
 const KINDS: [ItemKind, string][] = [["song", "Songs"], ["album", "Albums"], ["artist", "Artists"], ["playlist", "Playlists"]];
 
 export function Search({ query, kind = "song" }: { query: string; kind?: ItemKind }) {
-  const feed = useInfinite((token) => api.searchPage(query, kind, token), [query, kind], (i) => i.id);
+  const feed = useInfinite((token) => api.searchPage(query, kind, token), [query, kind], (i) => i.id, `search ${kind} ${query}`);
   const [found, again] = [feed.items, feed.retry] as const;
   return (
     <>
@@ -27,7 +27,7 @@ export function Search({ query, kind = "song" }: { query: string; kind?: ItemKin
 }
 
 export function Artist({ id }: { id: string }) {
-  const [artist, again] = useLoad(() => api.artist(id), [id]);
+  const [artist, again] = useLoad(() => api.artist(id), [id], `artist ${id}`);
   if (artist === undefined) return <div className="collection-skeleton round"><span /><div><b /><i /></div></div>;
   if (failed(artist)) return <Failed message={artist.failed} retry={again} />;
   const top = artist.topSongs;

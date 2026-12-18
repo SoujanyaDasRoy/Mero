@@ -17,12 +17,14 @@ export const useSettings = create<Settings>(() => ({}));
 
 /** Where the page is. Now Playing is not a place: it covers whatever page is open, so going back never leaves the music (CLAUDE.md 7). */
 export type Route =
-  | { page: "home" | "friends" | "settings" | "equalizer" }
+  | { page: "home" | "friends" | "equalizer" }
+  | { page: "settings"; tab?: SettingsTab }
   | { page: "library"; tab?: LibraryTab }
   | { page: "collection"; source: Source | { kind: "album" | "youtube"; id: string } }
   | { page: "artist"; id: string }
   | { page: "search"; query: string; kind?: ItemKind };
 
+export type SettingsTab = "look" | "playback" | "library" | "meroid" | "about";
 export type LibraryTab = "playlists" | "all" | "liked" | "recent" | "most" | "downloads" | "local";
 
 interface Ui {
@@ -45,10 +47,11 @@ export const useUi = create<Ui>(() => ({
 
 export const route = () => useUi.getState().history.at(-1)!;
 
-/** A main page from the sidebar starts a fresh trail; anything else goes on top of the one there is. */
+/** Every navigation is a step Back can return to, sidebar pages included, as in Safari. Opening the page already showing adds nothing. */
 export function go(to: Route) {
-  const main = ["home", "library", "friends", "settings"].includes(to.page) && !("tab" in to && to.tab);
-  useUi.setState((u) => ({ history: main ? [to] : [...u.history, to].slice(-30), ahead: [], nowPlaying: false, searching: false }));
+  useUi.setState((u) => JSON.stringify(u.history.at(-1)) === JSON.stringify(to)
+    ? { nowPlaying: false, searching: false }
+    : { history: [...u.history, to].slice(-30), ahead: [], nowPlaying: false, searching: false });
 }
 
 /** Replaces the page without adding a step, for a page changing its own view (a Library tab). */
@@ -101,14 +104,27 @@ export function usePosition(): number {
   return positionAt(state, Math.max(now, state.atMs));
 }
 
-/** Something to load: undefined while loading, the value, or the words for why it failed. `again` tries once more. */
-export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): [T | undefined | { failed: string }, () => void] {
-  const [value, setValue] = useState<T | undefined | { failed: string }>(undefined);
+/** What was last loaded, by name, so a page comes back as it was instead of loading again. The reload button forgets it all. */
+export const kept = new Map<string, unknown>();
+
+/**
+ * Something to load: undefined while loading, the value, or the words for why it failed. `again` tries once more.
+ * A change of `deps` reads it again behind what is on screen, which is never blanked. With `as` it is kept by that name.
+ */
+export function useLoad<T>(load: () => Promise<T>, deps: unknown[], as?: string): [T | undefined | { failed: string }, () => void] {
+  const had = () => (as ? (kept.get(as) as T | undefined) : undefined);
+  const [value, setValue] = useState<T | undefined | { failed: string }>(had);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let wanted = true;
-    setValue(undefined);
-    load().then((v) => wanted && setValue(v), (e) => wanted && setValue({ failed: typeof e === "string" ? e : "Something went wrong." }));
+    setValue((old) => (failed(old) ? undefined : old)); // only a retry after a failure shows loading again
+    load().then(
+      (v) => {
+        if (as && v !== null && !(Array.isArray(v) && !v.length)) kept.set(as, v); // nothing yet: ask again next time
+        if (wanted) setValue(v);
+      },
+      (e) => wanted && setValue((old) => (old !== undefined && !failed(old) ? old : { failed: typeof e === "string" ? e : "Something went wrong." })),
+    );
     return () => { wanted = false; };
   }, [...deps, attempt]);
   return [value, () => setAttempt((a) => a + 1)];
@@ -118,7 +134,7 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): [T | undefi
  * A list that keeps coming: the first page, then more each time `more` is called (the end of the list scrolling into view).
  * `items` is undefined while the first page loads, or `{ failed }` if it did not.
  */
-export function useInfinite<T>(load: (token: string | null) => Promise<{ items: T[]; continuation: string | null }>, deps: unknown[], keyOf: (item: T) => string) {
+export function useInfinite<T>(load: (token: string | null) => Promise<{ items: T[]; continuation: string | null }>, deps: unknown[], keyOf: (item: T) => string, as: string) {
   const [items, setItems] = useState<T[] | undefined | { failed: string }>(undefined);
   const [next, setNext] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -126,12 +142,16 @@ export function useInfinite<T>(load: (token: string | null) => Promise<{ items: 
   const generation = useRef(0); // a newer search ignores what an older one still brings
   useEffect(() => {
     const mine = ++generation.current;
-    setItems(undefined); setNext(null); setBusy(false);
+    setBusy(false);
+    const had = kept.get(as) as { items: T[]; next: string | null } | undefined;
+    if (had) { setItems(had.items); setNext(had.next); return; }
+    setItems(undefined); setNext(null);
     load(null).then(
       (p) => { if (mine === generation.current) { setItems(p.items); setNext(p.continuation); } },
       (e) => { if (mine === generation.current) setItems({ failed: typeof e === "string" ? e : "Something went wrong." }); },
     );
   }, [...deps, attempt]);
+  useEffect(() => { if (Array.isArray(items)) kept.set(as, { items, next }); }, [items, next]);
   const more = useCallback(() => {
     if (!next || busy || !Array.isArray(items)) return;
     const mine = generation.current;

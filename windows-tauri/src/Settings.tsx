@@ -1,18 +1,27 @@
 // Settings and the Equalizer. What sync carries between devices (theme, accent, name) is kept as the phone keeps it.
 import { motion } from "motion/react";
-import { CaretRight, FileArrowUp, FolderOpen, MusicNotesPlus, Sliders } from "@phosphor-icons/react";
+import { AppWindow, CaretRight, Code, Copy, Drop, FileArrowUp, FolderOpen, Info, LinkSimple, MusicNotes, MusicNotesPlus, Palette, ShieldCheck, Sliders, UserCircle, type Icon } from "@phosphor-icons/react";
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "./api";
+import { version } from "../src-tauri/tauri.conf.json";
 import { MeroIdSection } from "./Account";
-import { Button, Section, Slider, ask, attempt } from "./parts";
-import { go, songs, useSettings } from "./state";
+import { importPlaylist } from "./Library";
+import { Button, Slider, ask, attempt } from "./parts";
+import { type SettingsTab, go, songs, swap, useSettings } from "./state";
 
 /** Each accent as the dark theme shows it, for its swatch. */
 export const ACCENTS: Record<string, string> = { cherry: "#ff375f", glacier: "#7dbfcf", violet: "#c5a8ff", blue: "#a8c7fa", peach: "#ffb59d", green: "#a6d3a0", amber: "#fed703", rose: "#ffb1c8", teal: "#7fd8ca", lime: "#c6e77d", crimson: "#ffb3b0", sky: "#8cd8f0", orchid: "#edb4e8", sand: "#e2c39b" };
 
-function Row({ title, detail, children }: { title: string; detail?: string; children: ReactNode }) {
-  return <div className="setting-row"><div><b>{title}</b>{detail && <i>{detail}</i>}</div><div className="setting-control">{children}</div></div>;
+/** One line in a settings card: an icon, the name and what it does, and the control on the right. */
+function Row({ icon: Glyph, title, detail, children }: { icon: Icon; title: string; detail?: string; children?: ReactNode }) {
+  return (
+    <div className="setting-row">
+      <span className="row-icon"><Glyph size={18} /></span>
+      <div><b>{title}</b>{detail && <i>{detail}</i>}</div>
+      {children && <div className="setting-control">{children}</div>}
+    </div>
+  );
 }
 
 function Choice<T extends string>({ label, value, options, set }: { label: string; value: T; options: [T, string][]; set: (v: T) => void }) {
@@ -30,44 +39,79 @@ function Choice<T extends string>({ label, value, options, set }: { label: strin
 
 const set = (key: Parameters<typeof api.setSetting>[0], value: string | number) => void attempt(api.setSetting(key, value));
 
-export function Settings() {
+const TABS: [SettingsTab, string, Icon][] = [["look", "Appearance", Palette], ["playback", "Playback", Sliders], ["library", "Library", MusicNotes], ["meroid", "Mero ID", UserCircle], ["about", "About", Info]];
+const SOURCE = "https://github.com/SoujanyaDasRoy/Mero";
+
+export function Settings({ tab = "look" }: { tab?: SettingsTab }) {
   const s = useSettings();
   const theme = s.theme_mode ?? "Dark";
   const accent = s.accent ?? "cherry";
   return (
     <div className="settings">
       <header className="page-head"><h1>Settings</h1></header>
-      <MeroIdSection />
+      <div className="segmented wide" role="tablist" aria-label="Settings">
+        {TABS.map(([id, label, Glyph]) => (
+          <button key={id} role="tab" aria-selected={tab === id} onClick={() => swap({ page: "settings", tab: id })}>
+            {tab === id && <motion.span layoutId="seg-settings" className="seg-pill" transition={{ type: "spring", stiffness: 500, damping: 38 }} />}
+            <Glyph size={17} weight={tab === id ? "fill" : "regular"} /><span>{label}</span>
+          </button>
+        ))}
+      </div>
 
-      <Section title="Appearance" />
-      <Row title="Theme"><Choice label="Theme" value={theme} options={[["System", "System"], ["Light", "Light"], ["Dark", "Dark"]]} set={(v) => set("theme_mode", v)} /></Row>
-      <Row title="Accent colour" detail="Synced with your phone when you sign in">
-        <div className="swatches" role="radiogroup" aria-label="Accent colour">
-          {Object.entries(ACCENTS).map(([a, colour]) => <button key={a} role="radio" aria-checked={accent === a} aria-label={a} title={a[0].toUpperCase() + a.slice(1)} className="swatch" style={{ "--swatch": colour } as CSSProperties} onClick={() => set("accent", a)} />)}
+      {tab === "look" && (
+        <div className="setting-list">
+          <Row icon={Palette} title="Theme" detail="System follows Windows">
+            <Choice label="Theme" value={theme} options={[["System", "System"], ["Light", "Light"], ["Dark", "Dark"]]} set={(v) => set("theme_mode", v)} />
+          </Row>
+          <div className="setting-row stack">
+            <span className="row-icon"><Drop size={18} /></span>
+            <div><b>Accent colour</b><i>Synced with your phone when you sign in</i></div>
+            <div className="swatches" role="radiogroup" aria-label="Accent colour">
+              {Object.entries(ACCENTS).map(([a, colour]) => <button key={a} role="radio" aria-checked={accent === a} aria-label={a} title={a[0].toUpperCase() + a.slice(1)} className="swatch" style={{ "--swatch": colour } as CSSProperties} onClick={() => set("accent", a)} />)}
+            </div>
+          </div>
+          <Row icon={UserCircle} title="Your name" detail={s.display_name ? `Home greets you as ${s.display_name}` : "For Home's greeting"}>
+            <Button onClick={() => void ask("Your name", "Name", s.display_name ?? "").then((n) => n !== null && set("display_name", n))}>{s.display_name ? "Change" : "Add"}</Button>
+          </Row>
         </div>
-      </Row>
-      <Row title="Your name" detail={s.display_name ? `Home greets you as ${s.display_name}` : "For Home's greeting"}>
-        <Button onClick={() => void ask("Your name", "Name", s.display_name ?? "").then((n) => n !== null && set("display_name", n))}>{s.display_name ? "Change" : "Add"}</Button>
-      </Row>
+      )}
 
-      <Section title="Playback" />
-      <button className="setting-row link" onClick={() => go({ page: "equalizer" })}>
-        <div><b>Equalizer</b><i>{s.eq_on === "on" ? s.eq_preset || "Custom" : "Off"}</i></div><Sliders size={20} /><CaretRight size={16} />
-      </button>
+      {tab === "playback" && (
+        <div className="setting-list">
+          <button className="setting-row link" onClick={() => go({ page: "equalizer" })}>
+            <span className="row-icon"><Sliders size={18} /></span>
+            <div><b>Equalizer</b><i>{s.eq_on === "on" ? s.eq_preset || "Custom" : "Off"}</i></div>
+            <CaretRight size={16} className="chev" />
+          </button>
+          <Row icon={AppWindow} title="Close button" detail="Keep playing from the tray, or quit Mero">
+            <Choice label="Close button" value={s.close_to_tray === "off" ? "off" : "on"} options={[["on", "Keep in tray"], ["off", "Quit"]]} set={(v) => set("close_to_tray", v)} />
+          </Row>
+        </div>
+      )}
 
-      <Section title="Window" />
-      <Row title="Close button" detail="Keep playing from the tray, or quit Mero">
-        <Choice label="Close button" value={s.close_to_tray === "off" ? "off" : "on"} options={[["on", "Keep in tray"], ["off", "Quit"]]} set={(v) => set("close_to_tray", v)} />
-      </Row>
+      {tab === "library" && (
+        <div className="setting-list">
+          <Row icon={MusicNotes} title="Add your own music" detail="MP3, M4A, FLAC, WAV, OGG and Opus files play from where they are">
+            <Button icon={MusicNotesPlus} onClick={() => void attempt(api.importMusic(false).then((n) => n && toast(`Added ${songs(n)}`)))}>Files</Button>
+            <Button icon={FolderOpen} onClick={() => void attempt(api.importMusic(true).then((n) => n && toast(`Added ${songs(n)}`)))}>Folder</Button>
+          </Row>
+          <Row icon={LinkSimple} title="Import a playlist" detail="Paste a YouTube or YouTube Music playlist address">
+            <Button onClick={() => void importPlaylist()}>Paste link</Button>
+          </Row>
+        </div>
+      )}
 
-      <Section title="Music on this PC" />
-      <Row title="Add your own music" detail="MP3, M4A, FLAC, WAV, OGG and Opus files play from where they are">
-        <Button icon={MusicNotesPlus} onClick={() => void attempt(api.importMusic(false).then((n) => n && toast(`Added ${songs(n)}`)))}>Files</Button>
-        <Button icon={FolderOpen} onClick={() => void attempt(api.importMusic(true).then((n) => n && toast(`Added ${songs(n)}`)))}>Folder</Button>
-      </Row>
+      {tab === "meroid" && <MeroIdSection />}
 
-      <Section title="About" />
-      <p className="about-text">Mero is free software under the GPL-3.0 licence. No ads, no sign-in with Google, and nothing about what you play leaves this PC unless you turn on sync.</p>
+      {tab === "about" && (
+        <div className="setting-list">
+          <Row icon={Info} title={`Mero ${version} for Windows`} detail="Free and ad-free, under the GPL-3.0 licence" />
+          <Row icon={ShieldCheck} title="Privacy" detail="No sign-in with Google. Nothing about what you play leaves this PC unless you turn on sync." />
+          <Row icon={Code} title="Source code" detail={SOURCE.replace("https://", "")}>
+            <Button icon={Copy} onClick={() => void attempt(navigator.clipboard.writeText(SOURCE), "Link copied")}>Copy link</Button>
+          </Row>
+        </div>
+      )}
     </div>
   );
 }
