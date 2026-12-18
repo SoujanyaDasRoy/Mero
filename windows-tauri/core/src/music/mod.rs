@@ -9,6 +9,7 @@ pub mod lyrics;
 pub mod models;
 pub mod parsers;
 pub mod radio;
+pub mod evaluate;
 pub mod recommender;
 mod visionos;
 pub mod ytdlp;

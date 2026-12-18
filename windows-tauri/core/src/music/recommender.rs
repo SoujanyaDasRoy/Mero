@@ -47,6 +47,23 @@ pub struct Taste {
 }
 
 /// Skips as a rate, not a count; the +3 is a prior so one data point proves little.
+/// How much one play says about this listener's taste (spec v2): chosen and heard past 80% = 1.0, auto-queued, a mix or listening
+/// along = 0.6; left before min(30 s, 25% of the song) = -0.3 when chosen (usually a wrong tap), -1.0 otherwise; anything in
+/// between half the heard weight; a restart adds 0.5; the whole halves every 30 days.
+pub fn play_weight(origin: &str, listened_ms: i64, duration_ms: i64, restarted: bool, age_days: f64) -> f64 {
+    let chosen = !matches!(origin, "AUTO_QUEUE" | "MIX" | "LISTEN_ALONG");
+    let heard_weight = if chosen { 1.0 } else { 0.6 };
+    let skip_line = if duration_ms > 0 { 30_000.min(duration_ms / 4) } else { 30_000 };
+    let base = if listened_ms < skip_line {
+        if chosen { -0.3 } else { -1.0 }
+    } else if duration_ms <= 0 || listened_ms * 5 >= duration_ms * 4 {
+        heard_weight
+    } else {
+        heard_weight / 2.0
+    };
+    (base + if restarted { 0.5 } else { 0.0 }) * 0.5f64.powf(age_days.max(0.0) / 30.0)
+}
+
 pub fn skip_rate(skips: u32, plays: u32) -> f64 {
     (skips as f64 / (plays as f64 + 3.)).clamp(0., 1.)
 }
@@ -161,7 +178,8 @@ pub fn spread_artists(songs: Vec<Song>) -> Vec<Song> {
 
 /// Per-song numbers from the play log (every device's) and likes, 180 days back.
 pub fn stats_from(library: &Library, now: i64) -> Vec<SongStats> {
-    let plays = library.plays_since(now - 180 * DAY_MS as i64).unwrap_or_default();
+    // only what had happened by `now`, so a replay of a past day sees that day's taste
+    let plays: Vec<_> = library.plays_since(now - 180 * DAY_MS as i64).unwrap_or_default().into_iter().filter(|p| p.started_at_ms < now).collect();
     let mut by_song: HashMap<String, (u32, i64, u32)> = HashMap::new();
     for p in &plays {
         let e = by_song.entry(p.track_id.clone()).or_default();
@@ -171,7 +189,7 @@ pub fn stats_from(library: &Library, now: i64) -> Vec<SongStats> {
             e.2 += 1;
         }
     }
-    let liked: HashMap<String, Song> = library.liked().unwrap_or_default().into_iter().map(|s| (s.id.clone(), s)).collect();
+    let liked: HashMap<String, Song> = library.liked_at().unwrap_or_default().into_iter().filter(|(_, at)| *at < now).map(|(s, _)| (s.id.clone(), s)).collect();
     let ids: HashSet<&String> = by_song.keys().chain(liked.keys()).collect();
     ids.into_iter()
         .filter_map(|id| {
@@ -185,7 +203,11 @@ pub fn stats_from(library: &Library, now: i64) -> Vec<SongStats> {
 
 /// Everything the queue needs to know about this listener's taste.
 pub fn taste_from(library: &Library, tau_days: f64, seeds: usize) -> Taste {
-    let now = now_ms();
+    taste_at(library, now_ms(), tau_days, seeds)
+}
+
+/// Taste as it was at `now`: only the plays and likes from before then.
+pub fn taste_at(library: &Library, now: i64, tau_days: f64, seeds: usize) -> Taste {
     let stats = stats_from(library, now);
     let mut t = Taste::default();
     for s in stats.iter().filter(|s| s.liked) {
@@ -210,7 +232,7 @@ pub fn taste_from(library: &Library, tau_days: f64, seeds: usize) -> Taste {
             t.last_played_at.insert(s.song.id.clone(), at);
         }
     }
-    t.recent = library.plays_since(0).unwrap_or_default().into_iter().take(RECENT_WINDOW).map(|p| p.track_id).collect();
+    t.recent = library.plays_since(0).unwrap_or_default().into_iter().filter(|p| p.started_at_ms < now).take(RECENT_WINDOW).map(|p| p.track_id).collect();
     t.seeds = taste_seeds(&stats, now, seeds, tau_days);
     t
 }
@@ -369,7 +391,7 @@ mod tests {
         }
         let play = |id: &str, at: i64, heard: i64| Play { track_id: id.into(), artist_key: "aa".into(), started_at_ms: at, listened_ms: heard, duration_ms: 200_000, origin: "USER_CHOSE".into(), restarted: false, device: Some("dev".into()) };
         l.add_plays(&[play("a", NOW - HOUR, 190_000), play("a", NOW - 2 * HOUR, 5_000), play("b", NOW - 3 * HOUR, 400)]).unwrap();
-        l.toggle_liked(&s("b")).unwrap();
+        l.set_liked("b", Some(NOW - HOUR)).unwrap(); // before NOW: stats as of NOW only know likes made by then
         let all: HashMap<String, SongStats> = stats_from(&l, NOW).into_iter().map(|s| (s.song.id.clone(), s)).collect();
         assert_eq!((all["a"].plays, all["a"].skips, all["a"].last_played_at), (2, 1, Some(NOW - HOUR))); // 5 s of a 200 s song
         assert!(all["b"].skips == 0 && all["b"].liked); // under a second: it was still loading

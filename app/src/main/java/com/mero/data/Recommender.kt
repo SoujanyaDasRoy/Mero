@@ -22,6 +22,24 @@ private const val DAY_MS = 86_400_000.0
 private const val HOUR_MS = 3_600_000.0
 
 /**
+ * How much one play says about this listener's taste (spec v2): chosen and heard past 80% = 1.0, auto-queued, a mix or
+ * listening along = 0.6; left before min(30 s, 25% of the song) = -0.3 when chosen (usually a wrong tap), -1.0 otherwise;
+ * anything in between half the heard weight; a restart adds 0.5; the whole halves every 30 days. Same as the Windows app:
+ * docs/recommender-vectors/play-weight.json.
+ */
+fun playWeight(origin: String, listenedMs: Long, durationMs: Long, restarted: Boolean, ageDays: Double): Double {
+    val chosen = origin !in setOf("AUTO_QUEUE", "MIX", "LISTEN_ALONG")
+    val heardWeight = if (chosen) 1.0 else 0.6
+    val skipLine = if (durationMs > 0) min(30_000L, durationMs / 4) else 30_000L
+    val base = when {
+        listenedMs < skipLine -> if (chosen) -0.3 else -1.0
+        durationMs <= 0 || listenedMs * 5 >= durationMs * 4 -> heardWeight
+        else -> heardWeight / 2.0
+    }
+    return (base + if (restarted) 0.5 else 0.0) * Math.pow(0.5, max(0.0, ageDays) / 30.0)
+}
+
+/**
  * Skips as a RATE, not a count. A favourite with 50 plays and 4 skips is fine; a song
  * started twice and skipped twice is not. The +3 is a prior so one data point proves little.
  */

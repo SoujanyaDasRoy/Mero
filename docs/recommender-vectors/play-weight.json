@@ -1,0 +1,17 @@
+{
+  "name": "play-weight",
+  "cases": [
+    { "note": "chosen, heard to the end", "in": { "origin": "USER_CHOSE", "listened_ms": 200000, "duration_ms": 210000, "restarted": false, "age_days": 0 }, "out": 1.0 },
+    { "note": "auto-queued, heard to the end", "in": { "origin": "AUTO_QUEUE", "listened_ms": 200000, "duration_ms": 210000, "restarted": false, "age_days": 0 }, "out": 0.6 },
+    { "note": "auto-queued, skipped at 10 s", "in": { "origin": "AUTO_QUEUE", "listened_ms": 10000, "duration_ms": 210000, "restarted": false, "age_days": 0 }, "out": -1.0 },
+    { "note": "chosen, skipped at 10 s: usually a wrong tap", "in": { "origin": "USER_CHOSE", "listened_ms": 10000, "duration_ms": 210000, "restarted": false, "age_days": 0 }, "out": -0.3 },
+    { "note": "chosen, heard, restarted", "in": { "origin": "USER_CHOSE", "listened_ms": 210000, "duration_ms": 210000, "restarted": true, "age_days": 0 }, "out": 1.5 },
+    { "note": "30-day half-life", "in": { "origin": "USER_CHOSE", "listened_ms": 210000, "duration_ms": 210000, "restarted": false, "age_days": 30 }, "out": 0.5 },
+    { "note": "length unknown: heard once past 30 s", "in": { "origin": "AUTO_QUEUE", "listened_ms": 40000, "duration_ms": 0, "restarted": false, "age_days": 0 }, "out": 0.6 },
+    { "note": "listening along weighs as auto-queued", "in": { "origin": "LISTEN_ALONG", "listened_ms": 210000, "duration_ms": 210000, "restarted": false, "age_days": 0 }, "out": 0.6 },
+    { "note": "a mix weighs as auto-queued", "in": { "origin": "MIX", "listened_ms": 5000, "duration_ms": 210000, "restarted": false, "age_days": 0 }, "out": -1.0 },
+    { "note": "half heard: half weight", "in": { "origin": "USER_CHOSE", "listened_ms": 100000, "duration_ms": 210000, "restarted": false, "age_days": 0 }, "out": 0.5 },
+    { "note": "a 60 s song left at 20 s is not a skip (25% is 15 s)", "in": { "origin": "AUTO_QUEUE", "listened_ms": 20000, "duration_ms": 60000, "restarted": false, "age_days": 0 }, "out": 0.3 },
+    { "note": "an unknown origin is the person's choice", "in": { "origin": "SOMETHING_NEW", "listened_ms": 210000, "duration_ms": 210000, "restarted": false, "age_days": 0 }, "out": 1.0 }
+  ]
+}

@@ -55,3 +55,12 @@ did not catch, or the engine passes ~1,500 lines.
 ## Out of scope
 
 Server-side models, collaborative filtering across friends (the server sees nothing readable, by design), audio analysis.
+
+## Results
+
+Replay: `cd windows-tauri/core && cargo run --example replay -- <copy of library.db> [--fetch] [--days N]`.
+
+- **2026-12-18, v1 baseline on this PC's library:** nothing to score. 11 chosen plays, none heard past 80%; 2 listen-along
+  plays; 6 likes. The phone holds the real history. It reaches this PC's library once the PC is signed in to the phone's
+  Mero ID (sync carries `plays`), and the replay can then score it. Until then each change is held by the shared vectors
+  and unit tests, not by the replay.
