@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { type ItemKind, type Lyrics, type Overview, type PlayerState, type QueueState, type Settings, type Source, api } from "./api";
 
@@ -27,6 +27,8 @@ export type LibraryTab = "playlists" | "all" | "liked" | "recent" | "most" | "do
 
 interface Ui {
   history: Route[];
+  /** Bumped by the reload button, to read the page again. */
+  reload: number;
   /** Pages stepped back from, so Forward can return to them; a new page clears it. */
   ahead: Route[];
   nowPlaying: boolean;
@@ -37,7 +39,7 @@ interface Ui {
 }
 
 export const useUi = create<Ui>(() => ({
-  history: [{ page: "home" }], ahead: [], nowPlaying: false, searching: false,
+  history: [{ page: "home" }], reload: 0, ahead: [], nowPlaying: false, searching: false,
   left: localStorage.getItem("panel_left") !== "false", right: localStorage.getItem("panel_right") !== "false",
 }));
 
@@ -110,6 +112,43 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): [T | undefi
     return () => { wanted = false; };
   }, [...deps, attempt]);
   return [value, () => setAttempt((a) => a + 1)];
+}
+
+/**
+ * A list that keeps coming: the first page, then more each time `more` is called (the end of the list scrolling into view).
+ * `items` is undefined while the first page loads, or `{ failed }` if it did not.
+ */
+export function useInfinite<T>(load: (token: string | null) => Promise<{ items: T[]; continuation: string | null }>, deps: unknown[], keyOf: (item: T) => string) {
+  const [items, setItems] = useState<T[] | undefined | { failed: string }>(undefined);
+  const [next, setNext] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const generation = useRef(0); // a newer search ignores what an older one still brings
+  useEffect(() => {
+    const mine = ++generation.current;
+    setItems(undefined); setNext(null); setBusy(false);
+    load(null).then(
+      (p) => { if (mine === generation.current) { setItems(p.items); setNext(p.continuation); } },
+      (e) => { if (mine === generation.current) setItems({ failed: typeof e === "string" ? e : "Something went wrong." }); },
+    );
+  }, [...deps, attempt]);
+  const more = useCallback(() => {
+    if (!next || busy || !Array.isArray(items)) return;
+    const mine = generation.current;
+    setBusy(true);
+    load(next).then(
+      (p) => {
+        if (mine !== generation.current) return;
+        const seen = new Set(items.map(keyOf));
+        const fresh = p.items.filter((i) => !seen.has(keyOf(i)));
+        setItems([...items, ...fresh]);
+        setNext(fresh.length ? p.continuation : null); // a page with nothing new is the end
+        setBusy(false);
+      },
+      () => { if (mine === generation.current) { setNext(null); setBusy(false); } }, // the list so far stays
+    );
+  }, [next, busy, items]);
+  return { items, more, hasMore: next !== null, busy, retry: () => setAttempt((a) => a + 1) };
 }
 
 export const failed = (v: unknown): v is { failed: string } => typeof v === "object" && v !== null && "failed" in v;

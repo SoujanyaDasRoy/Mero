@@ -72,6 +72,13 @@ pub struct CollectionPage {
     pub songs: Vec<Song>,
 }
 
+/// One page of search results, and where the next one is (none on the last).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SearchPage {
+    pub items: Vec<SearchItem>,
+    pub continuation: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RadioPage {
     pub songs: Vec<Song>,

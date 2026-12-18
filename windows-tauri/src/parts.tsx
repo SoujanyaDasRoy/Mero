@@ -1,6 +1,6 @@
 // The pieces every screen is built from: buttons, covers, cards, shelves, song rows and their menu, the dialog that asks for a name.
 import {
-  CaretLeft, CaretRight, Check, DotsThree, DownloadSimple, Heart, Link, ListPlus, MusicNotes, Play, Plus, Queue, ThumbsDown, Trash, type Icon,
+  CaretLeft, CaretRight, Check, DotsThree, DownloadSimple, Heart, Link, ListPlus, MusicNotes, Play, Plus, Queue, SpinnerGap, ThumbsDown, Trash, type Icon,
 } from "@phosphor-icons/react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ContextMenu, DropdownMenu } from "radix-ui";
@@ -257,6 +257,18 @@ export function SongRow({ song, onPlay, number, remove, actions, current }: Song
 export const ScrollRoot = createContext<HTMLElement | null>(null);
 
 /** A list of songs. Long ones only draw the rows that can be seen, so a 2,000-song library scrolls smoothly. */
+/** Under a list that keeps coming: loads the next page as it scrolls near, and says so while it does. */
+export function More({ more, hasMore, busy }: { more: () => void; hasMore: boolean; busy: boolean }) {
+  const mark = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!hasMore || busy || !mark.current) return;
+    const watch = new IntersectionObserver((seen) => seen[0].isIntersecting && more(), { rootMargin: "0px 0px 700px 0px" });
+    watch.observe(mark.current);
+    return () => watch.disconnect();
+  }, [hasMore, busy, more]);
+  return hasMore ? <div className="more" ref={mark}>{busy && <><SpinnerGap size={18} className="spin" /> Loading more…</>}</div> : null;
+}
+
 export function SongList({ songs, numbered, remove }: { songs: Song[]; numbered?: boolean; remove?: (s: Song) => MenuProps["remove"] }) {
   const root = useContext(ScrollRoot);
   const list = useRef<HTMLDivElement>(null);

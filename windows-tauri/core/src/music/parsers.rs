@@ -132,8 +132,17 @@ pub fn playlist_id(browse_id: &str) -> &str {
 }
 
 pub fn search_results(answer: &Value, kind: ItemKind) -> Vec<SearchItem> {
-    let rows = find(answer, "musicShelfRenderer").into_iter().flat_map(|s| items(s, "/contents")).filter_map(|c| c.get("musicResponsiveListItemRenderer"));
-    rows.filter_map(|row| item_from_row(row, kind)).collect()
+    search_page(answer, kind).items
+}
+
+/// A first page of results (rows under a shelf) or a later one (under a shelf continuation), with the token for the page after it.
+pub fn search_page(answer: &Value, kind: ItemKind) -> SearchPage {
+    let shelves = [find(answer, "musicShelfRenderer"), find(answer, "musicShelfContinuation")].concat();
+    let rows = shelves.iter().flat_map(|s| items(s, "/contents")).filter_map(|c| c.get("musicResponsiveListItemRenderer"));
+    let items = rows.filter_map(|row| item_from_row(row, kind)).collect();
+    let continuation = shelves.iter().find_map(|s| string(s, "/continuations/0/nextContinuationData/continuation").filter(|t| !t.is_empty()))
+        .or_else(|| find(answer, "continuationItemRenderer").iter().find_map(|n| string(n, "/continuationEndpoint/continuationCommand/token")));
+    SearchPage { items, continuation }
 }
 
 fn item_from_row(row: &Value, kind: ItemKind) -> Option<SearchItem> {
@@ -275,6 +284,26 @@ mod tests {
         assert!(first.thumbnail_url.as_ref().unwrap().starts_with("https://"));
         assert!(found.iter().all(|i| !i.title.is_empty()));
         assert_eq!(found[0].subtitle, format!("Coldplay · {}", clock(first.duration_sec)));
+    }
+
+    #[test]
+    fn search_pages_hand_over_a_token_and_later_pages_give_more_rows() {
+        let fix = fixture("search-songs.json");
+        // a first page names where its next page is
+        let first = json!({ "contents": { "sectionListRenderer": { "contents": [{ "musicShelfRenderer": { "contents": [], "continuations": [{ "nextContinuationData": { "continuation": "MORE1" } }] } }] } } });
+        assert_eq!(search_page(&first, ItemKind::Song).continuation.as_deref(), Some("MORE1"));
+        // a later page keeps its rows under musicShelfContinuation; the last one has no token
+        let shelf = find(&fix, "musicShelfRenderer")[0].clone();
+        let later = json!({ "continuationContents": { "musicShelfContinuation": { "contents": shelf["contents"], "continuations": [{ "nextContinuationData": { "continuation": "MORE2" } }] } } });
+        let page = search_page(&later, ItemKind::Song);
+        assert!(!page.items.is_empty());
+        assert_eq!(page.items, search_results(&json!({ "musicShelfRenderer": shelf }), ItemKind::Song));
+        assert_eq!(page.continuation.as_deref(), Some("MORE2"));
+        let last = json!({ "continuationContents": { "musicShelfContinuation": { "contents": [] } } });
+        assert_eq!(search_page(&last, ItemKind::Song).continuation, None);
+        // the newer shape: a continuation item at the end of the rows
+        let newer = json!({ "contents": [{ "continuationItemRenderer": { "continuationEndpoint": { "continuationCommand": { "token": "MORE3" } } } }] });
+        assert_eq!(search_page(&newer, ItemKind::Song).continuation.as_deref(), Some("MORE3"));
     }
 
     #[test]

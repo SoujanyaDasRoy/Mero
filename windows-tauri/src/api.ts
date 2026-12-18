@@ -12,6 +12,9 @@ export interface Song {
 
 export type ItemKind = "song" | "album" | "artist" | "playlist";
 
+/** One page of search results; `continuation` asks for the next (null on the last). */
+export interface SearchPage { items: SearchItem[]; continuation: string | null }
+
 export interface SearchItem {
   kind: ItemKind;
   id: string;
@@ -133,6 +136,7 @@ export const api = {
   setEq: (on: boolean, gains: number[], preamp: number, preset: string) => call<void>("set_eq", { on, gains, preamp, preset }),
 
   search: (query: string, kind: ItemKind) => call<SearchItem[]>("search", { query, kind }),
+  searchPage: (query: string, kind: ItemKind, continuation: string | null) => call<SearchPage>("search_page", { query, kind, continuation }),
   suggest: (input: string) => call<string[]>("suggest", { input }),
   radio: (videoId: string) => call<Song[]>("radio", { videoId }),
   artist: (id: string) => call<ArtistPage>("artist", { id }),

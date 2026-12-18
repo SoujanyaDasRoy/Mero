@@ -137,6 +137,7 @@ fn main() {
             commands::set_eq,
             commands::auto_preamp,
             commands::search,
+            commands::search_page,
             commands::suggest,
             commands::radio,
             commands::artist,

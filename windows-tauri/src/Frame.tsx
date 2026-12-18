@@ -1,13 +1,16 @@
 // The parts that are always there: the top bar (which is also the window's title bar) and the player bar. The side panels are in Panels.tsx.
 import {
-  ArrowClockwise, Headphones, CaretLeft, CaretRight, CaretUp, MagnifyingGlass, Minus, Pause, Play, Queue, Repeat, RepeatOnce, Shuffle, SidebarSimple, SkipBack, SkipForward, SpeakerHigh, SpeakerSlash,
+  ArrowClockwise, CaretDown, Headphones, Plus, CaretLeft, CaretRight, CaretUp, Minus, Pause, Play, Queue, Repeat, RepeatOnce, Shuffle, ShareNetwork, Sidebar, SkipBack, SkipForward, SpeakerHigh, SpeakerSlash,
   SpinnerGap, Square, X,
 } from "@phosphor-icons/react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useRef, useState } from "react";
 import { api } from "./api";
 import tile from "./assets/mero_tile.png";
-import { Cover, IconButton, LikeButton, Marquee, Slider } from "./parts";
+import { DropdownMenu } from "radix-ui";
+import { toast } from "sonner";
+import { Cover, IconButton, LikeButton, Marquee, Slider, newPlaylistWith } from "./parts";
+import { SearchBox } from "./SearchBox";
 import { useFriends } from "./Friends";
 import { toggleLeft, toggleRight } from "./Panels";
 import { back, clock, forward, go, usePlayer, usePosition, useUi } from "./state";
@@ -29,37 +32,52 @@ const TITLES: Record<string, string> = {
 };
 
 /**
- * The top bar, laid out like Safari's toolbar: the sidebar button and a joined Back / Forward pair on the left, one wide
- * field in the middle that names where you are and becomes search when you reach for it, and the Now panel button on the
- * right. Plain icons, no boxes. The panel buttons never move or vanish, folded or open.
+ * The top bar, copied from Safari's toolbar: the sidebar button with its menu and the Back / Forward pair on the left, one
+ * rounded field in the middle (which is also the search), and on the right Share, New playlist and the Now panel. Plain
+ * icons in soft pills. The panel buttons never move or vanish, folded or open.
  */
 export function TopBar() {
   const { left, right, history, ahead } = useUi();
   const here = history.at(-1)!;
   const title = here.page === "search" ? `“${here.query}”` : TITLES[here.page] ?? "Mero";
-  const word = (on: boolean, what: string) => `${on ? "Fold" : "Open"} the ${what} panel`;
+  const song = usePlayer((p) => p.song);
+  const share = async () => {
+    if (!song) return toast("Play a song to share it");
+    await navigator.clipboard.writeText(`https://music.youtube.com/watch?v=${song.id}`);
+    toast(`Copied the link to ${song.title}`);
+  };
   return (
     <header className="top-bar" data-tauri-drag-region>
       <div className="tb-side" data-tauri-drag-region>
         <img className="brand-tile" src={tile} alt="Mero" draggable={false} data-tauri-drag-region />
-        <button className="tb-icon" aria-pressed={left} aria-label={word(left, "left")} title={word(left, "left")} onClick={toggleLeft}>
-          <SidebarSimple size={20} weight={left ? "duotone" : "regular"} />
-        </button>
-        <div className="tb-pair">
-          <button aria-label="Back (Alt Left)" title="Back (Alt Left)" onClick={back} disabled={history.length < 2}><CaretLeft size={17} weight="bold" /></button>
-          <button aria-label="Forward (Alt Right)" title="Forward (Alt Right)" onClick={forward} disabled={!ahead.length}><CaretRight size={17} weight="bold" /></button>
+        <div className="tb-pill">
+          <button className="tb-icon" aria-pressed={left} aria-label={left ? "Fold the left panel" : "Open the left panel"} title={left ? "Fold the left panel" : "Open the left panel"} onClick={toggleLeft}>
+            <Sidebar size={20} weight={left ? "duotone" : "regular"} />
+          </button>
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger className="tb-chevron" aria-label="Panels"><CaretDown size={12} weight="bold" /></DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content className="menu" align="start" sideOffset={8}>
+                <DropdownMenu.Item className="menu-item" onSelect={toggleLeft}>{left ? "Fold the left panel" : "Open the left panel"}</DropdownMenu.Item>
+                <DropdownMenu.Item className="menu-item" onSelect={toggleRight}>{right ? "Hide the Now panel" : "Show the Now panel"}</DropdownMenu.Item>
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
+        </div>
+        <div className="tb-pill">
+          <button className="tb-icon" aria-label="Back (Alt Left)" title="Back (Alt Left)" onClick={back} disabled={history.length < 2}><CaretLeft size={17} weight="bold" /></button>
+          <button className="tb-icon" aria-label="Forward (Alt Right)" title="Forward (Alt Right)" onClick={forward} disabled={!ahead.length}><CaretRight size={17} weight="bold" /></button>
         </div>
       </div>
-      <button className="search-field" onClick={() => useUi.setState({ searching: true })} aria-label="Search">
-        <MagnifyingGlass size={15} />
-        <span className="here">{title}</span>
-        <span className="ask">Search songs, artists, albums</span>
-        <kbd>Ctrl K</kbd>
-      </button>
+      <SearchBox title={title} />
       <div className="tb-side end" data-tauri-drag-region>
-        <button className="tb-icon" aria-pressed={right} aria-label={right ? "Hide the Now panel" : "Show the Now panel"} title={right ? "Hide the Now panel" : "Show the Now panel"} onClick={toggleRight}>
-          <SidebarSimple size={20} weight={right ? "duotone" : "regular"} className="mirror" />
-        </button>
+        <div className="tb-pill">
+          <button className="tb-icon" aria-label="Share the playing song" title="Copy a link to the playing song" onClick={() => void share()}><ShareNetwork size={19} /></button>
+          <button className="tb-icon" aria-label="New playlist" title="New playlist" onClick={() => void newPlaylistWith([])}><Plus size={19} /></button>
+          <button className="tb-icon" aria-pressed={right} aria-label={right ? "Hide the Now panel" : "Show the Now panel"} title={right ? "Hide the Now panel" : "Show the Now panel"} onClick={toggleRight}>
+            <Sidebar size={20} weight={right ? "duotone" : "regular"} className="mirror" />
+          </button>
+        </div>
       </div>
     </header>
   );

@@ -9,7 +9,6 @@ import { Home } from "./Home";
 import { Collection, Library, openPasted } from "./Library";
 import { Backdrop, NowPlaying, type Tab } from "./NowPlaying";
 import { Guard, QuestionDialog, ScrollRoot } from "./parts";
-import { QuickSearch } from "./QuickSearch";
 import { Equalizer, Settings } from "./Settings";
 import { Friends } from "./Friends";
 import { Popups } from "./Popups";
@@ -78,7 +77,7 @@ function Ambient() {
 }
 
 export function App() {
-  const { history, nowPlaying, searching, left, right } = useUi();
+  const { history, nowPlaying, left, right, reload } = useUi();
   const still = useReducedMotion();
   const route = history.at(-1)!;
   const [tab, setTab] = useState<Tab>("lyrics");
@@ -91,13 +90,13 @@ export function App() {
   return (
     <>
       <Ambient />
-      <div className="frame" data-left={left ? "open" : "rail"} data-right={right ? "open" : "closed"} inert={covered || searching}>
+      <div className="frame" data-left={left ? "open" : "rail"} data-right={right ? "open" : "closed"} inert={covered}>
         <TopBar />
         <LeftPanel />
         <AnimatePresence mode="wait" initial={false}>
           <motion.main
             className="page panel"
-            key={`${history.length}-${JSON.stringify(route)}`}
+            key={`${history.length}-${JSON.stringify(route)}-${reload}`}
             ref={setScroller}
             initial={still ? false : { opacity: 0, y: 10, filter: "blur(4px)" }}
             animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
@@ -111,7 +110,6 @@ export function App() {
         <PlayerBar showQueue={() => { setTab("queue"); useUi.setState({ nowPlaying: true }); }} />
       </div>
       {covered && <Guard><NowPlaying tab={tab} setTab={setTab} /></Guard>}
-      {searching && <Guard><QuickSearch /></Guard>}
       <WindowButtons />
       <Popups />
       <QuestionDialog />

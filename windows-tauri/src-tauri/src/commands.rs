@@ -7,7 +7,7 @@ use mero_core::{
         innertube::YtError,
         links::parse_link,
         lyrics::Lyrics,
-        models::{ArtistPage, CollectionPage, ItemKind, SearchItem, Song},
+        models::{ArtistPage, CollectionPage, ItemKind, SearchItem, SearchPage, Song},
     },
     playback::{
         engine::{PlayerState, QueueState},
@@ -145,6 +145,11 @@ pub fn auto_preamp(gains: [f32; BANDS]) -> f64 {
 #[tauri::command]
 pub async fn search(mero: App<'_>, query: String, kind: ItemKind) -> Answer<Vec<SearchItem>> {
     Ok(mero.yt.search(&query, kind).await?)
+}
+
+#[tauri::command]
+pub async fn search_page(mero: App<'_>, query: String, kind: ItemKind, continuation: Option<String>) -> Answer<SearchPage> {
+    Ok(mero.yt.search_page(&query, kind, continuation.as_deref()).await?)
 }
 
 #[tauri::command]

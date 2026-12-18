@@ -67,13 +67,22 @@ impl InnerTube {
     }
 
     pub async fn search(&self, query: &str, kind: ItemKind) -> Result<Vec<SearchItem>, YtError> {
+        Ok(self.search_page(query, kind, None).await?.items)
+    }
+
+    /// A page of results; pass the last page's continuation for the next one.
+    pub async fn search_page(&self, query: &str, kind: ItemKind, continuation: Option<&str>) -> Result<SearchPage, YtError> {
+        if let Some(token) = continuation {
+            let query = [("ctoken", token), ("continuation", token), ("type", "next")];
+            return Ok(parsers::search_page(&self.post("search", json!({}), &query).await?, kind));
+        }
         let filter = match kind {
             ItemKind::Song => "EgWKAQIIAWoKEAkQBRAKEAMQBA==",
             ItemKind::Album => "EgWKAQIYAWoKEAkQChAFEAMQBA==",
             ItemKind::Artist => "EgWKAQIgAWoKEAkQChAFEAMQBA==",
             ItemKind::Playlist => "EgeKAQQoADgBagwQDhAKEAMQBRAJEAQ=",
         };
-        Ok(parsers::search_results(&self.post("search", json!({ "query": query, "params": filter }), &[]).await?, kind))
+        Ok(parsers::search_page(&self.post("search", json!({ "query": query, "params": filter }), &[]).await?, kind))
     }
 
     pub async fn suggest(&self, input: &str) -> Result<Vec<String>, YtError> {
