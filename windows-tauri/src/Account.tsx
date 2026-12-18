@@ -1,5 +1,5 @@
 // Mero ID in Settings: bring the phone's library here, keep this PC in step, and see the devices signed in.
-import { ArrowsClockwise, CaretRight, DeviceMobile, Devices as DevicesIcon, Eye, EyeSlash, Key, Password, SignOut } from "@phosphor-icons/react";
+import { ArrowsClockwise, CaretRight, Copy, DeviceMobile, Devices as DevicesIcon, Eye, EyeSlash, Key, Password, SignOut } from "@phosphor-icons/react";
 import { listen } from "@tauri-apps/api/event";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -190,31 +190,44 @@ export function MeroIdSection() {
   return (
     <>
       <Section title="Mero ID" subtitle="Likes, playlists, history and your theme, the same on your phone and this PC" />
-      <div className="id-card">
-        <span className="avatar big">{(s.username ?? "M")[0].toUpperCase()}</span>
-        <div><b>{s.state === "on" ? (s.username ? `@${s.username}` : "Your Mero ID") : "Mero ID"}</b><i><span className="dot" data-state={s.syncing ? "busy" : s.lastError || s.state !== "on" ? "off" : "ok"} />{status}</i></div>
+      <div className="id-hero">
+        <span className="avatar xl">{(s.username ?? "M")[0].toUpperCase()}</span>
+        <div className="id-who">
+          <b>{s.state === "on" ? (s.username ? `@${s.username}` : "Your Mero ID") : "Mero ID"}</b>
+          <span className="id-status" data-state={s.syncing ? "busy" : s.lastError || s.state !== "on" ? "off" : "ok"}><span className="dot" />{status}</span>
+        </div>
         {s.state === "on" && <Button icon={ArrowsClockwise} onClick={() => void attempt(api.idSyncNow(), "Synced")} disabled={s.syncing || !s.allowed}>Sync now</Button>}
         {s.state === "off" && <Button kind="primary" onClick={() => void attempt(api.idTurnOn(), "Sync is on")} disabled={!s.allowed}>Turn on sync</Button>}
       </div>
-      <div className="id-ways">
-        <p>Use Mero on your phone? Log in here with the same Mero ID and everything comes over. Nothing on this PC is lost: the two libraries are put together.</p>
-        <div className="id-buttons">
-          <Button icon={DeviceMobile} kind="primary" onClick={() => setOpen("phone")} disabled={!s.allowed}>Log in with your phone</Button>
-          <Button icon={Password} onClick={() => setOpen("pin")} disabled={!s.allowed}>Username and password</Button>
-          <Button icon={Key} onClick={() => setOpen("code")} disabled={!s.allowed}>Recovery code</Button>
-        </div>
+
+      <h3 className="id-label">{s.state === "on" ? "Log in as a different Mero ID" : "Bring your library over"}</h3>
+      <div className="id-tiles">
+        <button className="id-tile" onClick={() => setOpen("phone")} disabled={!s.allowed}><span className="row-icon"><DeviceMobile size={20} /></span><b>With your phone</b><i>Approve this PC from Mero on your phone</i></button>
+        <button className="id-tile" onClick={() => setOpen("pin")} disabled={!s.allowed}><span className="row-icon"><Password size={20} /></span><b>Username and password</b><i>The ones you chose in Mero</i></button>
+        <button className="id-tile" onClick={() => setOpen("code")} disabled={!s.allowed}><span className="row-icon"><Key size={20} /></span><b>Recovery code</b><i>If you forgot your password</i></button>
       </div>
+      <p className="hint id-note">Your libraries are put together, so nothing on this PC is lost.</p>
+
       {s.state === "on" && (<>
+        <Section title="Your account" />
         <div className="setting-list">
           <button className="setting-row link" onClick={() => setOpen("setpin")}><span className="row-icon"><Password size={18} /></span><div><b>{s.username ? "Change username or password" : "Choose a username and password"}</b><i>{s.username ? `You are @${s.username}` : "So friends can find you, and you can log in anywhere without your phone"}</i></div><CaretRight size={16} className="chev" /></button>
           <button className="setting-row link" onClick={() => setOpen("devices")}><span className="row-icon"><DevicesIcon size={18} /></span><div><b>Devices</b><i>Where this Mero ID is signed in</i></div><CaretRight size={16} className="chev" /></button>
-          <button className="setting-row link" onClick={() => void api.idRecoveryCode().then(setCode)}><span className="row-icon"><Key size={18} /></span>
-            <div><b>Recovery code</b><i>{code ? <span className="mono selectable">{code}</span> : "Show it. Anyone with it can open your library, so keep it private."}</i></div>
+          <button className="setting-row link" onClick={() => (code ? setCode(null) : void api.idRecoveryCode().then(setCode))}><span className="row-icon"><Key size={18} /></span>
+            <div><b>Recovery code</b><i>{code ? "Anyone with it can open your library, so keep it private." : "Show it, to get back in if you forget your password."}</i></div>
+            <span className="chev id-reveal">{code ? "Hide" : "Show"}</span>
           </button>
+          {code && (
+            <div className="id-code">
+              <span className="mono selectable">{code}</span>
+              <Button icon={Copy} onClick={() => void attempt(navigator.clipboard.writeText(code), "Recovery code copied")}>Copy</Button>
+            </div>
+          )}
         </div>
+        <Section title="Sync" />
         <div className="setting-list">
           <button className="setting-row link danger" onClick={() => { if (confirm("Turn off sync? This deletes the synced copy of your library and signs out every device. Your library on this PC stays.")) void attempt(api.idTurnOff().then(refresh), "Sync is off"); }}>
-            <span className="row-icon"><SignOut size={18} /></span><div><b>Turn off sync</b><i>Deletes the synced copy. Your library here stays.</i></div>
+            <span className="row-icon"><SignOut size={18} /></span><div><b>Turn off sync</b><i>Deletes the synced copy and signs out every device. Your library here stays.</i></div>
           </button>
         </div>
       </>)}
