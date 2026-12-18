@@ -27,6 +27,8 @@ export type LibraryTab = "playlists" | "all" | "liked" | "recent" | "most" | "do
 
 interface Ui {
   history: Route[];
+  /** Pages stepped back from, so Forward can return to them; a new page clears it. */
+  ahead: Route[];
   nowPlaying: boolean;
   searching: boolean;
   /** The side panels open (true) or folded to a rail; remembered between runs. */
@@ -35,7 +37,7 @@ interface Ui {
 }
 
 export const useUi = create<Ui>(() => ({
-  history: [{ page: "home" }], nowPlaying: false, searching: false,
+  history: [{ page: "home" }], ahead: [], nowPlaying: false, searching: false,
   left: localStorage.getItem("panel_left") !== "false", right: localStorage.getItem("panel_right") !== "false",
 }));
 
@@ -44,13 +46,17 @@ export const route = () => useUi.getState().history.at(-1)!;
 /** A main page from the sidebar starts a fresh trail; anything else goes on top of the one there is. */
 export function go(to: Route) {
   const main = ["home", "library", "friends", "settings"].includes(to.page) && !("tab" in to && to.tab);
-  useUi.setState((u) => ({ history: main ? [to] : [...u.history, to].slice(-30), nowPlaying: false, searching: false }));
+  useUi.setState((u) => ({ history: main ? [to] : [...u.history, to].slice(-30), ahead: [], nowPlaying: false, searching: false }));
 }
 
 /** Replaces the page without adding a step, for a page changing its own view (a Library tab). */
 export const swap = (to: Route) => useUi.setState((u) => ({ history: [...u.history.slice(0, -1), to] }));
 
-export const back = () => useUi.setState((u) => ({ history: u.history.length > 1 ? u.history.slice(0, -1) : u.history, nowPlaying: false }));
+export const back = () => useUi.setState((u) => u.history.length > 1
+  ? { history: u.history.slice(0, -1), ahead: [...u.ahead, u.history.at(-1)!], nowPlaying: false } : {});
+
+export const forward = () => useUi.setState((u) => u.ahead.length
+  ? { history: [...u.history, u.ahead.at(-1)!], ahead: u.ahead.slice(0, -1), nowPlaying: false } : {});
 
 export async function refreshLibrary() {
   const o = await api.library();

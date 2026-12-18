@@ -13,7 +13,7 @@ import { QuickSearch } from "./QuickSearch";
 import { Equalizer, Settings } from "./Settings";
 import { Friends } from "./Friends";
 import { Popups } from "./Popups";
-import { type Route, art, back, usePlayer, useSettings, useUi } from "./state";
+import { type Route, art, back, forward, usePlayer, useSettings, useUi } from "./state";
 
 /** Space plays and pauses (unless typing); Ctrl+arrows skip; Ctrl+K or Ctrl+F searches; Alt+Left goes back; Escape closes what is on top. */
 function useShortcuts() {
@@ -24,6 +24,7 @@ function useShortcuts() {
       const act = e.ctrlKey
         ? { ArrowRight: api.next, ArrowLeft: api.previous, k: () => useUi.setState({ searching: !ui.searching }), f: () => useUi.setState({ searching: true }) }[e.key]
         : e.altKey && e.key === "ArrowLeft" ? back
+        : e.altKey && e.key === "ArrowRight" ? forward
         : e.key === " " && !typing ? api.toggle
         : e.key === "Escape" && ui.nowPlaying && !document.querySelector("dialog[open], [role=menu]") ? () => useUi.setState({ nowPlaying: false })
         : undefined;
@@ -37,7 +38,7 @@ function useShortcuts() {
       if (!(e.target as HTMLElement).matches("input, textarea") && /youtu\.?be|\/[gf]\/[A-Za-z0-9]{8}/.test(text)) void openPasted(text);
     };
     // the mouse's back button
-    const mouse = (e: MouseEvent) => { if (e.button === 3) { e.preventDefault(); back(); } };
+    const mouse = (e: MouseEvent) => { if (e.button === 3) { e.preventDefault(); back(); } else if (e.button === 4) { e.preventDefault(); forward(); } };
     addEventListener("keydown", key, true); // capture: Space gets here before a focused button would take it
     addEventListener("paste", paste);
     addEventListener("mouseup", mouse);

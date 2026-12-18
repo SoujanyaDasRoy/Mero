@@ -1,4 +1,5 @@
 // The Library (what the person has kept) and the Collection page (any list of songs: an album, a playlist, Liked songs).
+import { motion } from "motion/react";
 import {
   ArrowsClockwise, BookmarkSimple, DotsThree, SignOut, UsersThree, DownloadSimple, FolderOpen, Heart, Image, LinkSimple, ListPlus, MusicNotesPlus, PencilSimple, Play, Plus, Queue, Shuffle, Sparkle, Trash,
 } from "@phosphor-icons/react";
@@ -61,7 +62,8 @@ export function Library({ tab = "playlists" }: { tab?: LibraryTab }) {
       <div className="segmented" role="tablist" aria-label="Library">
         {TABS.map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} onClick={() => swap({ page: "library", tab: id })}>
-            {label}{COUNT_OF[id] !== undefined && counts[COUNT_OF[id]] > 0 && <small>{counts[COUNT_OF[id]]}</small>}
+            {tab === id && <motion.span layoutId="seg-library" className="seg-pill" transition={{ type: "spring", stiffness: 500, damping: 38 }} />}
+            <span>{label}</span>{COUNT_OF[id] !== undefined && counts[COUNT_OF[id]] > 0 && <small>{counts[COUNT_OF[id]]}</small>}
           </button>
         ))}
       </div>

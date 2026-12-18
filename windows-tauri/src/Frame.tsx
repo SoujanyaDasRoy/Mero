@@ -1,6 +1,6 @@
 // The parts that are always there: the top bar (which is also the window's title bar) and the player bar. The side panels are in Panels.tsx.
 import {
-  ArrowClockwise, ArrowLeft, Headphones, CaretUp, MagnifyingGlass, Minus, Pause, Play, Queue, Repeat, RepeatOnce, Shuffle, SidebarSimple, SkipBack, SkipForward, SpeakerHigh, SpeakerSlash,
+  ArrowClockwise, Headphones, CaretLeft, CaretRight, CaretUp, MagnifyingGlass, Minus, Pause, Play, Queue, Repeat, RepeatOnce, Shuffle, SidebarSimple, SkipBack, SkipForward, SpeakerHigh, SpeakerSlash,
   SpinnerGap, Square, X,
 } from "@phosphor-icons/react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -10,7 +10,7 @@ import tile from "./assets/mero_tile.png";
 import { Cover, IconButton, LikeButton, Marquee, Slider } from "./parts";
 import { useFriends } from "./Friends";
 import { toggleLeft, toggleRight } from "./Panels";
-import { back, clock, go, usePlayer, usePosition, useUi } from "./state";
+import { back, clock, forward, go, usePlayer, usePosition, useUi } from "./state";
 
 export function WindowButtons() {
   const w = getCurrentWindow();
@@ -23,46 +23,46 @@ export function WindowButtons() {
   );
 }
 
+const TITLES: Record<string, string> = {
+  home: "Home", library: "Library", friends: "Friends", settings: "Settings", equalizer: "Equalizer",
+  collection: "Playlist", artist: "Artist",
+};
+
 /**
- * The top bar sits on the same columns as the panels below it: Mero, the left panel button and Back in one box over the left
- * panel, search over the page, and the Now button over the panel it controls. The panel buttons never move or disappear, whether their panel is open or folded, so they are always
- * where they were last seen.
+ * The top bar, laid out like Safari's toolbar: the sidebar button and a joined Back / Forward pair on the left, one wide
+ * field in the middle that names where you are and becomes search when you reach for it, and the Now panel button on the
+ * right. Plain icons, no boxes. The panel buttons never move or vanish, folded or open.
  */
 export function TopBar() {
-  const { left, right } = useUi();
+  const { left, right, history, ahead } = useUi();
+  const here = history.at(-1)!;
+  const title = here.page === "search" ? `“${here.query}”` : TITLES[here.page] ?? "Mero";
+  const word = (on: boolean, what: string) => `${on ? "Fold" : "Open"} the ${what} panel`;
   return (
     <header className="top-bar" data-tauri-drag-region>
       <div className="tb-side" data-tauri-drag-region>
-        <div className="tb-box">
-          <div className="brand" data-tauri-drag-region>
-            <img className="brand-tile" src={tile} alt="" draggable={false} />
-            <span>Mero</span>
-          </div>
-          <span className="tb-line" aria-hidden />
-          <button className="tb-button" aria-pressed={left} aria-label={left ? "Fold the left panel" : "Open the left panel"} title={left ? "Fold the left panel" : "Open the left panel"} onClick={toggleLeft}>
-            <SidebarSimple size={18} weight={left ? "duotone" : "regular"} />
-          </button>
-          <span className="tb-line" aria-hidden />
-          <BackButton />
+        <img className="brand-tile" src={tile} alt="Mero" draggable={false} data-tauri-drag-region />
+        <button className="tb-icon" aria-pressed={left} aria-label={word(left, "left")} title={word(left, "left")} onClick={toggleLeft}>
+          <SidebarSimple size={20} weight={left ? "duotone" : "regular"} />
+        </button>
+        <div className="tb-pair">
+          <button aria-label="Back (Alt Left)" title="Back (Alt Left)" onClick={back} disabled={history.length < 2}><CaretLeft size={17} weight="bold" /></button>
+          <button aria-label="Forward (Alt Right)" title="Forward (Alt Right)" onClick={forward} disabled={!ahead.length}><CaretRight size={17} weight="bold" /></button>
         </div>
       </div>
-      <button className="search-field" onClick={() => useUi.setState({ searching: true })}>
-        <MagnifyingGlass size={16} /><span>Search songs, artists, albums</span><kbd>Ctrl K</kbd>
+      <button className="search-field" onClick={() => useUi.setState({ searching: true })} aria-label="Search">
+        <MagnifyingGlass size={15} />
+        <span className="here">{title}</span>
+        <span className="ask">Search songs, artists, albums</span>
+        <kbd>Ctrl K</kbd>
       </button>
       <div className="tb-side end" data-tauri-drag-region>
-        <div className="tb-box">
-          <button className="tb-button labelled" aria-pressed={right} aria-label={right ? "Hide the Now panel" : "Show the Now panel"} title={right ? "Hide the Now panel" : "Show the Now panel"} onClick={toggleRight}>
-            <span>Now</span><SidebarSimple size={18} weight={right ? "duotone" : "regular"} className="mirror" />
-          </button>
-        </div>
+        <button className="tb-icon" aria-pressed={right} aria-label={right ? "Hide the Now panel" : "Show the Now panel"} title={right ? "Hide the Now panel" : "Show the Now panel"} onClick={toggleRight}>
+          <SidebarSimple size={20} weight={right ? "duotone" : "regular"} className="mirror" />
+        </button>
       </div>
     </header>
   );
-}
-
-function BackButton() {
-  const can = useUi((u) => u.history.length > 1);
-  return <button className="tb-button" aria-label="Back (Alt Left)" title="Back (Alt Left)" onClick={back} disabled={!can}><ArrowLeft size={18} /></button>;
 }
 
 /** Previous, play and next, with shuffle and repeat around them. The same on the bar and in Now Playing. */

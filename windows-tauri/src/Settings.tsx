@@ -1,4 +1,5 @@
 // Settings and the Equalizer. What sync carries between devices (theme, accent, name) is kept as the phone keeps it.
+import { motion } from "motion/react";
 import { CaretRight, FileArrowUp, FolderOpen, MusicNotesPlus, Sliders } from "@phosphor-icons/react";
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -17,7 +18,12 @@ function Row({ title, detail, children }: { title: string; detail?: string; chil
 function Choice<T extends string>({ label, value, options, set }: { label: string; value: T; options: [T, string][]; set: (v: T) => void }) {
   return (
     <div className="segmented small" role="radiogroup" aria-label={label}>
-      {options.map(([v, text]) => <button key={v} role="radio" aria-checked={value === v} onClick={() => set(v)}>{text}</button>)}
+      {options.map(([v, text]) => (
+        <button key={v} role="radio" aria-checked={value === v} onClick={() => set(v)}>
+          {value === v && <motion.span layoutId={`seg-${label}`} className="seg-pill" transition={{ type: "spring", stiffness: 500, damping: 38 }} />}
+          <span>{text}</span>
+        </button>
+      ))}
     </div>
   );
 }
