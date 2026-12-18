@@ -1,0 +1,168 @@
+// The two side panels of the three-panel window (after NotebookLM's sources | work | studio): the left one is where to go and
+// what is yours (pages, playlists, you); the right one is what is happening (the song, what comes next, friends playing now).
+// Each folds to a narrow rail.
+import {
+  ArrowSquareOut, Books, GearSix, Headphones, Heart, House, MagnifyingGlass, MusicNotes, Play, Plus, SidebarSimple, UsersThree, type Icon,
+} from "@phosphor-icons/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useState } from "react";
+import { api } from "./api";
+import { live, useFriends, useWaiting } from "./Friends";
+import { Cover, IconButton, LikeButton, Marquee, attempt, newPlaylistWith } from "./parts";
+import { type Route, art, go, songs as count, useLibrary, usePlayer, useQueue, useUi } from "./state";
+
+type Page = "home" | "library" | "friends" | "settings";
+const PAGES: [Page, string, Icon][] = [["home", "Home", House], ["library", "Library", Books], ["friends", "Friends", UsersThree]];
+
+export const toggleLeft = () => useUi.setState((u) => { localStorage.setItem("panel_left", String(!u.left)); return { left: !u.left }; });
+export const toggleRight = () => useUi.setState((u) => { localStorage.setItem("panel_right", String(!u.right)); return { right: !u.right }; });
+
+function NavRow({ page, label, icon: Glyph }: { page: Page; label: string; icon: Icon }) {
+  const active = useUi((u) => u.history[0].page === page);
+  const waiting = useWaiting();
+  const still = useReducedMotion();
+  return (
+    <button className="nav-row" aria-current={active ? "page" : undefined} title={label} onClick={() => go({ page } as Route)}>
+      {active && <motion.span className="nav-pill" layoutId={still ? undefined : "nav-pill"} transition={{ type: "spring", stiffness: 500, damping: 38 }} />}
+      <span className="nav-icon"><Glyph size={22} weight={active ? "fill" : "regular"} /></span>
+      <span className="nav-label">{label}</span>
+      {page === "friends" && waiting > 0 && <span className="badge" aria-label={`${waiting} waiting`}>{waiting}</span>}
+    </button>
+  );
+}
+
+/** Your playlists: Liked songs first, then yours, then smart ones; a filter once there are many. */
+function Playlists() {
+  const { playlists, counts } = useLibrary();
+  const [filter, setFilter] = useState("");
+  const open = useUi((u) => { const r = u.history.at(-1)!; return r.page === "collection" && "id" in r.source ? r.source.id : r.page === "collection" ? r.source.kind : null; });
+  const shown = playlists.filter((p) => p.name.toLowerCase().includes(filter.trim().toLowerCase()));
+  const play = (source: Parameters<typeof api.songs>[0]) => void attempt(api.songs(source).then(async (s) => { if (s.length) await api.play(s); }));
+  return (
+    <section className="playlists" aria-label="Playlists">
+      <header>
+        <span>Your music</span>
+        <IconButton icon={Plus} label="New playlist" size={16} onClick={() => void newPlaylistWith([])} />
+      </header>
+      {playlists.length > 6 && (
+        <label className="filter"><MagnifyingGlass size={14} /><input placeholder="Find a playlist" value={filter} onChange={(e) => setFilter(e.currentTarget.value)} aria-label="Find a playlist" /></label>
+      )}
+      <div className="playlist-list">
+        <button className="playlist-row" aria-current={open === "liked" ? "page" : undefined} title="Liked songs" onClick={() => go({ page: "collection", source: { kind: "liked" } })}>
+          <span className="playlist-art liked"><Heart size={18} weight="fill" /></span>
+          <span className="playlist-words"><b>Liked songs</b><i>{count(counts[1])}</i></span>
+          <span className="playlist-play" role="button" aria-label="Play Liked songs" onClick={(e) => { e.stopPropagation(); play({ kind: "liked" }); }}><Play size={14} weight="fill" /></span>
+        </button>
+        {shown.map((p) => (
+          <button key={p.id} className="playlist-row" aria-current={open === p.id ? "page" : undefined} title={p.name} onClick={() => go({ page: "collection", source: { kind: p.kind, id: p.id } })}>
+            <span className="playlist-art"><Cover url={p.cover ?? p.art[0]} mosaic={p.cover ? undefined : p.art} size={40} /></span>
+            <span className="playlist-words"><b>{p.name}</b><i>{p.kind === "smart" ? "Smart playlist" : p.group ? `Group · ${count(p.count)}` : count(p.count)}</i></span>
+            {p.count > 0 && <span className="playlist-play" role="button" aria-label={`Play ${p.name}`} onClick={(e) => { e.stopPropagation(); play({ kind: p.kind, id: p.id }); }}><Play size={14} weight="fill" /></span>}
+          </button>
+        ))}
+        {playlists.length === 0 && <p className="playlist-empty">Make a playlist, or save an album from its page.</p>}
+      </div>
+    </section>
+  );
+}
+
+/** You, at the bottom: your username once you have one, and Settings. */
+function You() {
+  const me = useFriends((s) => s.overview?.me);
+  const name = me?.username ? `@${me.username}` : me?.name || "Set up your Mero ID";
+  return (
+    <footer className="you">
+      <button className="you-chip" onClick={() => go({ page: "settings" })} title="Mero ID and settings">
+        <span className="avatar">{(me?.username || me?.name || "M")[0].toUpperCase()}</span>
+        <span className="you-words"><b>{name}</b><i>{me?.username ? "Mero ID" : "Sync, friends and listening along"}</i></span>
+      </button>
+      <IconButton icon={GearSix} label="Settings" onClick={() => go({ page: "settings" })} />
+    </footer>
+  );
+}
+
+export function LeftPanel() {
+  return (
+    <nav className="panel left-panel" aria-label="Main">
+      <div className="nav">{PAGES.map(([page, label, icon]) => <NavRow key={page} page={page} label={label} icon={icon} />)}</div>
+      <Playlists />
+      <You />
+    </nav>
+  );
+}
+
+/** The song now, glowing in its own colours; what comes next; friends playing right now. */
+export function RightPanel() {
+  const song = usePlayer((p) => p.song);
+  const status = usePlayer((p) => p.status);
+  const { songs, index } = useQueue();
+  const { overview, signedIn } = useFriends();
+  const still = useReducedMotion();
+  const next = index === null ? [] : songs.slice(index + 1, index + 7);
+  const friends = overview ? overview.friends.filter((f) => live(overview, f)) : [];
+  const following = overview?.following?.state === "on" ? overview.following : null;
+  return (
+    <aside className="panel right-panel" aria-label="Now">
+      <header className="panel-head"><b>Now</b><IconButton icon={SidebarSimple} label="Hide this panel" size={18} onClick={toggleRight} /></header>
+      <div className="right-scroll">
+        <AnimatePresence mode="wait" initial={false}>
+          {song ? (
+            <motion.section
+              key={song.id}
+              className="now-card"
+              initial={still ? false : { opacity: 0, y: 10, filter: "blur(6px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+              exit={still ? undefined : { opacity: 0, y: -6, filter: "blur(6px)" }}
+              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <button className="now-art" onClick={() => useUi.setState({ nowPlaying: true })} aria-label="Open Now Playing">
+                <span className="glow" style={{ backgroundImage: song.thumbnailUrl ? `url("${art(song.thumbnailUrl, 120)}")` : undefined }} aria-hidden />
+                <Cover url={song.thumbnailUrl} size={260} under={120} />
+                {status === "playing" && <span className="eq-bars" aria-hidden><i /><i /><i /></span>}
+              </button>
+              <div className="now-words">
+                <div><Marquee text={song.title} className="now-card-title" /><Marquee text={song.artist} className="now-card-artist" /></div>
+                <LikeButton song={song} />
+              </div>
+              {following && <p className="along"><Headphones size={14} weight="fill" /> Listening along with {following.name}</p>}
+            </motion.section>
+          ) : (
+            <section className="now-empty">
+              <MusicNotes size={28} />
+              <b>Nothing playing</b>
+              <button className="button primary" onClick={() => void attempt(api.playYourMix())}><Play size={16} weight="fill" />Play your mix</button>
+            </section>
+          )}
+        </AnimatePresence>
+
+        {next.length > 0 && (
+          <section className="side-section">
+            <header><span>Up next</span><button className="link small" onClick={() => useUi.setState({ nowPlaying: true })}>All <ArrowSquareOut size={12} /></button></header>
+            {next.map((s, i) => (
+              <button key={`${s.id}-${i}`} className="mini-row" onClick={() => void api.jumpTo(index! + 1 + i)} title={`Play ${s.title}`}>
+                <Cover url={s.thumbnailUrl} size={36} /><span><b>{s.title}</b><i>{s.artist}</i></span>
+              </button>
+            ))}
+          </section>
+        )}
+
+        <section className="side-section">
+          <header><span>Friends listening</span><button className="link small" onClick={() => go({ page: "friends" })}>Friends</button></header>
+          {!signedIn ? (
+            <button className="side-invite" onClick={() => go({ page: "friends" })}><UsersThree size={20} /><span>Listen together with friends. Set up takes a minute.</span></button>
+          ) : friends.length === 0 ? (
+            <p className="side-quiet">No friend is playing anything right now.</p>
+          ) : friends.map((f) => (
+            <div key={f.id} className="friend-live">
+              <span className="avatar beam">{(f.name || "?")[0].toUpperCase()}</span>
+              <span className="friend-words"><b>{f.name}</b><i>{f.presence!.title} · {f.presence!.artist}</i></span>
+              {following?.id === f.id
+                ? <span className="pill">Along</span>
+                : <IconButton icon={Headphones} label={`Listen along with ${f.name}`} size={18} onClick={() => void attempt(api.listenAsk(f.id), `Asked ${f.name}`)} />}
+            </div>
+          ))}
+        </section>
+      </div>
+    </aside>
+  );
+}

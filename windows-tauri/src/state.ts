@@ -29,9 +29,15 @@ interface Ui {
   history: Route[];
   nowPlaying: boolean;
   searching: boolean;
+  /** The side panels open (true) or folded to a rail; remembered between runs. */
+  left: boolean;
+  right: boolean;
 }
 
-export const useUi = create<Ui>(() => ({ history: [{ page: "home" }], nowPlaying: false, searching: false }));
+export const useUi = create<Ui>(() => ({
+  history: [{ page: "home" }], nowPlaying: false, searching: false,
+  left: localStorage.getItem("panel_left") !== "false", right: localStorage.getItem("panel_right") !== "false",
+}));
 
 export const route = () => useUi.getState().history.at(-1)!;
 

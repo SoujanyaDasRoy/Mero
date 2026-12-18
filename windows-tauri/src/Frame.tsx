@@ -1,17 +1,16 @@
-// The parts that are always there: the top bar (which is also the window's title bar), the sidebar and the player bar.
+// The parts that are always there: the top bar (which is also the window's title bar) and the player bar. The side panels are in Panels.tsx.
 import {
-  ArrowClockwise, ArrowLeft, Books, Headphones, Plus, CaretUp, GearSix, House, MagnifyingGlass, Minus, Pause, Play, Queue, Repeat, RepeatOnce, Shuffle, SkipBack, SkipForward, SpeakerHigh, SpeakerSlash,
-  SpinnerGap, Square, UsersThree, X, type Icon,
+  ArrowClockwise, ArrowLeft, Headphones, CaretUp, MagnifyingGlass, Minus, Pause, Play, Queue, Repeat, RepeatOnce, Shuffle, SidebarSimple, SkipBack, SkipForward, SpeakerHigh, SpeakerSlash,
+  SpinnerGap, Square, X,
 } from "@phosphor-icons/react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useRef, useState } from "react";
 import { api } from "./api";
 import tile from "./assets/mero_tile.png";
-import { Cover, IconButton, LikeButton, Marquee, Slider, newPlaylistWith } from "./parts";
-import { useFriends, useWaiting } from "./Friends";
-import { type Route, back, clock, go, useLibrary, usePlayer, usePosition, useUi } from "./state";
-
-type Page = "home" | "library" | "friends" | "settings";
+import { Cover, IconButton, LikeButton, Marquee, Slider } from "./parts";
+import { useFriends } from "./Friends";
+import { toggleLeft, toggleRight } from "./Panels";
+import { back, clock, go, usePlayer, usePosition, useUi } from "./state";
 
 export function WindowButtons() {
   const w = getCurrentWindow();
@@ -25,16 +24,23 @@ export function WindowButtons() {
 }
 
 export function TopBar() {
+  const { left, right } = useUi();
   return (
     <header className="top-bar" data-tauri-drag-region>
       <div className="brand" data-tauri-drag-region>
         <img className="brand-tile" src={tile} alt="" draggable={false} />
         <span>Mero</span>
       </div>
-      <BackButton />
+      <span className="top-tools">
+        <IconButton icon={SidebarSimple} label={left ? "Fold the left panel" : "Open the left panel"} onClick={toggleLeft} />
+        <BackButton />
+      </span>
       <button className="search-field" onClick={() => useUi.setState({ searching: true })}>
         <MagnifyingGlass size={16} /><span>Search songs, artists, albums</span><kbd>Ctrl K</kbd>
       </button>
+      <span className="top-tools end">
+        {!right && <IconButton icon={SidebarSimple} label="Open the Now panel" onClick={toggleRight} className="flip" />}
+      </span>
     </header>
   );
 }
@@ -42,48 +48,6 @@ export function TopBar() {
 function BackButton() {
   const can = useUi((u) => u.history.length > 1);
   return <IconButton icon={ArrowLeft} label="Back (Alt Left)" onClick={back} disabled={!can} className="back" />;
-}
-
-const PAGES: [Page, string, Icon][] = [["home", "Home", House], ["library", "Library", Books], ["friends", "Friends", UsersThree]];
-
-function NavRow({ page, label, icon: Glyph }: { page: Page; label: string; icon: Icon }) {
-  const active = useUi((u) => u.history[0].page === page);
-  const waiting = useWaiting();
-  const badge = page === "friends" && waiting > 0;
-  return (
-    <button className="nav-row" aria-current={active ? "page" : undefined} title={label} onClick={() => go({ page } as Route)}>
-      <span className="nav-icon"><Glyph size={24} /><Glyph size={24} weight="fill" /></span><span className="nav-label">{label}</span>{badge && <span className="badge" aria-label={`${waiting} waiting`}>{waiting}</span>}
-    </button>
-  );
-}
-
-/** The person's own playlists, one click away from anywhere. */
-function SidebarPlaylists() {
-  const playlists = useLibrary((l) => l.playlists);
-  const open = useUi((u) => { const r = u.history.at(-1)!; return r.page === "collection" && "id" in r.source ? r.source.id : null; });
-  return (
-    <section className="side-playlists" aria-label="Playlists">
-      <header><span>Playlists</span><IconButton icon={Plus} label="New playlist" size={16} onClick={() => void newPlaylistWith([])} /></header>
-      <div>
-        {playlists.map((p) => (
-          <button key={p.id} className="side-playlist" aria-current={open === p.id ? "page" : undefined} title={p.name} onClick={() => go({ page: "collection", source: { kind: p.kind, id: p.id } })}>
-            <Cover url={p.cover ?? p.art[0]} size={32} /><span>{p.name}</span>
-          </button>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-export function Sidebar() {
-  return (
-    <nav className="sidebar" aria-label="Main">
-      {PAGES.map(([page, label, icon]) => <NavRow key={page} page={page} label={label} icon={icon} />)}
-      <SidebarPlaylists />
-      <span className="grow" />
-      <NavRow page="settings" label="Settings" icon={GearSix} />
-    </nav>
-  );
 }
 
 /** Previous, play and next, with shuffle and repeat around them. The same on the bar and in Now Playing. */

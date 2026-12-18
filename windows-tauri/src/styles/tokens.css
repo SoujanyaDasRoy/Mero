@@ -1,64 +1,75 @@
 /* The phone's colours (Theme.kt), as the C# app had them: one neutral ramp for each theme, and fourteen accents. */
+/* Mero for Windows, v3: violet-tinted neutrals in both themes (no beige), glass panels over an ambient colour taken from the
+   song playing, and the accent as the colour of primary actions. The fourteen accents below are the phone's (Theme.kt). */
 :root {
-  --radius: 8px;
-  --radius-group: 14px;
+  --radius: 12px;
+  --radius-group: 20px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 :root[data-theme="dark"] {
-  --bg: #19191b;
-  --text: #f5f5f7;
-  --surface-0: #222225;
-  --surface-1: #242427;
-  --surface-2: #2c2c30;
-  --surface-3: #353539;
-  --surface-4: #414146;
-  --text-2: #a1a1a6;
-  --outline: #8e8e93;
-  --hairline: #3a3a3e;
-  --error: #ff6961;
-  --chrome: #121214;
-  --icon: #eae7ef;
-  --icon-2: #a5a1ac;
-  --icon-hover: #29282d;
-  --hover: rgb(255 255 255 / 8%);
-  --glass: rgb(255 255 255 / 8%);
-  --glass-hover: rgb(255 255 255 / 14%);
-  --chrome-glass: rgb(18 18 20 / 87%);
-  --bar-glass: rgb(25 25 28 / 58%);
-  --bar-edge: rgb(255 255 255 / 15%);
-  --primary: #e9ecee;
-  --on-primary: #111315;
-  --primary-hover: #c9ced3;
-  --shadow: 0 16px 48px rgb(0 0 0 / 45%);
+  --bg: #0c0a13;
+  --panel: rgb(23 20 33 / 74%);
+  --panel-solid: #17141f;
+  --text: #f4f2fa;
+  --surface-0: #1a1724;
+  --surface-1: #1e1a29;
+  --surface-2: #24202f;
+  --surface-3: #2c2739;
+  --surface-4: #3a3449;
+  --text-2: #aba5be;
+  --outline: #6f6884;
+  --hairline: rgb(255 255 255 / 8%);
+  --error: #ff7a7a;
+  --chrome: #0c0a13;
+  --icon: #ece9f5;
+  --icon-2: #a39db6;
+  --icon-hover: rgb(255 255 255 / 8%);
+  --hover: rgb(255 255 255 / 6%);
+  --glass: rgb(255 255 255 / 7%);
+  --glass-hover: rgb(255 255 255 / 12%);
+  --chrome-glass: #0c0a13;
+  --bar-glass: rgb(26 22 38 / 64%);
+  --bar-edge: rgb(255 255 255 / 12%);
+  --ambient-veil: rgb(12 10 19 / 62%);
+  --primary: var(--accent);
+  --on-primary: var(--on-accent);
+  --primary-hover: color-mix(in srgb, var(--accent) 86%, white);
+  --shadow: 0 20px 60px rgb(4 2 12 / 55%);
+  --shadow-soft: 0 6px 24px rgb(4 2 12 / 35%);
   color-scheme: dark;
 }
 
 :root[data-theme="light"] {
-  --bg: #f6f1e7;
-  --text: #2b2620;
-  --surface-0: #f1ebdf;
-  --surface-1: #eee7d9;
-  --surface-2: #e8e0d0;
-  --surface-3: #e1d8c6;
-  --surface-4: #d6cbb6;
-  --text-2: #6b6255;
-  --outline: #8a8070;
-  --hairline: #ddd3c2;
-  --error: #c62828;
-  --chrome: #e9e1d2;
-  --icon: #292630;
-  --icon-2: #77737e;
-  --icon-hover: #eceaf0;
-  --hover: rgb(40 30 15 / 8%);
-  --glass: rgb(40 30 15 / 8%);
-  --glass-hover: rgb(40 30 15 / 14%);
-  --chrome-glass: rgb(233 225 210 / 90%);
-  --bar-glass: rgb(246 241 231 / 62%);
-  --bar-edge: rgb(0 0 0 / 15%);
-  --primary: #2b2620;
-  --on-primary: #f6f1e7;
-  --primary-hover: #4a4137;
-  --shadow: 0 16px 48px rgb(60 45 20 / 22%);
+  --bg: #ecebf4;
+  --panel: rgb(255 255 255 / 76%);
+  --panel-solid: #ffffff;
+  --text: #17141f;
+  --surface-0: #f8f7fc;
+  --surface-1: #f4f3fa;
+  --surface-2: #efedf7;
+  --surface-3: #e6e3f1;
+  --surface-4: #d8d4e7;
+  --text-2: #57526b;
+  --outline: #8d87a3;
+  --hairline: rgb(30 20 60 / 9%);
+  --error: #c4302b;
+  --chrome: #ecebf4;
+  --icon: #211d2d;
+  --icon-2: #6a6580;
+  --icon-hover: rgb(60 40 120 / 7%);
+  --hover: rgb(60 40 120 / 6%);
+  --glass: rgb(60 40 120 / 6%);
+  --glass-hover: rgb(60 40 120 / 11%);
+  --chrome-glass: #ecebf4;
+  --bar-glass: rgb(255 255 255 / 72%);
+  --bar-edge: rgb(60 40 120 / 13%);
+  --ambient-veil: rgb(236 235 244 / 70%);
+  --primary: var(--accent);
+  --on-primary: var(--on-accent);
+  --primary-hover: color-mix(in srgb, var(--accent) 86%, black);
+  --shadow: 0 20px 50px rgb(60 40 120 / 16%);
+  --shadow-soft: 0 6px 20px rgb(60 40 120 / 10%);
   color-scheme: light;
 }
 

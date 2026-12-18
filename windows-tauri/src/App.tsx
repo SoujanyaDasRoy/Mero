@@ -2,16 +2,18 @@ import { useEffect, useState } from "react";
 import { Toaster } from "sonner";
 import { api } from "./api";
 import { Artist, Search } from "./Browse";
-import { PlayerBar, Sidebar, TopBar, WindowButtons } from "./Frame";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { PlayerBar, TopBar, WindowButtons } from "./Frame";
+import { LeftPanel, RightPanel } from "./Panels";
 import { Home } from "./Home";
 import { Collection, Library, openPasted } from "./Library";
-import { NowPlaying, type Tab } from "./NowPlaying";
+import { Backdrop, NowPlaying, type Tab } from "./NowPlaying";
 import { Guard, QuestionDialog, ScrollRoot } from "./parts";
 import { QuickSearch } from "./QuickSearch";
 import { Equalizer, Settings } from "./Settings";
 import { Friends } from "./Friends";
 import { Popups } from "./Popups";
-import { type Route, back, usePlayer, useSettings, useUi } from "./state";
+import { type Route, art, back, usePlayer, useSettings, useUi } from "./state";
 
 /** Space plays and pauses (unless typing); Ctrl+arrows skip; Ctrl+K or Ctrl+F searches; Alt+Left goes back; Escape closes what is on top. */
 function useShortcuts() {
@@ -68,8 +70,15 @@ function Page({ route }: { route: Route }) {
   }
 }
 
+/** The colours of the song playing, blurred behind the whole window; a veil over them keeps the panels readable. */
+function Ambient() {
+  const thumb = usePlayer((p) => p.song?.thumbnailUrl);
+  return <div className="ambient" aria-hidden><Backdrop url={art(thumb, 120)} /></div>;
+}
+
 export function App() {
-  const { history, nowPlaying, searching } = useUi();
+  const { history, nowPlaying, searching, left, right } = useUi();
+  const still = useReducedMotion();
   const route = history.at(-1)!;
   const [tab, setTab] = useState<Tab>("lyrics");
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
@@ -80,12 +89,24 @@ export function App() {
   const covered = nowPlaying && hasSong;
   return (
     <>
-      <div className="frame" inert={covered || searching}>
+      <Ambient />
+      <div className="frame" data-left={left ? "open" : "rail"} data-right={right ? "open" : "closed"} inert={covered || searching}>
         <TopBar />
-        <Sidebar />
-        <main className="page" key={`${history.length}-${JSON.stringify(route)}`} ref={setScroller}>
-          <ScrollRoot value={scroller}><Guard><Page route={route} /></Guard></ScrollRoot>
-        </main>
+        <LeftPanel />
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.main
+            className="page panel"
+            key={`${history.length}-${JSON.stringify(route)}`}
+            ref={setScroller}
+            initial={still ? false : { opacity: 0, y: 10, filter: "blur(4px)" }}
+            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            exit={still ? undefined : { opacity: 0, transition: { duration: 0.08 } }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <ScrollRoot value={scroller}><Guard><Page route={route} /></Guard></ScrollRoot>
+          </motion.main>
+        </AnimatePresence>
+        {right && <RightPanel />}
         <PlayerBar showQueue={() => { setTab("queue"); useUi.setState({ nowPlaying: true }); }} />
       </div>
       {covered && <Guard><NowPlaying tab={tab} setTab={setTab} /></Guard>}

@@ -13,7 +13,7 @@ const TABS: [Tab, string][] = [["lyrics", "Lyrics"], ["queue", "Up next"], ["rel
  * The cover, blurred once onto 96 pixels and stretched over the window: a live blur that size costs the graphics process over 100 MB.
  * The new one fades in over the old, so the colour never dips.
  */
-function Backdrop({ url }: { url?: string }) {
+export function Backdrop({ url }: { url?: string }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!url) return;
