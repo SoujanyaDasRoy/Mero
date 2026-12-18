@@ -656,7 +656,8 @@ fun PlaylistDetailScreen(
 
 @Composable
 fun AddToPlaylistSheet(
-    song: Song,
+    /** What is being added, under the sheet's title: a song's name, or "15 songs from …". */
+    what: String,
     playlists: List<PlaylistSummary>,
     onAdd: (String) -> Unit,
     onCreateAndAdd: (String) -> Unit,
@@ -692,7 +693,7 @@ fun AddToPlaylistSheet(
             Column(Modifier.weight(1f)) {
                 Text("Add to playlist", fontSize = 18.sp, fontWeight = FontWeight.Medium)
                 Text(
-                    song.title,
+                    what,
                     fontSize = 12.sp,
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,

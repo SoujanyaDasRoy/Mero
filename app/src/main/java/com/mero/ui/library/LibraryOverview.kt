@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GridView
@@ -127,6 +128,7 @@ fun LibraryHome(
     onOpenSmart: (String) -> Unit,
     onNewPlaylist: () -> Unit,
     onNewSmart: () -> Unit,
+    onImport: () -> Unit,
     onSongClick: (Song) -> Unit,
     onSongMore: (Song) -> Unit,
     contentPadding: PaddingValues,
@@ -174,6 +176,14 @@ fun LibraryHome(
                     Spacer(Modifier.width(6.dp))
                     Text("Smart playlist")
                 }
+            }
+        }
+        // Bringing a playlist over from Spotify or YouTube used to live only in Settings, where nobody looks for it.
+        item(key = "import", span = { GridItemSpan(maxLineSpan) }) {
+            androidx.compose.material3.OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Import from Spotify or YouTube")
             }
         }
         if (ordered.isEmpty()) {

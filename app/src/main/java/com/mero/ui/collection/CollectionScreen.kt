@@ -17,10 +17,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -73,6 +76,10 @@ fun CollectionScreen(
     rowSubtitle: (Song) -> String = { it.artist },
     /** Track numbers mean something on an album and nothing in a podcast feed. */
     numbered: Boolean = true,
+    /** Keeps the whole album or playlist in the library as a playlist of its own. Null where that makes no sense. */
+    onSave: (() -> Unit)? = null,
+    /** Adds every song here to one of the person's playlists. */
+    onAddAll: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
 
@@ -169,6 +176,12 @@ fun CollectionScreen(
                                 Icon(Icons.Rounded.Shuffle, null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Shuffle")
+                            }
+                            onSave?.let {
+                                FilledTonalIconButton(onClick = it) { Icon(Icons.Rounded.BookmarkAdd, "Save to library") }
+                            }
+                            onAddAll?.let {
+                                FilledTonalIconButton(onClick = it) { Icon(Icons.Rounded.PlaylistAdd, "Add all to a playlist") }
                             }
                         }
                     }

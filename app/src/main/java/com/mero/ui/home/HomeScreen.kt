@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -94,6 +95,8 @@ fun HomeScreen(
     /** Friends live, plus requests waiting: shown as a dot on the Friends button. */
     friendsBadge: Int = 0,
     onFriends: () -> Unit = {},
+    /** Friends playing something right now: a row of their songs, so listening along is one tap from Home. */
+    friendsListening: List<com.mero.data.friends.Friend> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -233,6 +236,10 @@ fun HomeScreen(
 
                 item(key = "moods") { Box(Modifier.reveal("home-moods", 0)) { MoodPills(onMood) } }
 
+                if (friendsListening.isNotEmpty()) {
+                    item(key = "friends-listening") { FriendsListening(friendsListening, onFriends) }
+                }
+
                 if (recentlyPlayed.isNotEmpty()) {
                     item(key = "jump-back-in") {
                         Box(Modifier.reveal("home-jump-back-in", 1)) {
@@ -311,6 +318,41 @@ fun HomeScreen(
  * quantities being returned to, not things to browse, so the title matters
  * more than the artwork and the row can be half the height.
  */
+/** What friends are playing now. A tap opens Friends, where Listen along is. */
+@Composable
+private fun FriendsListening(friends: List<com.mero.data.friends.Friend>, onOpen: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column {
+        ShelfTitle("Friends listening", "Tap to listen along with them")
+        androidx.compose.foundation.lazy.LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(friends.size, key = { friends[it].id }) { i ->
+                val f = friends[i]
+                val p = f.presence ?: return@items
+                Row(
+                    Modifier
+                        .width(260.dp)
+                        .height(72.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(scheme.secondaryContainer)
+                        .clickableScaled(onClick = onOpen),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Artwork(p.thumb, size = 72, radius = 16)
+                    Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
+                        Text(f.name, fontSize = 12.sp, color = scheme.onSecondaryContainer.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(p.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(p.artist, fontSize = 12.sp, color = scheme.onSecondaryContainer.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Icon(Icons.Rounded.Headphones, "Listen along", Modifier.padding(end = 14.dp), tint = scheme.onSecondaryContainer)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun QuickPicks(songs: List<Song>, onSongClick: (Song) -> Unit) {
     val scheme = MaterialTheme.colorScheme

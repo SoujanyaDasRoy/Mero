@@ -564,6 +564,8 @@ private fun MeroContent(
     var lyricsLoading by remember { mutableStateOf(false) }
     var lyricsScale by remember { mutableStateOf(container.settings.float(SettingsStore.LYRICS_SCALE, 1f)) }
     var addingToPlaylist by remember { mutableStateOf<Song?>(null) }
+    // Every song of an album or playlist page, on its way into one of the person's playlists: (the page's title, its songs).
+    var addingAll by remember { mutableStateOf<Pair<String, List<Song>>?>(null) }
     var menuSong by remember { mutableStateOf<Song?>(null) }
     /** The playlist the open song menu was opened from, if any: it gets a "Remove from this playlist" row. */
     var menuFrom by remember { mutableStateOf<String?>(null) }
@@ -1726,6 +1728,7 @@ private fun MeroContent(
                         HomeScreen(
                             friendsBadge = friendsOverview?.let { it.listenAsks.size + it.incoming.size + it.liveCount } ?: 0,
                             onFriends = { openFrom(FriendsRoute) },
+                            friendsListening = friendsOverview?.let { o -> o.friends.filter(o::isLive) } ?: emptyList(),
                             sections = personalSections + com.mero.data.rankShelvesByTaste(homeSections, affinity),
                             mixes = mixes,
                             onMix = { mix ->
@@ -2185,6 +2188,18 @@ private fun MeroContent(
                             onRetry = { scope.launch { fetch() } },
                             onBack = { navController.popBackStack() },
                             contentPadding = contentPadding,
+                            onSave = if (route.kind == "podcast" || tracks.isEmpty()) null else {
+                                {
+                                    scope.launch {
+                                        val id = library.createPlaylist(route.title)
+                                        library.addToPlaylist(id, tracks)
+                                        toast("Saved ${route.title} to your library")
+                                    }
+                                }
+                            },
+                            onAddAll = if (route.kind == "podcast" || tracks.isEmpty()) null else {
+                                { addingAll = route.title to tracks }
+                            },
                         )
                     }
 
@@ -2248,6 +2263,7 @@ private fun MeroContent(
                             downloads = downloadedSongs,
                             onDevice = onDeviceSongs,
                             onAddFromPhone = { pickFromPhone(null) },
+                            onImport = { navController.navigate(ImportRoute) },
                             playlists = playlists,
                             smartPlaylists = smartPlaylists,
                             onOpenPlaylist = { navController.navigate(PlaylistRoute(it)) },
@@ -3136,9 +3152,33 @@ private fun MeroContent(
             )
         }
 
+        addingAll?.let { (title, songs) ->
+            AddToPlaylistSheet(
+                what = "${songs.size} songs from $title",
+                playlists = playlists,
+                onAdd = { playlistId ->
+                    val name = playlistName(playlistId)
+                    scope.launch {
+                        val added = library.addToPlaylist(playlistId, songs)
+                        toast(if (added == 0) "Already all in $name" else "Added $added to $name")
+                    }
+                    addingAll = null
+                },
+                onCreateAndAdd = { name ->
+                    scope.launch {
+                        val id = library.createPlaylist(name)
+                        library.addToPlaylist(id, songs)
+                        toast("Added to ${name.trim()}")
+                    }
+                    addingAll = null
+                },
+                onClose = { addingAll = null },
+            )
+        }
+
         addingToPlaylist?.let { song ->
             AddToPlaylistSheet(
-                song = song,
+                what = song.title,
                 playlists = playlists,
                 onAdd = { playlistId ->
                     addSongTo(playlistId, song)
