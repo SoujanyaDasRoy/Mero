@@ -19,5 +19,5 @@ build/
 # Kotlin compiler daemon session files — build output, not source
 .kotlin/
 
-windows/publish/
-windows/Releases/
+# the retired C# app's build output, still on disk on the PC that built it
+windows/
