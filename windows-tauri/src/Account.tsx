@@ -1,5 +1,5 @@
 // Mero ID in Settings: bring the phone's library here, keep this PC in step, and see the devices signed in.
-import { ArrowsClockwise, DeviceMobile, Eye, EyeSlash, Key, Password, SignOut, UserCircle } from "@phosphor-icons/react";
+import { ArrowsClockwise, CaretRight, DeviceMobile, Devices as DevicesIcon, Eye, EyeSlash, Key, Password, SignOut } from "@phosphor-icons/react";
 import { listen } from "@tauri-apps/api/event";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -66,7 +66,7 @@ function PinLogin({ close, forgot }: { close: () => void; forgot: () => void }) 
       <Form confirm="Log in" busy={!user.trim() || pin.length < 6} submit={async () => { await api.idLogIn(user, pin); toast("Logged in. Your library is coming over."); close(); }}>
         <label>Username<input value={user} onChange={(e) => setUser(e.currentTarget.value)} autoFocus autoComplete="username" spellCheck={false} /></label>
         <Secret label="Password" value={pin} set={setPin} autoComplete="current-password" />
-        <p className="hint">What you chose in Mero on your phone or another PC, under Mero ID. <button type="button" className="link" onClick={forgot}>Forgot password?</button></p>
+        <p className="hint">What you chose in Mero on your phone or another PC, under Mero ID. <button type="button" className="text-link" onClick={forgot}>Forgot password?</button></p>
       </Form>
     </Dialog>
   );
@@ -191,8 +191,8 @@ export function MeroIdSection() {
     <>
       <Section title="Mero ID" subtitle="Likes, playlists, history and your theme, the same on your phone and this PC" />
       <div className="id-card">
-        <UserCircle size={40} weight="duotone" />
-        <div><b>{s.state === "on" ? (s.username ?? "Your Mero ID") : "Mero ID"}</b><i>{status}</i></div>
+        <span className="avatar big">{(s.username ?? "M")[0].toUpperCase()}</span>
+        <div><b>{s.state === "on" ? (s.username ? `@${s.username}` : "Your Mero ID") : "Mero ID"}</b><i><span className="dot" data-state={s.syncing ? "busy" : s.lastError || s.state !== "on" ? "off" : "ok"} />{status}</i></div>
         {s.state === "on" && <Button icon={ArrowsClockwise} onClick={() => void attempt(api.idSyncNow(), "Synced")} disabled={s.syncing || !s.allowed}>Sync now</Button>}
         {s.state === "off" && <Button kind="primary" onClick={() => void attempt(api.idTurnOn(), "Sync is on")} disabled={!s.allowed}>Turn on sync</Button>}
       </div>
@@ -204,18 +204,20 @@ export function MeroIdSection() {
           <Button icon={Key} onClick={() => setOpen("code")} disabled={!s.allowed}>Recovery code</Button>
         </div>
       </div>
-      {s.state === "on" && (
-        <div className="id-more">
-          <button className="setting-row link" onClick={() => setOpen("setpin")}><div><b>{s.username ? "Change username or password" : "Choose a username and password"}</b><i>{s.username ? `You are @${s.username}` : "So friends can find you, and you can log in anywhere without your phone"}</i></div></button>
-          <button className="setting-row link" onClick={() => setOpen("devices")}><div><b>Devices</b><i>Where this Mero ID is signed in</i></div></button>
-          <button className="setting-row link" onClick={() => void api.idRecoveryCode().then(setCode)}>
+      {s.state === "on" && (<>
+        <div className="setting-list">
+          <button className="setting-row link" onClick={() => setOpen("setpin")}><span className="row-icon"><Password size={18} /></span><div><b>{s.username ? "Change username or password" : "Choose a username and password"}</b><i>{s.username ? `You are @${s.username}` : "So friends can find you, and you can log in anywhere without your phone"}</i></div><CaretRight size={16} className="chev" /></button>
+          <button className="setting-row link" onClick={() => setOpen("devices")}><span className="row-icon"><DevicesIcon size={18} /></span><div><b>Devices</b><i>Where this Mero ID is signed in</i></div><CaretRight size={16} className="chev" /></button>
+          <button className="setting-row link" onClick={() => void api.idRecoveryCode().then(setCode)}><span className="row-icon"><Key size={18} /></span>
             <div><b>Recovery code</b><i>{code ? <span className="mono selectable">{code}</span> : "Show it. Anyone with it can open your library, so keep it private."}</i></div>
           </button>
+        </div>
+        <div className="setting-list">
           <button className="setting-row link danger" onClick={() => { if (confirm("Turn off sync? This deletes the synced copy of your library and signs out every device. Your library on this PC stays.")) void attempt(api.idTurnOff().then(refresh), "Sync is off"); }}>
-            <div><b><SignOut size={16} /> Turn off sync</b><i>Deletes the synced copy. Your library here stays.</i></div>
+            <span className="row-icon"><SignOut size={18} /></span><div><b>Turn off sync</b><i>Deletes the synced copy. Your library here stays.</i></div>
           </button>
         </div>
-      )}
+      </>)}
       {open === "phone" && <PhoneLogin close={close} />}
       {open === "pin" && <PinLogin close={close} forgot={() => setOpen("forgot")} />}
       {open === "forgot" && <Forgot close={close} />}

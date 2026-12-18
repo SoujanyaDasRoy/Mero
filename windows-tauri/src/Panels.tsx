@@ -2,7 +2,7 @@
 // what is yours (pages, playlists, you); the right one is what is happening (the song, what comes next, friends playing now).
 // Each folds to a narrow rail.
 import {
-  ArrowSquareOut, Books, GearSix, Headphones, Heart, House, MagnifyingGlass, MusicNotes, Play, Plus, SidebarSimple, UsersThree, type Icon,
+  ArrowSquareOut, Books, GearSix, Headphones, Heart, House, MagnifyingGlass, MusicNotes, Play, Plus, UsersThree, type Icon,
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
@@ -69,12 +69,13 @@ function Playlists() {
 /** You, at the bottom: your username once you have one, and Settings. */
 function You() {
   const me = useFriends((s) => s.overview?.me);
-  const name = me?.username ? `@${me.username}` : me?.name || "Set up your Mero ID";
+  const signedIn = useFriends((s) => s.signedIn);
+  const name = me?.username ? `@${me.username}` : signedIn ? "Choose a username" : "Set up your Mero ID";
   return (
     <footer className="you">
       <button className="you-chip" onClick={() => go({ page: "settings" })} title="Mero ID and settings">
         <span className="avatar">{(me?.username || me?.name || "M")[0].toUpperCase()}</span>
-        <span className="you-words"><b>{name}</b><i>{me?.username ? "Mero ID" : "Sync, friends and listening along"}</i></span>
+        <span className="you-words"><b>{name}</b><i>{me?.username ? "Mero ID" : signedIn ? "So friends can find you" : "Sync, friends and listening along"}</i></span>
       </button>
       <IconButton icon={GearSix} label="Settings" onClick={() => go({ page: "settings" })} />
     </footer>
@@ -103,7 +104,7 @@ export function RightPanel() {
   const following = overview?.following?.state === "on" ? overview.following : null;
   return (
     <aside className="panel right-panel" aria-label="Now">
-      <header className="panel-head"><b>Now</b><IconButton icon={SidebarSimple} label="Hide this panel" size={18} onClick={toggleRight} /></header>
+      <header className="panel-head"><b>Now</b></header>
       <div className="right-scroll">
         <AnimatePresence mode="wait" initial={false}>
           {song ? (
@@ -137,7 +138,7 @@ export function RightPanel() {
 
         {next.length > 0 && (
           <section className="side-section">
-            <header><span>Up next</span><button className="link small" onClick={() => useUi.setState({ nowPlaying: true })}>All <ArrowSquareOut size={12} /></button></header>
+            <header><span>Up next</span><button className="text-link small" onClick={() => useUi.setState({ nowPlaying: true })}>All <ArrowSquareOut size={12} /></button></header>
             {next.map((s, i) => (
               <button key={`${s.id}-${i}`} className="mini-row" onClick={() => void api.jumpTo(index! + 1 + i)} title={`Play ${s.title}`}>
                 <Cover url={s.thumbnailUrl} size={36} /><span><b>{s.title}</b><i>{s.artist}</i></span>
@@ -147,7 +148,7 @@ export function RightPanel() {
         )}
 
         <section className="side-section">
-          <header><span>Friends listening</span><button className="link small" onClick={() => go({ page: "friends" })}>Friends</button></header>
+          <header><span>Friends listening</span><button className="text-link small" onClick={() => go({ page: "friends" })}>Friends</button></header>
           {!signedIn ? (
             <button className="side-invite" onClick={() => go({ page: "friends" })}><UsersThree size={20} /><span>Listen together with friends. Set up takes a minute.</span></button>
           ) : friends.length === 0 ? (

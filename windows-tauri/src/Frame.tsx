@@ -23,31 +23,45 @@ export function WindowButtons() {
   );
 }
 
+/**
+ * The top bar, balanced: Mero and the left box (left panel, back) on one side, search in the middle, the right box (the Now
+ * panel) on the other. The panel buttons never move or disappear, whether their panel is open or folded, so they are always
+ * where they were last seen.
+ */
 export function TopBar() {
   const { left, right } = useUi();
   return (
     <header className="top-bar" data-tauri-drag-region>
-      <div className="brand" data-tauri-drag-region>
-        <img className="brand-tile" src={tile} alt="" draggable={false} />
-        <span>Mero</span>
+      <div className="tb-side" data-tauri-drag-region>
+        <div className="brand" data-tauri-drag-region>
+          <img className="brand-tile" src={tile} alt="" draggable={false} />
+          <span>Mero</span>
+        </div>
+        <div className="tb-box">
+          <button className="tb-button" aria-pressed={left} aria-label={left ? "Fold the left panel" : "Open the left panel"} title={left ? "Fold the left panel" : "Open the left panel"} onClick={toggleLeft}>
+            <SidebarSimple size={18} weight={left ? "duotone" : "regular"} />
+          </button>
+          <span className="tb-line" aria-hidden />
+          <BackButton />
+        </div>
       </div>
-      <span className="top-tools">
-        <IconButton icon={SidebarSimple} label={left ? "Fold the left panel" : "Open the left panel"} onClick={toggleLeft} />
-        <BackButton />
-      </span>
       <button className="search-field" onClick={() => useUi.setState({ searching: true })}>
         <MagnifyingGlass size={16} /><span>Search songs, artists, albums</span><kbd>Ctrl K</kbd>
       </button>
-      <span className="top-tools end">
-        {!right && <IconButton icon={SidebarSimple} label="Open the Now panel" onClick={toggleRight} className="flip" />}
-      </span>
+      <div className="tb-side end" data-tauri-drag-region>
+        <div className="tb-box">
+          <button className="tb-button labelled" aria-pressed={right} aria-label={right ? "Hide the Now panel" : "Show the Now panel"} title={right ? "Hide the Now panel" : "Show the Now panel"} onClick={toggleRight}>
+            <span>Now</span><SidebarSimple size={18} weight={right ? "duotone" : "regular"} className="mirror" />
+          </button>
+        </div>
+      </div>
     </header>
   );
 }
 
 function BackButton() {
   const can = useUi((u) => u.history.length > 1);
-  return <IconButton icon={ArrowLeft} label="Back (Alt Left)" onClick={back} disabled={!can} className="back" />;
+  return <button className="tb-button" aria-label="Back (Alt Left)" title="Back (Alt Left)" onClick={back} disabled={!can}><ArrowLeft size={18} /></button>;
 }
 
 /** Previous, play and next, with shuffle and repeat around them. The same on the bar and in Now Playing. */
