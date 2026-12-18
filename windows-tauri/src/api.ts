@@ -170,6 +170,7 @@ export const api = {
   idTurnOff: () => call<void>("id_turn_off"),
   idSetCredentials: (username: string, pin: string) => call<void>("id_set_credentials", { username, pin }),
   idLogIn: (username: string, pin: string) => call<void>("id_log_in", { username, pin }),
+  idResetPassword: (code: string, username: string, password: string) => call<void>("id_reset_password", { code, username, password }),
   idLogInCode: (code: string) => call<void>("id_log_in_code", { code }),
   idPhoneLogin: () => call<{ code: string; check: string; expires: number; qr: string }>("id_phone_login"),
   idPhoneLoginCancel: () => call<void>("id_phone_login_cancel"),

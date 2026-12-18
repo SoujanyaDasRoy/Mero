@@ -53,7 +53,7 @@ interface MeroIdApi {
 }
 
 object HttpMeroIdApi : MeroIdApi {
-    private const val BASE = "https://${ShareLink.SHORT_HOST}"
+    private val BASE = com.mero.BuildConfig.MERO_SITE
 
     override suspend fun signUp(proof: String, sessionHash: String, name: String, existing: Boolean) = call {
         val body = JSONObject().put("proof", proof).put("session", sessionHash).put("name", name)

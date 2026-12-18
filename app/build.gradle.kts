@@ -29,6 +29,9 @@ android {
         targetSdk = 36
         versionCode = 23
         versionName = "1.16.1"
+        // Mero's share site. A debug build can be pointed at a local copy for testing
+        // (./gradlew -PmeroSite=http://10.0.2.2:8788 ...); a release build always uses the live one.
+        buildConfigField("String", "MERO_SITE", "\"${(project.findProperty("meroSite") as String?) ?: "https://meroapp.pages.dev"}\"")
     }
 
     // yt-dlp ships a Python runtime and ffmpeg per architecture, so a universal
@@ -61,6 +64,7 @@ android {
 
     buildTypes {
         release {
+            buildConfigField("String", "MERO_SITE", "\"https://meroapp.pages.dev\"")
             // A private app that is not on the Play Store: with no release keystore the release
             // build is signed with this machine's debug key (the same choice as the Bhagavatam
             // app), so the minified APK installs directly. The same key has to sign every update,

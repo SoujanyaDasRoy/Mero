@@ -12,6 +12,7 @@
     "@phosphor-icons/react": "^2.1.10",
     "@tanstack/react-virtual": "^3.15.3",
     "@tauri-apps/api": "^2.13.0",
+    "motion": "^15.0.3",
     "radix-ui": "^1.9.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

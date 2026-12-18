@@ -18,6 +18,24 @@ use super::{
 use crate::data::library::{SyncRow, now_ms};
 
 pub const MAX_PUSH_ITEMS: usize = 1000;
+pub const MIN_PASSWORD: usize = 8;
+
+/// A username is 3 to 20 of a-z, 0-9, dot and underscore (the site's rule; case and spaces around it are forgiven). A new
+/// password is 8+ characters, not the username, and not one character repeated. Checked before anything is sent.
+pub fn check_credentials(username: &str, password: &str) -> Result<(), &'static str> {
+    let name = username.trim().to_lowercase();
+    if !(3..=20).contains(&name.len()) || !name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.') {
+        return Err("A username is 3 to 20 letters, numbers, dots or underscores.");
+    }
+    if password.chars().count() < MIN_PASSWORD {
+        return Err("A password needs at least 8 characters.");
+    }
+    let first = password.chars().next().unwrap_or_default();
+    if password.trim().to_lowercase() == name || password.chars().all(|c| c == first) {
+        return Err("Pick a password that isn't your username or one character repeated.");
+    }
+    Ok(())
+}
 pub const MAX_PUSH_CHARS: usize = 900_000;
 
 pub struct MeroId {
@@ -294,3 +312,21 @@ impl MeroId {
 
 /// Shared between the window's commands and the timer that syncs every few minutes.
 pub type SharedId = Arc<MeroId>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn usernames_and_passwords_are_checked_before_anything_is_sent() {
+        assert_eq!(check_credentials("sou.jan", "river stone 42"), Ok(()));
+        assert!(check_credentials("ab", "river stone 42").is_err(), "too short a username");
+        assert!(check_credentials("Sou Jan", "river stone 42").is_err(), "a space");
+        assert!(check_credentials("a_name_that_is_far_too_long", "river stone 42").is_err());
+        assert!(check_credentials("sou.jan", "short1").is_err(), "under 8 characters");
+        assert!(check_credentials("sou.jan", "Sou.Jan").is_err());
+        assert!(check_credentials("soujanya", "SOUJANYA").is_err(), "the username as the password");
+        assert!(check_credentials("sou.jan", "aaaaaaaaaa").is_err(), "one character repeated");
+        assert_eq!(check_credentials("  Sou.Jan  ", "river stone 42"), Ok(()), "case and spaces around a name are forgiven");
+    }
+}

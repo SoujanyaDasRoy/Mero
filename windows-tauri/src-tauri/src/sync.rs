@@ -146,22 +146,28 @@ pub async fn id_set_credentials(mero: State<'_, Mero>, username: String, pin: St
     mero.sync.id.set_credentials(&username, &pin).await.map_err(failure)
 }
 
-fn valid(username: &str, pin: &str) -> Answer<()> {
-    let name = username.trim().to_lowercase();
-    if !(3..=20).contains(&name.len()) || !name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.') {
-        return Err(Failure("A username is 3 to 20 letters, numbers, dots or underscores.".into()));
-    }
-    if pin.chars().count() < 6 {
-        return Err(Failure("A PIN or password needs at least 6 characters.".into()));
-    }
+/// "Forgot password": the recovery code proves who this is, so this PC joins that Mero ID and sets a new password for it.
+/// The old password stops working everywhere; devices already signed in stay signed in.
+#[tauri::command]
+pub async fn id_reset_password(app: AppHandle, mero: State<'_, Mero>, code: String, username: String, password: String) -> Answer<()> {
+    mero.sync.check()?;
+    valid(&username, &password)?;
+    mero.sync.id.log_in_with_code(&code).await.map_err(failure)?;
+    mero.sync.id.set_credentials(&username, &password).await.map_err(failure)?;
+    let _ = app.emit("library", ());
     Ok(())
+}
+
+fn valid(username: &str, password: &str) -> Answer<()> {
+    mero_core::sync::id::check_credentials(username, password).map_err(|why| Failure(why.into()))
 }
 
 #[tauri::command]
 pub async fn id_log_in(app: AppHandle, mero: State<'_, Mero>, username: String, pin: String) -> Answer<()> {
     mero.sync.check()?;
     mero.sync.id.log_in(&username, &pin).await.map_err(|e| match e {
-        IdError::WrongPin { left: Some(n) } if n > 0 => Failure(format!("Wrong username or PIN. {n} tries left.")),
+        IdError::WrongPin { left: Some(n) } if n > 0 => Failure(format!("Wrong username or password. {n} tries left.")),
+        IdError::WrongPin { .. } => Failure("Wrong username or password.".into()),
         e => failure(e),
     })?;
     let _ = app.emit("library", ());

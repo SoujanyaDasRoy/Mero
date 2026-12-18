@@ -42,7 +42,7 @@ interface GroupApi {
 const val MAX_GROUP_STEPS = 1000
 
 object HttpGroupApi : GroupApi {
-    private const val BASE = "https://${ShareLink.SHORT_HOST}"
+    private val BASE = com.mero.BuildConfig.MERO_SITE
 
     override suspend fun create(name: String, ids: List<String>, cover: ByteArray?): Result<Pair<String, Long>> = call {
         val body = JSONObject()

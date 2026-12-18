@@ -52,7 +52,7 @@ object FriendLink {
 }
 
 /** The share site's friends, presence and Listen Along routes (the Windows app's FriendsApi.cs). */
-class FriendsApi(private val base: String = "https://${ShareLink.SHORT_HOST}") {
+class FriendsApi(private val base: String = com.mero.BuildConfig.MERO_SITE) {
 
     suspend fun overview(token: String): FriendsOverview = io {
         val o = JSONObject(request("GET", "/api/friends", token, null))

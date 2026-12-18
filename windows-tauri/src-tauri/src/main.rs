@@ -75,10 +75,14 @@ fn saved_eq(library: &Library) -> EqSettings {
 }
 
 /// Infinite playback: when the last song of the queue starts, queue more like it, ranked for this listener, so the music does not
-/// just stop. A friend's queue is theirs to choose, so not while listening along (once that has moved over).
+/// just stop. A friend's queue is theirs to choose, so not while listening along.
 fn extend_queue(app: &AppHandle) {
     let mero = app.state::<Mero>();
     let Some(song) = mero.player.state().song else { return };
+    // listening along, the friend's player chooses what comes next
+    if mero.social.following.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
     if !mero.player.is_running_out() || mero_core::data::local_songs::is_local(&song.id) || mero.extended_for.lock().unwrap().replace(song.id.clone()).as_ref() == Some(&song.id) {
         return;
     }
@@ -176,6 +180,7 @@ fn main() {
             sync::id_turn_on,
             sync::id_turn_off,
             sync::id_set_credentials,
+            sync::id_reset_password,
             sync::id_log_in,
             sync::id_log_in_code,
             sync::id_phone_login,

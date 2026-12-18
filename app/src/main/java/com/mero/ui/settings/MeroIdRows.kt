@@ -56,7 +56,7 @@ import kotlinx.coroutines.launch
 
 /** What went wrong, in words for the person rather than the exception's. */
 internal fun meroIdProblem(e: Throwable): String = when (e) {
-    is WrongPin -> if (e.left != null) "Wrong username or PIN. ${e.left} tries left before a lock." else "Wrong username, PIN or code."
+    is WrongPin -> if (e.left != null) "Wrong username or password. ${e.left} tries left before a lock." else "Wrong username, password or code."
     is Locked -> "Too many wrong tries. Try again " + DateUtils.getRelativeTimeSpanString(e.retryAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS) + "."
     is com.mero.data.sync.UnknownCode -> "No Mero ID has that recovery code. Check it and try again."
     is UsernameTaken -> "That username is taken. Pick another."
@@ -86,7 +86,7 @@ internal fun rememberScreenLock(): (String, () -> Unit) -> Unit {
     }
 }
 
-/** Settings > Mero ID: what is synced, the username and PIN, the recovery code, other devices. */
+/** Settings > Mero ID: what is synced, the username and password, the recovery code, other devices. */
 @Composable
 internal fun MeroIdRows() {
     val context = LocalContext.current
@@ -140,7 +140,7 @@ internal fun MeroIdRows() {
     if (state == MeroIdStore.State.ON) {
         PreferenceRow(
             Icons.Rounded.Person,
-            "Username and PIN",
+            "Username and password",
             username?.let { "$it · tap to change" } ?: "Not chosen. Only needed to log in on a computer without this phone",
             onClick = { dialog = "creds" },
             trailing = chevron,
@@ -148,7 +148,7 @@ internal fun MeroIdRows() {
         PreferenceRow(
             Icons.Rounded.Key,
             "Recovery code",
-            "Gets you back in if you forget the PIN. It's also saved inside Mero's backups",
+            "Gets you back in if you forget your password. It's also saved inside Mero's backups",
             onClick = { lock("Show the recovery code") { dialog = "recovery" } },
             trailing = chevron,
         )
@@ -216,18 +216,18 @@ private fun CredentialsDialog(current: String?, onDone: () -> Unit, onMessage: (
     val nameOk = Regex("[a-z0-9_.]{3,20}").matches(name.trim().lowercase())
     AlertDialog(
         onDismissRequest = { if (!busy) onDone() },
-        title = { Text("Username and PIN") },
+        title = { Text("Username and password") },
         text = {
             Column {
                 Text(
-                    "Pick a username and a 6-digit PIN, or a longer password. They let you log in on a computer " +
-                        "when this phone isn't handy. No email, no phone number.",
+                    "Friends find you by your username. With your password you can log in on a computer or another phone " +
+                        "when this one isn't handy. No email, no phone number. Mero keeps only a scrambled form of the password.",
                     fontSize = 13.sp,
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Username") }, supportingText = { Text("3–20 letters, numbers, _ or .") })
                 OutlinedTextField(
-                    pin, { pin = it }, singleLine = true, label = { Text("PIN or password") },
+                    pin, { pin = it }, singleLine = true, label = { Text("Password") }, supportingText = { Text("8 or more characters") },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 )
@@ -240,12 +240,12 @@ private fun CredentialsDialog(current: String?, onDone: () -> Unit, onMessage: (
         },
         confirmButton = {
             TextButton(
-                enabled = !busy && nameOk && pin.length >= 6 && pin == again,
+                enabled = !busy && nameOk && pin.length >= 8 && pin == again && pin.lowercase() != name.trim().lowercase(),
                 onClick = {
                     busy = true
                     scope.launch {
                         container.meroId.setCredentials(name, pin).fold(
-                            onSuccess = { onMessage("Done. Log in with $name and your PIN on another device."); onDone() },
+                            onSuccess = { onMessage("Done. Log in with $name and your password on another device."); onDone() },
                             onFailure = { onMessage(meroIdProblem(it)); busy = false },
                         )
                     }
@@ -266,7 +266,7 @@ private fun RecoveryDialog(code: String, onDone: () -> Unit) {
             Column {
                 Text(
                     "Anyone with this code can read your synced library. Keep it private. It lets you log in on a " +
-                        "new device and choose a new PIN if you forget yours.",
+                        "new device and choose a new password if you forget yours.",
                     fontSize = 13.sp,
                 )
                 Spacer(Modifier.height(12.dp))
@@ -331,6 +331,8 @@ private fun LoginDialog(onDone: () -> Unit, onMessage: (String) -> Unit) {
     var byCode by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var secret by remember { mutableStateOf("") }
+    // Forgot password: with the recovery code, a new password can be set in the same step.
+    var fresh by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = { if (!busy) onDone() },
@@ -346,24 +348,37 @@ private fun LoginDialog(onDone: () -> Unit, onMessage: (String) -> Unit) {
                 if (!byCode) {
                     OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Username") })
                     OutlinedTextField(
-                        secret, { secret = it }, singleLine = true, label = { Text("PIN or password") },
+                        secret, { secret = it }, singleLine = true, label = { Text("Password") },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     )
-                    TextButton(onClick = { byCode = true; secret = "" }) { Text("Forgot the PIN? Use the recovery code") }
+                    TextButton(onClick = { byCode = true; secret = "" }) { Text("Forgot your password? Use the recovery code") }
                 } else {
+                    Text(
+                        "Still signed in on another device? Change the password there, no old one needed. Or use your recovery code:",
+                        fontSize = 13.sp,
+                    )
                     OutlinedTextField(secret, { secret = it }, singleLine = true, label = { Text("Recovery code (24 characters)") })
-                    TextButton(onClick = { byCode = false; secret = "" }) { Text("Use username and PIN") }
+                    OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Username (to set a new password)") })
+                    OutlinedTextField(
+                        fresh, { fresh = it }, singleLine = true, label = { Text("New password (optional)") },
+                        supportingText = { Text("8 or more characters") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    )
+                    TextButton(onClick = { byCode = false; secret = "" }) { Text("Use username and password") }
                 }
             }
         },
         confirmButton = {
             TextButton(
-                enabled = !busy && secret.isNotBlank() && (byCode || name.isNotBlank()),
+                enabled = !busy && secret.isNotBlank() && (byCode || name.isNotBlank()) &&
+                    (!byCode || fresh.isEmpty() || (fresh.length >= 8 && name.isNotBlank())),
                 onClick = {
                     busy = true
                     scope.launch {
-                        val r = if (byCode) container.meroId.logInWithRecoveryCode(secret) else container.meroId.logIn(name, secret)
+                        var r = if (byCode) container.meroId.logInWithRecoveryCode(secret) else container.meroId.logIn(name, secret)
+                        if (byCode && r.isSuccess && fresh.isNotEmpty()) r = container.meroId.setCredentials(name, fresh)
                         r.fold(
                             onSuccess = { onMessage("Logged in. Your library is merged."); onDone() },
                             onFailure = { onMessage(meroIdProblem(it)); busy = false },

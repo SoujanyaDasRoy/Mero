@@ -10,6 +10,7 @@ import { Guard, QuestionDialog, ScrollRoot } from "./parts";
 import { QuickSearch } from "./QuickSearch";
 import { Equalizer, Settings } from "./Settings";
 import { Friends } from "./Friends";
+import { Popups } from "./Popups";
 import { type Route, back, usePlayer, useSettings, useUi } from "./state";
 
 /** Space plays and pauses (unless typing); Ctrl+arrows skip; Ctrl+K or Ctrl+F searches; Alt+Left goes back; Escape closes what is on top. */
@@ -90,6 +91,7 @@ export function App() {
       {covered && <Guard><NowPlaying tab={tab} setTab={setTab} /></Guard>}
       {searching && <Guard><QuickSearch /></Guard>}
       <WindowButtons />
+      <Popups />
       <QuestionDialog />
       <Toaster position="bottom-center" offset={128} theme={dark ? "dark" : "light"} toastOptions={{ className: "toast" }} />
     </>

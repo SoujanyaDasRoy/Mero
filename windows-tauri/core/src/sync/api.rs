@@ -13,7 +13,7 @@ pub enum IdError {
     /// The site no longer knows this device's session: logged out elsewhere, or the Mero ID was deleted.
     #[error("This device was logged out of the Mero ID.")]
     LoggedOut,
-    #[error("Wrong username or PIN.")]
+    #[error("Wrong username or password.")]
     WrongPin { left: Option<i64> },
     #[error("Too many wrong tries. Try again later.")]
     Locked { retry_at: i64 },

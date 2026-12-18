@@ -29,6 +29,8 @@ pub struct Social {
     listeners: std::sync::atomic::AtomicI64,
     /// The song listening along put on; another one playing means the person chose it.
     expected: Mutex<Option<String>>,
+    /// True while following a friend who said yes: their player chooses what comes next, so autoplay waits.
+    pub following: std::sync::atomic::AtomicBool,
 }
 
 impl Social {
@@ -40,6 +42,7 @@ impl Social {
             sent: Mutex::new(None),
             listeners: 0.into(),
             expected: Mutex::new(None),
+            following: false.into(),
         }
     }
 }
@@ -84,7 +87,9 @@ pub async fn sync_groups(app: &AppHandle) -> usize {
 async fn refresh(app: &AppHandle) -> Option<Overview> {
     let token = token(app)?;
     let overview = app.state::<Mero>().social.friends.overview(&token).await.ok()?;
-    *app.state::<Mero>().social.last.lock().await = Some(overview.clone());
+    let social = &app.state::<Mero>().social;
+    social.following.store(overview.following.as_ref().is_some_and(|f| f.state == "on"), std::sync::atomic::Ordering::Relaxed);
+    *social.last.lock().await = Some(overview.clone());
     let _ = app.emit("friends", &overview);
     Some(overview)
 }
@@ -179,7 +184,8 @@ pub fn start(app: AppHandle) {
     async_runtime::spawn(async move {
         loop {
             refresh(&a).await;
-            tokio::time::sleep(Duration::from_secs(20)).await;
+            // 10 s: a friend asking to listen along should not wait long for an answer
+            tokio::time::sleep(Duration::from_secs(10)).await;
         }
     });
     let a = app.clone();
@@ -189,9 +195,10 @@ pub fn start(app: AppHandle) {
             report(&a).await;
         }
     });
+    // every 2 s, so a new song on the friend's side starts here within a couple of seconds
     async_runtime::spawn(async move {
         loop {
-            tokio::time::sleep(Duration::from_secs(4)).await;
+            tokio::time::sleep(Duration::from_secs(2)).await;
             let following = app.state::<Mero>().social.last.lock().await.as_ref().is_some_and(|o| o.following.as_ref().is_some_and(|f| f.state == "on"));
             if following {
                 follow(&app).await;

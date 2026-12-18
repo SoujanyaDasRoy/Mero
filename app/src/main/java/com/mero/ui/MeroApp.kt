@@ -1158,7 +1158,8 @@ private fun MeroContent(
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) || o?.following != null || friends.listeners > 0) {
                 friends.refresh()
             }
-            kotlinx.coroutines.delay(20_000)
+            // 10 s: a friend asking to listen along should not wait long for an answer
+            kotlinx.coroutines.delay(10_000)
         }
     }
     LaunchedEffect(Unit) {
@@ -1171,7 +1172,7 @@ private fun MeroContent(
             kotlinx.coroutines.delay(5_000)
         }
     }
-    // Listening along: every 4 s, move this player to where the friend is.
+    // Listening along: every 2 s, move this player to where the friend is (a new song there starts here within a couple of seconds).
     val following = friendsOverview?.following
     LaunchedEffect(following?.host?.id, following?.accepted) {
         val f = following ?: return@LaunchedEffect
@@ -1198,8 +1199,16 @@ private fun MeroContent(
                     com.mero.data.friends.ListenAction.None -> Unit
                 }
             }
-            kotlinx.coroutines.delay(4_000)
+            kotlinx.coroutines.delay(2_000)
         }
+    }
+    // Saying so when a friend lets this phone listen along, and when it ends.
+    var wasFollowing by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(friendsOverview?.following?.accepted, friendsOverview?.following?.host?.id) {
+        val f = friendsOverview?.following?.takeIf { it.accepted }
+        if (f != null && wasFollowing != f.host.name) say("Listening along with ${f.host.name}")
+        if (f == null && wasFollowing != null) say("Listening along ended")
+        wasFollowing = f?.host?.name
     }
     // A song picked by hand while listening along ends it.
     LaunchedEffect(current?.id) {
@@ -1272,6 +1281,14 @@ private fun MeroContent(
     incomingLogin?.let { link ->
         com.mero.ui.settings.ApproveLoginDialog(link.code, link.publicKey, onDone = { incomingLogin = null })
     }
+    // A friend asking to listen along or to be friends: a floating card over whatever screen is open.
+    com.mero.ui.friends.FriendPopup(
+        overview = friendsOverview,
+        onAllowListen = { id -> scope.launch { friendsError = friends.act { allowListen(it, id) } } },
+        onDeclineListen = { id -> scope.launch { friendsError = friends.act { endListen(it, id) } } },
+        onAcceptFriend = { id -> scope.launch { friendsError = friends.act { accept(it, id) } } },
+        onDeclineFriend = { id -> scope.launch { friendsError = friends.act { remove(it, id) } } },
+    )
     incomingGroup?.let { (code, group) ->
         val n = group.songIds.size
         androidx.compose.material3.AlertDialog(

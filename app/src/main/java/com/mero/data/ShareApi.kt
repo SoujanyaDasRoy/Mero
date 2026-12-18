@@ -18,7 +18,7 @@ data class RemotePlaylist(val name: String, val ids: List<String>, val hasCover:
  * site afterwards. Nothing here sends anything about the person: only the playlist being shared.
  */
 object ShareApi {
-    private const val BASE = "https://${ShareLink.SHORT_HOST}"
+    private val BASE = com.mero.BuildConfig.MERO_SITE
     private const val TIMEOUT_MS = 10_000
 
     /** The short link for the playlist, or null when the site cannot be reached (the caller falls back to a long link). */

@@ -87,8 +87,7 @@ dialog footer { display: flex; justify-content: end; gap: 8px; }
 .brand { display: flex; align-items: center; gap: 10px; padding-left: 24px; font-size: 20px; font-weight: 700; }
 .brand > * { pointer-events: none; }
 /* the M on the phone icon's lavender tile, so it reads in both themes */
-.brand-tile { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; background: radial-gradient(circle at 50% 45%, #e9d9fc, #c09bfc 75%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 35%), 0 1px 3px rgb(56 30 114 / 30%); }
-.brand-tile img { height: 18px; }
+.brand-tile { width: 34px; height: 34px; filter: drop-shadow(0 2px 6px rgb(85 31 184 / 35%)); }
 .search-field { justify-self: center; width: min(640px, 100%); height: 38px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 16px; border: 1px solid var(--hairline); border-radius: var(--radius); background: var(--surface-1); color: var(--text-2); transition: background 160ms, border-color 160ms; }
 .search-field:hover { background: var(--surface-3); border-color: var(--outline); }
 .search-field span { flex: 1; text-align: left; }
@@ -373,6 +372,10 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .id-dialog { width: min(480px, 92vw); }
 .id-dialog > form, .id-dialog { display: grid; gap: 16px; }
 .id-dialog .hint { color: var(--text-2); font-size: 13px; }
+.id-dialog .ways { display: grid; gap: 6px; padding-left: 18px; }
+.secret { display: flex; align-items: center; gap: 4px; }
+.secret input { flex: 1; }
+.link { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .id-dialog footer { display: flex; justify-content: end; gap: 8px; }
 .phone-login { display: flex; gap: 20px; align-items: center; }
 .phone-login img { flex: none; border-radius: 12px; background: #fff; padding: 6px; }
@@ -414,9 +417,21 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .person .icon-button { opacity: 0; }
 .person:hover .icon-button, .person .icon-button:focus-visible { opacity: 1; }
 .waiting { margin-top: 10px; color: var(--text-2); }
+.username-card { display: flex; align-items: center; gap: 16px; padding: 16px; margin-bottom: 16px; border-radius: 14px; border: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent); background: color-mix(in srgb, var(--accent) 10%, var(--surface-2)); }
+.username-card > span { flex: 1; display: grid; gap: 2px; }
+.username-card i { color: var(--text-2); font-size: 13px; }
 .friends .setting-row { margin-bottom: 2px; }
 .field { height: 36px; padding: 0 12px; border: 1px solid var(--outline); border-radius: var(--radius); background: var(--surface-1); color: var(--text); width: 220px; }
 .along-pill { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 13px; background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--text); font-size: 12px; font-weight: 600; }
+
+.popups { position: fixed; z-index: 9; right: 24px; bottom: 128px; width: min(380px, calc(100vw - 48px)); display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+.popup { pointer-events: auto; position: relative; display: flex; gap: 12px; padding: 14px 40px 14px 14px; border-radius: 18px; border: 1px solid var(--bar-edge); background: color-mix(in srgb, var(--surface-2) 82%, transparent); backdrop-filter: blur(28px) saturate(1.5); box-shadow: var(--shadow); }
+.popup-icon { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--accent) 24%, var(--surface-3)); color: var(--accent); font-weight: 700; }
+.popup-words { min-width: 0; display: grid; gap: 2px; }
+.popup-words i { color: var(--text-2); font-size: 13px; }
+.popup-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.popup-actions .button { height: 32px; padding: 0 12px; }
+.popup-close { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; }
 
 /* --- narrow windows: icons only, so the page keeps its room --- */
 

@@ -6,7 +6,7 @@ import {
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useRef, useState } from "react";
 import { api } from "./api";
-import markDark from "./assets/mero_mark_dark.png";
+import tile from "./assets/mero_tile.png";
 import { Cover, IconButton, LikeButton, Marquee, Slider, newPlaylistWith } from "./parts";
 import { useFriends, useWaiting } from "./Friends";
 import { type Route, back, clock, go, useLibrary, usePlayer, usePosition, useUi } from "./state";
@@ -28,7 +28,7 @@ export function TopBar() {
   return (
     <header className="top-bar" data-tauri-drag-region>
       <div className="brand" data-tauri-drag-region>
-        <span className="brand-tile"><img src={markDark} alt="" draggable={false} /></span>
+        <img className="brand-tile" src={tile} alt="" draggable={false} />
         <span>Mero</span>
       </div>
       <BackButton />

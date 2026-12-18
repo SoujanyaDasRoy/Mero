@@ -1,5 +1,5 @@
 // Mero ID in Settings: bring the phone's library here, keep this PC in step, and see the devices signed in.
-import { ArrowsClockwise, DeviceMobile, Key, Password, SignOut, UserCircle } from "@phosphor-icons/react";
+import { ArrowsClockwise, DeviceMobile, Eye, EyeSlash, Key, Password, SignOut, UserCircle } from "@phosphor-icons/react";
 import { listen } from "@tauri-apps/api/event";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -45,15 +45,52 @@ function Form({ submit, children, confirm, busy }: { submit: () => Promise<unkno
   );
 }
 
-function PinLogin({ close }: { close: () => void }) {
+/** A password field with a show/hide eye. */
+function Secret({ label, value, set, autoComplete, autoFocus }: { label: string; value: string; set: (v: string) => void; autoComplete: string; autoFocus?: boolean }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <label>{label}
+      <span className="secret">
+        <input type={shown ? "text" : "password"} value={value} onChange={(e) => set(e.currentTarget.value)} autoComplete={autoComplete} autoFocus={autoFocus} />
+        <button type="button" className="icon-button" aria-label={shown ? "Hide password" : "Show password"} onClick={() => setShown(!shown)}>{shown ? <EyeSlash size={18} /> : <Eye size={18} />}</button>
+      </span>
+    </label>
+  );
+}
+
+function PinLogin({ close, forgot }: { close: () => void; forgot: () => void }) {
   const [user, setUser] = useState("");
   const [pin, setPin] = useState("");
   return (
-    <Dialog title="Log in with username and PIN" close={close}>
+    <Dialog title="Log in with username and password" close={close}>
       <Form confirm="Log in" busy={!user.trim() || pin.length < 6} submit={async () => { await api.idLogIn(user, pin); toast("Logged in. Your library is coming over."); close(); }}>
         <label>Username<input value={user} onChange={(e) => setUser(e.currentTarget.value)} autoFocus autoComplete="username" spellCheck={false} /></label>
-        <label>PIN or password<input type="password" value={pin} onChange={(e) => setPin(e.currentTarget.value)} autoComplete="current-password" /></label>
-        <p className="hint">What you chose in Mero on your phone, under Settings, Mero ID.</p>
+        <Secret label="Password" value={pin} set={setPin} autoComplete="current-password" />
+        <p className="hint">What you chose in Mero on your phone or another PC, under Mero ID. <button type="button" className="link" onClick={forgot}>Forgot password?</button></p>
+      </Form>
+    </Dialog>
+  );
+}
+
+/** "Forgot password": still signed in somewhere, change it there; or prove it is you with the recovery code. */
+function Forgot({ close }: { close: () => void }) {
+  const [user, setUser] = useState("");
+  const [code, setCode] = useState("");
+  const [pass, setPass] = useState("");
+  const [again, setAgain] = useState("");
+  return (
+    <Dialog title="Forgot your password?" close={close}>
+      <p className="hint">Mero never stores your password, so nobody can look it up, Mero included. Two ways back in:</p>
+      <ol className="hint ways">
+        <li><b>A phone or PC that's still signed in:</b> open Mero ID there and choose Change username or password. No old password needed.</li>
+        <li><b>Your recovery code:</b> type it below with a new password.</li>
+      </ol>
+      <Form confirm="Set new password and log in" busy={code.trim().length !== 24 || !user.trim() || pass.length < 8 || pass !== again} submit={async () => { await api.idResetPassword(code, user, pass); toast("New password set. You're logged in."); close(); }}>
+        <label>Username<input value={user} onChange={(e) => setUser(e.currentTarget.value.toLowerCase())} spellCheck={false} maxLength={20} autoComplete="username" /></label>
+        <label>Recovery code<input value={code} onChange={(e) => setCode(e.currentTarget.value)} spellCheck={false} maxLength={24} className="mono" /></label>
+        <Secret label="New password" value={pass} set={setPass} autoComplete="new-password" />
+        <Secret label="New password again" value={again} set={setAgain} autoComplete="new-password" />
+        {again && pass !== again && <p role="alert">The two passwords don't match.</p>}
       </Form>
     </Dialog>
   );
@@ -96,15 +133,18 @@ function PhoneLogin({ close }: { close: () => void }) {
   );
 }
 
-function SetPin({ close, username }: { close: () => void; username: string | null }) {
+export function SetPin({ close, username }: { close: () => void; username: string | null }) {
   const [user, setUser] = useState(username ?? "");
   const [pin, setPin] = useState("");
+  const [again, setAgain] = useState("");
   return (
-    <Dialog title={username ? "Change username or PIN" : "Choose a username and PIN"} close={close}>
-      <Form confirm="Save" busy={user.trim().length < 3 || pin.length < 6} submit={async () => { await api.idSetCredentials(user, pin); toast("Saved. Use them to log in on another device."); void refresh(); close(); }}>
-        <label>Username<input value={user} onChange={(e) => setUser(e.currentTarget.value.toLowerCase())} autoFocus spellCheck={false} maxLength={20} /></label>
-        <label>PIN or password<input type="password" value={pin} onChange={(e) => setPin(e.currentTarget.value)} autoComplete="new-password" /></label>
-        <p className="hint">3 to 20 letters, numbers, dots or underscores; a PIN of 6 or more characters. Mero can't reset a forgotten PIN, but your recovery code always works.</p>
+    <Dialog title={username ? "Change username or password" : "Choose a username and password"} close={close}>
+      <Form confirm="Save" busy={user.trim().length < 3 || pin.length < 8 || pin !== again} submit={async () => { await api.idSetCredentials(user, pin); toast("Saved. Friends can find you, and you can log in anywhere with these."); void refresh(); close(); }}>
+        <label>Username<input value={user} onChange={(e) => setUser(e.currentTarget.value.toLowerCase())} autoFocus spellCheck={false} maxLength={20} autoComplete="username" /></label>
+        <Secret label="Password" value={pin} set={setPin} autoComplete="new-password" />
+        <Secret label="Password again" value={again} set={setAgain} autoComplete="new-password" />
+        {again && pin !== again && <p role="alert">The two passwords don't match.</p>}
+        <p className="hint">Your username is how friends find you: 3 to 20 letters, numbers, dots or underscores. Your password needs 8 or more characters. Mero keeps only a scrambled form of it, so if you forget it, your recovery code or a signed-in device gets you back in.</p>
       </Form>
     </Dialog>
   );
@@ -132,7 +172,7 @@ function Devices({ close }: { close: () => void }) {
   );
 }
 
-type Open = null | "phone" | "pin" | "code" | "setpin" | "devices";
+type Open = null | "phone" | "pin" | "code" | "setpin" | "devices" | "forgot";
 
 export function MeroIdSection() {
   const s = useId();
@@ -160,13 +200,13 @@ export function MeroIdSection() {
         <p>Use Mero on your phone? Log in here with the same Mero ID and everything comes over. Nothing on this PC is lost: the two libraries are put together.</p>
         <div className="id-buttons">
           <Button icon={DeviceMobile} kind="primary" onClick={() => setOpen("phone")} disabled={!s.allowed}>Log in with your phone</Button>
-          <Button icon={Password} onClick={() => setOpen("pin")} disabled={!s.allowed}>Username and PIN</Button>
+          <Button icon={Password} onClick={() => setOpen("pin")} disabled={!s.allowed}>Username and password</Button>
           <Button icon={Key} onClick={() => setOpen("code")} disabled={!s.allowed}>Recovery code</Button>
         </div>
       </div>
       {s.state === "on" && (
         <div className="id-more">
-          <button className="setting-row link" onClick={() => setOpen("setpin")}><div><b>{s.username ? "Change username or PIN" : "Choose a username and PIN"}</b><i>To log in on another device without your phone</i></div></button>
+          <button className="setting-row link" onClick={() => setOpen("setpin")}><div><b>{s.username ? "Change username or password" : "Choose a username and password"}</b><i>{s.username ? `You are @${s.username}` : "So friends can find you, and you can log in anywhere without your phone"}</i></div></button>
           <button className="setting-row link" onClick={() => setOpen("devices")}><div><b>Devices</b><i>Where this Mero ID is signed in</i></div></button>
           <button className="setting-row link" onClick={() => void api.idRecoveryCode().then(setCode)}>
             <div><b>Recovery code</b><i>{code ? <span className="mono selectable">{code}</span> : "Show it. Anyone with it can open your library, so keep it private."}</i></div>
@@ -177,7 +217,8 @@ export function MeroIdSection() {
         </div>
       )}
       {open === "phone" && <PhoneLogin close={close} />}
-      {open === "pin" && <PinLogin close={close} />}
+      {open === "pin" && <PinLogin close={close} forgot={() => setOpen("forgot")} />}
+      {open === "forgot" && <Forgot close={close} />}
       {open === "code" && <CodeLogin close={close} />}
       {open === "setpin" && <SetPin close={close} username={s.username} />}
       {open === "devices" && <Devices close={close} />}

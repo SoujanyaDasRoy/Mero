@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { create } from "zustand";
 import { api } from "./api";
+import { SetPin } from "./Account";
 import { Button, Cover, Empty, IconButton, Section, ask, attempt } from "./parts";
 import { go } from "./state";
 
@@ -66,6 +67,7 @@ export function ListeningBanner() {
 export function Friends() {
   const { overview: o, link, signedIn } = useFriends();
   const [name, setName] = useState("");
+  const [naming, setNaming] = useState(false);
   useEffect(() => { void load(); }, []);
   useEffect(() => { if (o?.me.name) setName(o.me.name); }, [o?.me.name]);
 
@@ -95,6 +97,14 @@ export function Friends() {
       </header>
 
       <ListeningBanner />
+
+      {!o.me.username && (
+        <div className="username-card">
+          <span><b>Choose your username</b><i>Friends find you by it, and it's the name they see. You also get a password to log in on any device.</i></span>
+          <Button kind="primary" onClick={() => setNaming(true)}>Choose username</Button>
+        </div>
+      )}
+      {naming && <SetPin username={null} close={() => { setNaming(false); void load(); }} />}
 
       {o.listeners.length > 0 && (
         <div className="listen-banner hosting" role="status">
