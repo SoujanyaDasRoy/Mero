@@ -16,11 +16,11 @@ const VOICE_TROUBLE: Record<string, string> = {
 type Entry = { kind: "words"; text: string } | { kind: "song"; item: SearchItem };
 
 /**
- * The field in the middle of the top bar, as in Safari: it names the page you are on until you reach for it (click, or
- * Ctrl+K), then it is the search itself. As you type it offers what people search for and the best songs, live; Enter
+ * The field in the middle of the top bar, as in Safari but plainly a search box: a magnifier, the words to say what it is for, and
+ * Ctrl+K to reach it. Click anywhere on it and it is the search itself. As you type it offers what people search for and the best songs, live; Enter
  * shows every result, or opens a pasted YouTube address. Up and Down walk the offers.
  */
-export function SearchBox({ title }: { title: string }) {
+export function SearchBox() {
   const searching = useUi((u) => u.searching);
   const [words, setWords] = useState("");
   const [asks, setAsks] = useState<string[]>([]);
@@ -85,10 +85,10 @@ export function SearchBox({ title }: { title: string }) {
   return (
     <div className="search-field" data-open={open || undefined} data-on={searching || undefined} data-listening={listening || undefined} onKeyDown={keys}>
       <MagnifyingGlass size={17} className="mag" />
-      {!searching && <span className="here">{title}</span>}
-      <input ref={input} aria-label="Search songs, artists, albums" placeholder={listening ? "Listening…" : searching ? "Search songs, artists, albums, or paste a YouTube link" : ""}
+      <input ref={input} aria-label="Search songs, artists, albums" placeholder={listening ? "Listening…" : searching ? "Search songs, artists, albums, or paste a YouTube link" : "Search songs, artists, albums"}
         value={words} onChange={(e) => setWords(e.currentTarget.value)} onFocus={() => useUi.setState({ searching: true })}
         onBlur={() => useUi.setState({ searching: false })} spellCheck={false} autoComplete="off" />
+      {!searching && <kbd className="hint-key" aria-hidden>Ctrl K</kbd>}
       <button className="mic" aria-label={listening ? "Stop listening" : "Search by voice"} title={listening ? "Stop listening" : "Search by voice"}
         onMouseDown={(e) => e.preventDefault()} onClick={() => void listen()}>
         <Microphone size={17} weight={listening ? "fill" : "regular"} />

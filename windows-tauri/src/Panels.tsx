@@ -6,7 +6,7 @@ import {
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
-import { type Song, api } from "./api";
+import { type Song, api, songLink } from "./api";
 import { live, useFriends, useWaiting } from "./Friends";
 import { AddButton, Cover, IconButton, LikeButton, Marquee, SongMenuButton, attempt, newPlaylistWith } from "./parts";
 import { type Route, art, go, songs as count, useLibrary, usePlayer, useQueue, useUi } from "./state";
@@ -134,7 +134,7 @@ export function RightPanel() {
                 <LikeButton song={song} />
                 <AddButton song={song} />
                 {!song.id.startsWith("local-") && <KeepButton song={song} />}
-                {!song.id.startsWith("local-") && <IconButton icon={Link} label="Copy link" size={20} onClick={() => void attempt(navigator.clipboard.writeText(`https://music.youtube.com/watch?v=${song.id}`), "Link copied")} />}
+                {!song.id.startsWith("local-") && <IconButton icon={Link} label="Copy link" size={20} onClick={() => void attempt(navigator.clipboard.writeText(songLink(song.id)), "Link copied")} />}
                 <SongMenuButton song={song} />
               </div>
               {following && <p className="along"><Headphones size={14} weight="fill" /> Listening along with {following.name}</p>}

@@ -5,7 +5,7 @@ import {
 } from "@phosphor-icons/react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useId, useRef, useState } from "react";
-import { api } from "./api";
+import { api, songLink } from "./api";
 import tile from "./assets/mero_tile.png";
 import { DropdownMenu } from "radix-ui";
 import { toast } from "sonner";
@@ -39,11 +39,6 @@ export function WindowButtons() {
   );
 }
 
-const TITLES: Record<string, string> = {
-  home: "Home", library: "Library", friends: "Friends", settings: "Settings", equalizer: "Equalizer",
-  collection: "Playlist", artist: "Artist",
-};
-
 /**
  * The top bar, copied from Safari's toolbar: the sidebar button with its menu and the Back / Forward pair on the left, one
  * rounded field in the middle (which is also the search), and on the right Share, New playlist and the Now panel. Plain
@@ -51,12 +46,10 @@ const TITLES: Record<string, string> = {
  */
 export function TopBar() {
   const { left, right, history, ahead } = useUi();
-  const here = history.at(-1)!;
-  const title = here.page === "search" ? `“${here.query}”` : TITLES[here.page] ?? "Mero";
   const song = usePlayer((p) => p.song);
   const share = async () => {
     if (!song) return toast("Play a song to share it");
-    await navigator.clipboard.writeText(`https://music.youtube.com/watch?v=${song.id}`);
+    await navigator.clipboard.writeText(songLink(song.id));
     toast(`Copied the link to ${song.title}`);
   };
   return (
@@ -82,7 +75,7 @@ export function TopBar() {
           <button className="tb-icon" aria-label="Forward (Alt Right)" title="Forward (Alt Right)" onClick={forward} disabled={!ahead.length}><CaretRight size={19} weight="bold" /></button>
         </div>
       </div>
-      <SearchBox title={title} />
+      <SearchBox />
       <div className="tb-side end" data-tauri-drag-region>
         <div className="tb-pill">
           <button className="tb-icon" aria-label="Share the playing song" title="Copy a link to the playing song" onClick={() => void share()}><ShareNetwork size={21} /></button>

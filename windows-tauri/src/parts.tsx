@@ -7,7 +7,7 @@ import { ContextMenu, DropdownMenu } from "radix-ui";
 import { Component, type CSSProperties, type FormEvent, type ReactNode, createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { create } from "zustand";
-import { type Song, api, why } from "./api";
+import { type Song, api, songLink, why } from "./api";
 import { art, clock, useLibrary, usePlayer, useQueue } from "./state";
 
 interface IconButtonProps {
@@ -223,7 +223,7 @@ function MenuItems({ song, remove, of: M }: MenuProps & { of: Parts }) {
         {item(Heart, a.liked ? "Remove from Liked songs" : "Like", () => void attempt(api.toggleLike(song)))}
         {!a.local && item(a.kept ? Check : DownloadSimple, a.kept ? "Remove download" : "Download", () => void attempt(a.kept ? api.letGo(song.id) : api.keep(song), a.kept ? undefined : `Downloaded ${song.title}`))}
         <M.Separator className="menu-line" />
-        {!a.local && item(Link, "Copy link", () => void attempt(navigator.clipboard.writeText(`https://music.youtube.com/watch?v=${song.id}`), "Link copied"))}
+        {!a.local && item(Link, "Copy link", () => void attempt(navigator.clipboard.writeText(songLink(song.id)), "Link copied"))}
         {a.suggested && item(ThumbsDown, "Not interested", () => void attempt(api.notInterested(song), "Mero won't suggest this again"))}
         {a.remove && item(Trash, a.remove.label, a.remove.run, true)}
       </M.Content>

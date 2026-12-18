@@ -117,6 +117,9 @@ export type Settings = Partial<Record<"theme_mode" | "accent" | "close_to_tray" 
 
 const call = <T>(command: string, args?: Record<string, unknown>) => invoke<T>(command, args);
 
+/** A song as people share it: Mero's own short link (a preview with its name and cover; whoever has no Mero lands in YouTube Music). */
+export const songLink = (id: string) => `https://meroapp.pages.dev/s/${id}`;
+
 export const api = {
   player: () => call<PlayerState>("player"),
   queue: () => call<QueueState>("queue"),
