@@ -257,11 +257,14 @@ fun SettingsScreen(
                         }
                     }
                 }
+                item(key = "account-topic") {
+                    TopicGroup("Account", listOf(SettingsTopic.MeroId), scheme, displayName, themeMode, accent, batteryUnrestricted, appVersion) { section = it }
+                }
                 item(key = "music-topics") {
                     TopicGroup("Music", listOf(SettingsTopic.Sound, SettingsTopic.Library), scheme, displayName, themeMode, accent, batteryUnrestricted, appVersion) { section = it }
                 }
                 item(key = "app-topics") {
-                    TopicGroup("App", listOf(SettingsTopic.Look, SettingsTopic.MeroId, SettingsTopic.Phone), scheme, displayName, themeMode, accent, batteryUnrestricted, appVersion) { section = it }
+                    TopicGroup("App", listOf(SettingsTopic.Look, SettingsTopic.Phone), scheme, displayName, themeMode, accent, batteryUnrestricted, appVersion) { section = it }
                 }
                 item(key = "foot") {
                     Text(
@@ -732,7 +735,10 @@ private fun TopicGroup(
                     SettingsTopic.You -> if (displayName.isBlank()) "Your name and song reminders" else "Name and song reminders"
                     SettingsTopic.Look -> themeMode.name + " theme · " + accent.name + " accent"
                     SettingsTopic.Sound -> "Streaming quality and what plays next"
-                    SettingsTopic.MeroId -> "Sync your library and your devices"
+                    SettingsTopic.MeroId -> {
+                        val me = (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.mero.MeroApplication).container.meroIdStore.account()?.username
+                        if (me != null) "@$me · friends, sync and your devices" else "Choose a username for friends, and sync your library"
+                    }
                     SettingsTopic.Library -> "Import playlists, downloads, storage"
                     SettingsTopic.Phone ->
                         if (batteryUnrestricted) "Updates, battery, licence · $appVersion"

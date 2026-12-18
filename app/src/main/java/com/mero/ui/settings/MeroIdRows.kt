@@ -141,7 +141,7 @@ internal fun MeroIdRows() {
         PreferenceRow(
             Icons.Rounded.Person,
             "Username and password",
-            username?.let { "$it · tap to change" } ?: "Not chosen. Only needed to log in on a computer without this phone",
+            username?.let { "$it · tap to change" } ?: "Not chosen yet. Friends find you by it, and it logs you in on any device",
             onClick = { dialog = "creds" },
             trailing = chevron,
         )
