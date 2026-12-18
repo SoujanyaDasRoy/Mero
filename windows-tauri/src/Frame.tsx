@@ -1,10 +1,10 @@
 // The parts that are always there: the top bar (which is also the window's title bar) and the player bar. The side panels are in Panels.tsx.
 import {
-  ArrowClockwise, CaretDown, Headphones, Plus, CaretLeft, CaretRight, CaretUp, Minus, Pause, Play, Queue, Repeat, RepeatOnce, Shuffle, ShareNetwork, Sidebar, SkipBack, SkipForward, SpeakerHigh, SpeakerSlash,
+  ArrowClockwise, CaretDown, Headphones, Plus, CaretLeft, CaretRight, CaretUp, Minus, Pause, Play, Queue, Repeat, RepeatOnce, Shuffle, ShareNetwork, SkipBack, SkipForward, SpeakerHigh, SpeakerSlash,
   SpinnerGap, Square, X,
 } from "@phosphor-icons/react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { api } from "./api";
 import tile from "./assets/mero_tile.png";
 import { DropdownMenu } from "radix-ui";
@@ -14,6 +14,19 @@ import { SearchBox } from "./SearchBox";
 import { useFriends } from "./Friends";
 import { toggleLeft, toggleRight } from "./Panels";
 import { back, clock, forward, go, usePlayer, usePosition, useUi } from "./state";
+
+/** Apple's sidebar symbol: a deeply rounded window with a divider; the pane it controls fills in while it is open. */
+function SidebarGlyph({ on, className }: { on: boolean; className?: string }) {
+  const clip = useId();
+  return (
+    <svg className={className} width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden>
+      <clipPath id={clip}><rect x="3" y="4.5" width="20" height="17" rx="6" /></clipPath>
+      {on && <rect x="3" y="4.5" width="7.5" height="17" fill="currentColor" fillOpacity="0.35" stroke="none" clipPath={`url(#${clip})`} />}
+      <rect x="3" y="4.5" width="20" height="17" rx="6" />
+      <path d="M10.5 4.5v17" />
+    </svg>
+  );
+}
 
 export function WindowButtons() {
   const w = getCurrentWindow();
@@ -52,7 +65,7 @@ export function TopBar() {
         <img className="brand-tile" src={tile} alt="Mero" draggable={false} data-tauri-drag-region />
         <div className="tb-pill">
           <button className="tb-icon" aria-pressed={left} aria-label={left ? "Fold the left panel" : "Open the left panel"} title={left ? "Fold the left panel" : "Open the left panel"} onClick={toggleLeft}>
-            <Sidebar size={22} weight={left ? "duotone" : "regular"} />
+            <SidebarGlyph on={left} />
           </button>
           <DropdownMenu.Root>
             <DropdownMenu.Trigger className="tb-chevron" aria-label="Panels"><CaretDown size={12} weight="bold" /></DropdownMenu.Trigger>
@@ -75,7 +88,7 @@ export function TopBar() {
           <button className="tb-icon" aria-label="Share the playing song" title="Copy a link to the playing song" onClick={() => void share()}><ShareNetwork size={21} /></button>
           <button className="tb-icon" aria-label="New playlist" title="New playlist" onClick={() => void newPlaylistWith([])}><Plus size={22} /></button>
           <button className="tb-icon" aria-pressed={right} aria-label={right ? "Hide the Now panel" : "Show the Now panel"} title={right ? "Hide the Now panel" : "Show the Now panel"} onClick={toggleRight}>
-            <Sidebar size={22} weight={right ? "duotone" : "regular"} className="mirror" />
+            <SidebarGlyph on={right} className="mirror" />
           </button>
         </div>
       </div>
