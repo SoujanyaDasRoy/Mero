@@ -58,14 +58,14 @@ export function SearchBox({ title }: { title: string }) {
   const open = searching && text.length > 0;
   return (
     <div className="search-field" data-open={open || undefined} data-on={searching || undefined} onKeyDown={keys}>
-      <MagnifyingGlass size={15} className="mag" />
+      <MagnifyingGlass size={17} className="mag" />
       {!searching && <span className="here">{title}</span>}
       <input ref={input} aria-label="Search songs, artists, albums" placeholder={searching ? "Search songs, artists, albums, or paste a YouTube link" : ""}
         value={words} onChange={(e) => setWords(e.currentTarget.value)} onFocus={() => useUi.setState({ searching: true })}
         onBlur={() => useUi.setState({ searching: false })} spellCheck={false} autoComplete="off" />
       {!searching && (
         <button className="reload" aria-label="Reload this page" title="Reload this page" onClick={() => { void refreshLibrary(); useUi.setState((u) => ({ reload: u.reload + 1 })); }}>
-          <ArrowClockwise size={15} />
+          <ArrowClockwise size={17} />
         </button>
       )}
       {open && (

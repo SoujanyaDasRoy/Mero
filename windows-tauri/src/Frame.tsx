@@ -52,7 +52,7 @@ export function TopBar() {
         <img className="brand-tile" src={tile} alt="Mero" draggable={false} data-tauri-drag-region />
         <div className="tb-pill">
           <button className="tb-icon" aria-pressed={left} aria-label={left ? "Fold the left panel" : "Open the left panel"} title={left ? "Fold the left panel" : "Open the left panel"} onClick={toggleLeft}>
-            <Sidebar size={20} weight={left ? "duotone" : "regular"} />
+            <Sidebar size={22} weight={left ? "duotone" : "regular"} />
           </button>
           <DropdownMenu.Root>
             <DropdownMenu.Trigger className="tb-chevron" aria-label="Panels"><CaretDown size={12} weight="bold" /></DropdownMenu.Trigger>
@@ -65,17 +65,17 @@ export function TopBar() {
           </DropdownMenu.Root>
         </div>
         <div className="tb-pill">
-          <button className="tb-icon" aria-label="Back (Alt Left)" title="Back (Alt Left)" onClick={back} disabled={history.length < 2}><CaretLeft size={17} weight="bold" /></button>
-          <button className="tb-icon" aria-label="Forward (Alt Right)" title="Forward (Alt Right)" onClick={forward} disabled={!ahead.length}><CaretRight size={17} weight="bold" /></button>
+          <button className="tb-icon" aria-label="Back (Alt Left)" title="Back (Alt Left)" onClick={back} disabled={history.length < 2}><CaretLeft size={19} weight="bold" /></button>
+          <button className="tb-icon" aria-label="Forward (Alt Right)" title="Forward (Alt Right)" onClick={forward} disabled={!ahead.length}><CaretRight size={19} weight="bold" /></button>
         </div>
       </div>
       <SearchBox title={title} />
       <div className="tb-side end" data-tauri-drag-region>
         <div className="tb-pill">
-          <button className="tb-icon" aria-label="Share the playing song" title="Copy a link to the playing song" onClick={() => void share()}><ShareNetwork size={19} /></button>
-          <button className="tb-icon" aria-label="New playlist" title="New playlist" onClick={() => void newPlaylistWith([])}><Plus size={19} /></button>
+          <button className="tb-icon" aria-label="Share the playing song" title="Copy a link to the playing song" onClick={() => void share()}><ShareNetwork size={21} /></button>
+          <button className="tb-icon" aria-label="New playlist" title="New playlist" onClick={() => void newPlaylistWith([])}><Plus size={22} /></button>
           <button className="tb-icon" aria-pressed={right} aria-label={right ? "Hide the Now panel" : "Show the Now panel"} title={right ? "Hide the Now panel" : "Show the Now panel"} onClick={toggleRight}>
-            <Sidebar size={20} weight={right ? "duotone" : "regular"} className="mirror" />
+            <Sidebar size={22} weight={right ? "duotone" : "regular"} className="mirror" />
           </button>
         </div>
       </div>
