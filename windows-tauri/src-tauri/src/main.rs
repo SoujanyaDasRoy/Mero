@@ -5,6 +5,7 @@ mod commands;
 mod home;
 mod library;
 mod media_keys;
+mod share;
 mod social;
 mod sync;
 mod voice;
@@ -204,6 +205,11 @@ fn main() {
             social::listen_end,
             social::group_make,
             social::group_preview,
+            share::shared_preview,
+            share::shared_import,
+            share::share_link,
+            share::save_playlist_file,
+            share::open_playlist_file,
             social::group_join,
             social::group_leave,
             social::group_sync,

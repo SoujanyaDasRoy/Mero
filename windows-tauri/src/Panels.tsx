@@ -8,7 +8,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 import { type Song, api, songLink } from "./api";
 import { live, useFriends, useWaiting } from "./Friends";
-import { AddButton, Cover, IconButton, LikeButton, Marquee, SongMenuButton, attempt, newPlaylistWith } from "./parts";
+import { goToArtist, AddButton, Cover, IconButton, LikeButton, Marquee, SongMenuButton, attempt, newPlaylistWith } from "./parts";
 import { type Route, art, go, songs as count, useLibrary, usePlayer, useQueue, useUi } from "./state";
 
 type Page = "home" | "library" | "friends" | "settings";
@@ -129,7 +129,7 @@ export function RightPanel() {
                 {status === "playing" && <span className="eq-bars" aria-hidden><i /><i /><i /></span>}
               </button>
               <div className="now-words">
-                <div><Marquee text={song.title} className="now-card-title" /><Marquee text={[song.artist, song.album].filter(Boolean).join(" · ")} className="now-card-artist" /></div>
+                <div><Marquee text={song.title} className="now-card-title" /><button className="artist-link" title={`Go to ${song.artist}`} disabled={!song.artist || song.id.startsWith("local-")} onClick={() => void goToArtist(song.artist)}><Marquee text={[song.artist, song.album].filter(Boolean).join(" · ")} className="now-card-artist" /></button></div>
               </div>
               <div className="now-actions">
                 <LikeButton song={song} />

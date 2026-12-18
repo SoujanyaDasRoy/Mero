@@ -9,7 +9,7 @@ import { type Song, api, songLink } from "./api";
 import tile from "./assets/mero_tile.png";
 import { DropdownMenu } from "radix-ui";
 import { toast } from "sonner";
-import { AddButton, Cover, IconButton, LikeButton, Marquee, Slider, SongMenuButton, attempt, newPlaylistWith } from "./parts";
+import { AddButton, Cover, IconButton, LikeButton, Marquee, Slider, SongMenuButton, attempt, goToArtist, newPlaylistWith } from "./parts";
 import { SearchBox } from "./SearchBox";
 import { useFriends } from "./Friends";
 import { toggleLeft, toggleRight } from "./Panels";
@@ -153,13 +153,15 @@ export function PlayerBar({ showQueue }: { showQueue: () => void }) {
   return (
     <section className="player-bar" aria-label="Player">
       <div className="bar-song">
-        <button onClick={expand} disabled={!song} title={song ? "Open Now Playing" : undefined}>
+        <button onClick={expand} disabled={!song} title={song ? "Open Now Playing" : undefined} aria-label="Open Now Playing">
           <Cover url={song?.thumbnailUrl} size={64} />
-          <span className="bar-words">
-            <Marquee text={song?.title ?? "Nothing playing"} className="bar-title" />
-            <Marquee text={line ?? "Pick a song to start"} className={status === "failed" ? "failed" : ""} />
-          </span>
         </button>
+        <span className="bar-words">
+          <button className="bar-name" onClick={expand} disabled={!song}><Marquee text={song?.title ?? "Nothing playing"} className="bar-title" /></button>
+          {song && line === song.artist && !song.id.startsWith("local-")
+            ? <button className="artist-link" title={`Go to ${song.artist}`} onClick={() => void goToArtist(song.artist)}><Marquee text={song.artist} /></button>
+            : <Marquee text={line ?? "Pick a song to start"} className={status === "failed" ? "failed" : ""} />}
+        </span>
         {status === "failed" && <IconButton icon={ArrowClockwise} label="Try again" onClick={() => void api.retry()} />}
         <AlongPill />
       </div>

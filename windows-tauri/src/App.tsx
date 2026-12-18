@@ -6,7 +6,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { PlayerBar, TopBar, WindowButtons } from "./Frame";
 import { LeftPanel, RightPanel } from "./Panels";
 import { Home } from "./Home";
-import { Collection, Library, openPasted } from "./Library";
+import { Collection, Library, isLink, openPasted } from "./Library";
 import { Backdrop, NowPlaying, type Tab } from "./NowPlaying";
 import { Guard, QuestionDialog, ScrollRoot } from "./parts";
 import { Equalizer, Settings } from "./Settings";
@@ -31,10 +31,10 @@ function useShortcuts() {
       e.preventDefault();
       void act();
     };
-    // a YouTube address pasted anywhere but a text field opens it
+    // a link pasted anywhere but a text field opens it
     const paste = (e: ClipboardEvent) => {
       const text = e.clipboardData?.getData("text") ?? "";
-      if (!(e.target as HTMLElement).matches("input, textarea") && /youtu\.?be|\/[gf]\/[A-Za-z0-9]{8}/.test(text)) void openPasted(text);
+      if (!(e.target as HTMLElement).matches("input, textarea") && isLink(text)) void openPasted(text);
     };
     // the mouse's back button
     const mouse = (e: MouseEvent) => { if (e.button === 3) { e.preventDefault(); back(); } else if (e.button === 4) { e.preventDefault(); forward(); } };

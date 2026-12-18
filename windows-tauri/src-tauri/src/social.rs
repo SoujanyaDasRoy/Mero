@@ -11,6 +11,7 @@ use mero_core::{
     social::{
         friends::{FriendError, FriendsApi, ListenStep, Overview, Presence, Sent, next_step, should_send},
         groups::{GroupError, Groups},
+        share::Shares,
     },
 };
 use serde::Serialize;
@@ -24,6 +25,7 @@ type Answer<T> = Result<T, Failure>;
 pub struct Social {
     pub friends: FriendsApi,
     pub groups: Groups,
+    pub shares: Shares,
     last: Mutex<Option<Overview>>,
     sent: Mutex<Option<Sent>>,
     listeners: std::sync::atomic::AtomicI64,
@@ -37,7 +39,8 @@ impl Social {
     pub fn new(site: String, library: Arc<mero_core::data::library::Library>) -> Self {
         Self {
             friends: FriendsApi::new(site.clone()),
-            groups: Groups::new(site, library),
+            groups: Groups::new(site.clone(), library),
+            shares: Shares::new(site),
             last: Mutex::new(None),
             sent: Mutex::new(None),
             listeners: 0.into(),

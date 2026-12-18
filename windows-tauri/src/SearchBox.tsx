@@ -3,7 +3,7 @@ import * as events from "@tauri-apps/api/event";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { type SearchItem, api } from "./api";
-import { openPasted } from "./Library";
+import { isLink, openPasted } from "./Library";
 import { Cover, attempt } from "./parts";
 import { go, kept, refreshLibrary, useUi } from "./state";
 
@@ -77,7 +77,7 @@ export function SearchBox() {
     const pick = entries[at];
     if (pick?.kind === "song") return play(pick.item);
     if (pick) return show(pick.text);
-    if (/youtu\.?be/.test(text)) { finish(); return void openPasted(text); }
+    if (isLink(text)) { finish(); return void openPasted(text); }
     show(text);
   };
 

@@ -1,12 +1,13 @@
 // The Library (what the person has kept) and the Collection page (any list of songs: an album, a playlist, Liked songs).
 import { motion } from "motion/react";
-import {
+import { FileArrowUp, FloppyDisk, ImageSquare,
   ArrowsClockwise, BookmarkSimple, DotsThree, SignOut, UsersThree, DownloadSimple, FolderOpen, Heart, Image, LinkSimple, ListPlus, MusicNotesPlus, PencilSimple, Play, Plus, Queue, Shuffle, Sparkle, Trash,
 } from "@phosphor-icons/react";
 import { DropdownMenu } from "radix-ui";
 import { useState } from "react";
 import { type CollectionPage, type PlaylistCard, type Song, type Source, api, why } from "./api";
 import { Button, Card, Cover, Empty, Failed, SongList, ask, attempt, newPlaylistWith } from "./parts";
+import { copyPlaylistCard } from "./share-card";
 import { type LibraryTab, failed, go, songs as count, swap, useLibrary, useLoad } from "./state";
 import { toast } from "sonner";
 
@@ -14,8 +15,24 @@ const TABS: [LibraryTab, string][] = [["playlists", "Playlists"], ["all", "Songs
 const COUNT_OF: Partial<Record<LibraryTab, number>> = { all: 0, liked: 1, recent: 2, most: 3, downloads: 4, local: 5 };
 
 /** Opens whatever a pasted address leads to: a YouTube song or playlist, a friend's group playlist, or a friend link. */
+/** Whether pasted words are something Mero can open, rather than ordinary words to search for. */
+export const isLink = (text: string) => /youtu\.?be|meroapp\.pages\.dev\/|\/[fgp]\/[A-Za-z0-9]{8}|\.github\.io\/(playlist|song)\//.test(text);
+
 export async function openPasted(text: string) {
   try {
+    const shared = /\/p\/[A-Za-z0-9]{8}|\.github\.io\/playlist\//.test(text) ? await api.sharedPreview(text.trim()) : null;
+    if (shared) {
+      if (!confirm(`Add "${shared.name}", ${count(shared.count)}, to your library?`)) return;
+      const waiting = toast.loading(`Adding ${shared.name}…`);
+      try {
+        const id = await api.sharedImport(text.trim());
+        go({ page: "collection", source: { kind: "playlist", id } });
+        toast(`Added ${shared.name}`);
+      } finally {
+        toast.dismiss(waiting);
+      }
+      return;
+    }
     if (/\/f\/[A-Za-z0-9]{8}/.test(text)) {
       const made = await api.friendAsk(text.trim());
       return void toast(made ? "You're friends now" : "Friend request sent");
@@ -37,7 +54,7 @@ export async function openPasted(text: string) {
 }
 
 export async function importPlaylist() {
-  const link = await ask("Import a playlist", "YouTube or YouTube Music playlist address", "", "Open");
+  const link = await ask("Import a playlist", "A YouTube, YouTube Music or Mero playlist link", "", "Open");
   if (link) await openPasted(link);
 }
 
@@ -79,7 +96,8 @@ function MoreAdd() {
       <DropdownMenu.Trigger asChild><button className="button plain"><DotsThree size={18} weight="bold" />More</button></DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className="menu" align="end" sideOffset={6}>
-          <DropdownMenu.Item className="menu-item" onSelect={() => void importPlaylist()}><LinkSimple size={16} />Import a playlist from YouTube</DropdownMenu.Item>
+          <DropdownMenu.Item className="menu-item" onSelect={() => void importPlaylist()}><LinkSimple size={16} />Import a playlist from a link</DropdownMenu.Item>
+          <DropdownMenu.Item className="menu-item" onSelect={() => void attempt(api.openPlaylistFile().then((id) => { if (id) go({ page: "collection", source: { kind: "playlist", id } }); }))}><FileArrowUp size={16} />Open a playlist file…</DropdownMenu.Item>
           <DropdownMenu.Item className="menu-item" onSelect={() => void newSmartPlaylist()}><Sparkle size={16} />New smart playlist</DropdownMenu.Item>
           <DropdownMenu.Separator className="menu-line" />
           <DropdownMenu.Item className="menu-item" onSelect={() => void attempt(api.importMusic(false).then((n) => n && toast(`Added ${count(n)} from this PC`)))}><MusicNotesPlus size={16} />Add music files…</DropdownMenu.Item>
@@ -203,6 +221,13 @@ function CollectionMenu({ songs, own, smart, title }: { songs: Song[]; own?: Pla
     setBusy(false);
     toast(`Downloaded ${count(done)}`);
   };
+  const share = async (saying: string, done: string, copy: (link: string) => Promise<void>) => {
+    const waiting = toast.loading(saying);
+    await attempt(api.shareLink(title, songs.map((s) => s.id), own?.id ?? null).then(copy), done);
+    toast.dismiss(waiting);
+  };
+  const copyLink = () => share("Making a link…", "Link copied. It works for 30 days.", (link) => navigator.clipboard.writeText(link));
+  const copyPicture = () => share("Making the picture…", "Picture copied. Paste it into a chat.", (link) => copyPlaylistCard(title, songs.filter((s) => !s.id.startsWith("local-")), own?.cover, link));
   const item = (Icon: typeof Play, text: string, run: () => void, danger = false) => (
     <DropdownMenu.Item className={`menu-item ${danger ? "danger" : ""}`} onSelect={run}><Icon size={16} />{text}</DropdownMenu.Item>
   );
@@ -222,6 +247,11 @@ function CollectionMenu({ songs, own, smart, title }: { songs: Song[]; own?: Pla
             </DropdownMenu.Portal>
           </DropdownMenu.Sub>
           {item(DownloadSimple, busy ? "Downloading…" : "Download all", () => void downloadAll())}
+          {songs.length > 0 && <>
+            {item(LinkSimple, "Copy link", () => void copyLink())}
+            {item(ImageSquare, "Copy as picture", () => void copyPicture())}
+            {item(FloppyDisk, "Save as a file…", () => void attempt(api.savePlaylistFile(title, own?.description ?? null, songs).then((saved) => { if (saved) toast("Saved"); })))}
+          </>}
           {own && <>
             <DropdownMenu.Separator className="menu-line" />
             {own.group

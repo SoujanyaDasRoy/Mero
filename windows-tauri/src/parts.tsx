@@ -1,6 +1,6 @@
 // The pieces every screen is built from: buttons, covers, cards, shelves, song rows and their menu, the dialog that asks for a name.
 import {
-  CaretLeft, CaretRight, Check, DotsThree, DownloadSimple, Heart, Link, ListPlus, MusicNotes, Play, Plus, Queue, SpinnerGap, ThumbsDown, Trash, type Icon,
+  Broadcast, User, ImageSquare, CaretLeft, CaretRight, Check, DotsThree, DownloadSimple, Heart, Link, ListPlus, MusicNotes, Play, Plus, Queue, SpinnerGap, ThumbsDown, Trash, type Icon,
 } from "@phosphor-icons/react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ContextMenu, DropdownMenu } from "radix-ui";
@@ -8,7 +8,8 @@ import { Component, type CSSProperties, type FormEvent, type ReactNode, createCo
 import { toast } from "sonner";
 import { create } from "zustand";
 import { type Song, api, songLink, why } from "./api";
-import { art, clock, useLibrary, usePlayer, useQueue } from "./state";
+import { go, art, clock, useLibrary, usePlayer, useQueue } from "./state";
+import { copySongCard } from "./share-card";
 
 interface IconButtonProps {
   icon: Icon;
@@ -147,6 +148,19 @@ export async function newPlaylistWith(songs: Song[], name = "") {
   if (chosen) await attempt(api.createPlaylist(chosen, songs), songs.length ? `Added to ${chosen}` : `Made ${chosen}`);
 }
 
+/** The artist's page: the first artist found by that name, else a search for it (the phone's rule). */
+export async function goToArtist(name: string) {
+  try {
+    const found = (await api.search(name, "artist"))[0];
+    go(found ? { page: "artist", id: found.id } : { page: "search", query: name });
+  } catch (e) {
+    toast.error(why(e));
+  }
+}
+
+/** This song, then more like it. */
+export const startRadio = (song: Song) => attempt(api.radio(song.id).then((more) => api.play([song, ...more.filter((s) => s.id !== song.id)])), `Radio from ${song.title}`);
+
 // --- the song menu: the same everywhere, from the ⋯ button or a right-click ---
 
 interface MenuProps {
@@ -222,8 +236,13 @@ function MenuItems({ song, remove, of: M }: MenuProps & { of: Parts }) {
         </M.Sub>
         {item(Heart, a.liked ? "Remove from Liked songs" : "Like", () => void attempt(api.toggleLike(song)))}
         {!a.local && item(a.kept ? Check : DownloadSimple, a.kept ? "Remove download" : "Download", () => void attempt(a.kept ? api.letGo(song.id) : api.keep(song), a.kept ? undefined : `Downloaded ${song.title}`))}
+        {!a.local && <>
+          {song.artist && item(User, "Go to artist", () => void goToArtist(song.artist))}
+          {item(Broadcast, "Start radio", () => void startRadio(song))}
+        </>}
         <M.Separator className="menu-line" />
         {!a.local && item(Link, "Copy link", () => void attempt(navigator.clipboard.writeText(songLink(song.id)), "Link copied"))}
+        {!a.local && item(ImageSquare, "Copy as picture", () => void attempt(copySongCard(song), "Picture copied. Paste it into a chat."))}
         {a.suggested && item(ThumbsDown, "Not interested", () => void attempt(api.notInterested(song), "Mero won't suggest this again"))}
         {a.remove && item(Trash, a.remove.label, a.remove.run, true)}
       </M.Content>

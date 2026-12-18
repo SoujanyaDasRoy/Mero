@@ -245,7 +245,10 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 
 .player-bar { container-type: inline-size; grid-column: 1 / -1; min-width: 0; border: 1px solid var(--bar-edge); border-radius: 20px; background: var(--bar-glass); backdrop-filter: blur(40px) saturate(1.6); box-shadow: var(--shadow-soft); display: flex; align-items: center; gap: 24px; padding: 0 20px 0 10px; }
 .bar-song { flex: 1 1 0; min-width: 180px; display: flex; align-items: center; gap: 6px; }
-.bar-song > button:first-child { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 14px; text-align: left; border-radius: 16px; }
+.bar-song > button:first-child { flex: none; border-radius: 16px; margin-right: 8px; }
+.bar-song > .bar-words { flex: 0 1 auto; }
+.bar-name, .artist-link { display: block; max-width: 100%; min-width: 0; text-align: left; border-radius: 4px; }
+.artist-link:not(:disabled):hover { text-decoration: underline; text-underline-offset: 3px; }
 .bar-song .cover { width: 62px; border-radius: 12px; box-shadow: var(--shadow-soft); }
 .bar-words { flex: 1; min-width: 0; display: grid; gap: 2px; color: var(--text-2); }
 .bar-title { color: var(--text); font-weight: 600; }
