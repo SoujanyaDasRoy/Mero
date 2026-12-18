@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use mero_core::{
     data::library::Play,
-    music::{models::Song, recommender::{play_weight, seeds_by_weight, weigh}},
+    music::{models::Song, recommender::{play_weight, seeds_by_weight, weigh}, versions::version_key},
 };
 use serde_json::Value;
 
@@ -52,6 +52,11 @@ fn check(name: &str, case: &Value) -> Result<(), String> {
             let seeds: Vec<String> = seeds_by_weight(&songs, &known, i["limit"].as_u64().unwrap() as usize).into_iter().map(|s| s.song.id).collect();
             let want: Vec<String> = out["seeds"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect();
             if seeds == want { Ok(()) } else { Err(format!("seeds {seeds:?}")) }
+        }
+        "versions" => {
+            let song = Song { id: "x".into(), title: i["title"].as_str().unwrap().into(), artist: i["artist"].as_str().unwrap().into(), album: String::new(), duration_sec: 0, thumbnail_url: None };
+            let got = version_key(&song);
+            if got == out.as_str().unwrap() { Ok(()) } else { Err(format!("got {got:?}")) }
         }
         other => Err(format!("no checker for {other}")),
     }

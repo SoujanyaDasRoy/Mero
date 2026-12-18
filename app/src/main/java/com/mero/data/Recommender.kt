@@ -202,5 +202,7 @@ fun blendRadios(
         }
         song to score
     }
-    return spreadArtists(scored.sortedByDescending { it.second }.map { it.first }.toMutableList()).take(limit)
+    // One version per song: the first-ranked of "Kesariya", "Kesariya (Lyrics)", "Kesariya (Slowed + Reverb)".
+    val ranked = scored.sortedByDescending { it.second }.map { it.first }.distinctBy { versionKey(it) }
+    return spreadArtists(ranked.toMutableList()).take(limit)
 }

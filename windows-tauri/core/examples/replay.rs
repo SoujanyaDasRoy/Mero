@@ -5,7 +5,7 @@
 //! Always point it at a COPY of a library. `--fetch` adds YouTube radios for any seed not yet in the cached pool
 //! (%TEMP%\mero-candidates.json); the pool is only ever added to, so runs stay comparable. Without it the run is offline.
 
-use std::{collections::HashMap, path::PathBuf};
+use std::path::PathBuf;
 
 use mero_core::{
     data::library::Library,
@@ -26,7 +26,7 @@ async fn main() {
     let days: u32 = args.iter().position(|a| a == "--days").and_then(|i| args.get(i + 1)?.parse().ok()).unwrap_or(28);
     let library = Library::open(&PathBuf::from(db)).expect("a library file");
     let pool_file = std::env::temp_dir().join("mero-candidates.json");
-    let mut pool: CandidatePool = std::fs::read(&pool_file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(HashMap::new);
+    let mut pool: CandidatePool = std::fs::read(&pool_file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
 
     if args.iter().any(|a| a == "--fetch") {
         let (yt, radio) = (InnerTube::new(std::env::var("MERO_REGION").unwrap_or_else(|_| "US".into())), Radio::default());

@@ -1,0 +1,133 @@
+{
+  "name": "versions",
+  "cases": [
+    {
+      "note": "a lyrics upload",
+      "in": {
+        "title": "Kesariya (Lyrics)",
+        "artist": "Arijit Singh"
+      },
+      "out": "arijit singh\nkesariya"
+    },
+    {
+      "note": "a dashed tag",
+      "in": {
+        "title": "Kesariya - Official Video",
+        "artist": "Arijit Singh"
+      },
+      "out": "arijit singh\nkesariya"
+    },
+    {
+      "note": "slowed and reverb",
+      "in": {
+        "title": "Kesariya (Slowed + Reverb)",
+        "artist": "Arijit Singh"
+      },
+      "out": "arijit singh\nkesariya"
+    },
+    {
+      "note": "square brackets",
+      "in": {
+        "title": "Kesariya [Official Audio]",
+        "artist": "Arijit Singh"
+      },
+      "out": "arijit singh\nkesariya"
+    },
+    {
+      "note": "a bracketed credit",
+      "in": {
+        "title": "Tum Hi Ho (feat. Mithoon)",
+        "artist": "Arijit Singh"
+      },
+      "out": "arijit singh\ntum hi ho"
+    },
+    {
+      "note": "a bare credit",
+      "in": {
+        "title": "Tum Hi Ho ft. Mithoon",
+        "artist": "Arijit Singh"
+      },
+      "out": "arijit singh\ntum hi ho"
+    },
+    {
+      "note": "the first credited artist",
+      "in": {
+        "title": "Tum Hi Ho",
+        "artist": "Arijit Singh, Mithoon"
+      },
+      "out": "arijit singh\ntum hi ho"
+    },
+    {
+      "note": "Devanagari stays",
+      "in": {
+        "title": "केसरिया",
+        "artist": "Arijit Singh"
+      },
+      "out": "arijit singh\nकेसरिया"
+    },
+    {
+      "note": "Devanagari with a tag",
+      "in": {
+        "title": "केसरिया (Lyrics)",
+        "artist": "Arijit Singh"
+      },
+      "out": "arijit singh\nकेसरिया"
+    },
+    {
+      "note": "a different Devanagari title stays different",
+      "in": {
+        "title": "तुम ही हो",
+        "artist": "Arijit Singh"
+      },
+      "out": "arijit singh\nतुम ही हो"
+    },
+    {
+      "note": "live as part of the title is kept",
+      "in": {
+        "title": "Live Forever",
+        "artist": "Oasis"
+      },
+      "out": "oasis\nlive forever"
+    },
+    {
+      "note": "live in brackets is a tag",
+      "in": {
+        "title": "Live Forever (Live)",
+        "artist": "Oasis"
+      },
+      "out": "oasis\nlive forever"
+    },
+    {
+      "note": "alive is not live",
+      "in": {
+        "title": "Alive (Remastered 2011)",
+        "artist": "Pearl Jam"
+      },
+      "out": "pearl jam\nalive"
+    },
+    {
+      "note": "a bracket with no tag is kept",
+      "in": {
+        "title": "Kesariya (From \"Brahmastra\")",
+        "artist": "Arijit Singh"
+      },
+      "out": "arijit singh\nkesariya (from \"brahmastra\")"
+    },
+    {
+      "note": "never empty: all tags falls back to the title",
+      "in": {
+        "title": "(Lyrics)",
+        "artist": "Someone"
+      },
+      "out": "someone\n(lyrics)"
+    },
+    {
+      "note": "spaces collapse",
+      "in": {
+        "title": "Kesariya  -  Sped Up",
+        "artist": "Arijit Singh"
+      },
+      "out": "arijit singh\nkesariya"
+    }
+  ]
+}

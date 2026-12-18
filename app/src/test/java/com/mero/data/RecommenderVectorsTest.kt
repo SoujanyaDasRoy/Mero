@@ -49,6 +49,10 @@ class RecommenderVectorsTest {
                 else -> null
             }
         }
+        "versions" -> {
+            val got = versionKey(com.mero.domain.Song(id = "x", title = i.str("title"), artist = i.str("artist")))
+            if (got == out.jsonPrimitive.content) null else "got \"$got\""
+        }
         else -> "no checker for $name"
     }
 

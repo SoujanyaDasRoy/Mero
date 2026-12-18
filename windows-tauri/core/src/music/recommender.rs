@@ -197,6 +197,9 @@ pub fn blend_radios(radios: &[(f64, Vec<Song>)], taste: &Taste, o: Blend) -> Vec
         scored.push((s, score));
     }
     scored.sort_by(|a, b| b.1.total_cmp(&a.1)); // stable: equal scores keep YouTube's order
+    // one version per song: the first-ranked of "Kesariya", "Kesariya (Lyrics)", "Kesariya (Slowed + Reverb)"
+    let mut versions = HashSet::new();
+    scored.retain(|(s, _)| versions.insert(crate::music::versions::version_key(s)));
     spread_artists(scored.into_iter().map(|(s, _)| s.clone()).collect()).into_iter().take(40).collect()
 }
 
@@ -408,6 +411,13 @@ mod tests {
     fn where_a_song_sits_does_not_depend_on_how_long_the_list_is() {
         let long: Vec<Song> = songs("x y").into_iter().chain((1..=48).map(|i| s(&format!("f{i}")))).collect();
         assert_eq!(blend(&[(1., songs("x y z"))], &Taste::default())[..2], blend(&[(1., long)], &Taste::default())[..2]);
+    }
+
+    #[test]
+    fn blend_keeps_one_version() {
+        let titled = |id: &str, title: &str| Song { title: title.into(), ..with_artist(id, "Arijit Singh") };
+        let list = vec![titled("1", "Kesariya"), titled("2", "Kesariya (Lyrics)"), titled("3", "Tum Hi Ho"), titled("4", "Kesariya (Slowed + Reverb)")];
+        assert_eq!(blend(&[(1., list)], &Taste::default()), ["1", "3"]);
     }
 
     #[test]

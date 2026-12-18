@@ -44,6 +44,13 @@ class RecommenderTest {
     }
 
     @Test
+    fun `blend keeps one version of a song`() {
+        fun titled(id: String, title: String) = Song(id = id, title = title, artist = "Arijit Singh")
+        val list = listOf(titled("1", "Kesariya"), titled("2", "Kesariya (Lyrics)"), titled("3", "Tum Hi Ho"), titled("4", "Kesariya (Slowed + Reverb)"))
+        assertEquals(listOf("1", "3"), blendRadios(listOf(1.0 to list), Taste.None, nowMs = now).map { it.id })
+    }
+
+    @Test
     fun `one radio and no taste keeps YouTube's order`() {
         val radio = listOf(song("1"), song("2"), song("3"))
         assertEquals(listOf("1", "2", "3"), blendRadios(listOf(3.0 to radio), Taste.None).map { it.id })
