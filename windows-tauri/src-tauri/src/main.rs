@@ -5,6 +5,7 @@ mod commands;
 mod home;
 mod library;
 mod media_keys;
+mod sync;
 mod window;
 
 use std::{path::PathBuf, sync::{Arc, Mutex}, time::Duration};
@@ -24,6 +25,7 @@ pub struct Mero {
     pub radio: Radio,
     pub lyrics: LyricsClient,
     pub data: PathBuf,
+    pub sync: sync::Sync,
     /// Tells the media keys' overlay what is playing.
     media: Mutex<Option<std::sync::mpsc::Sender<mero_core::playback::engine::PlayerState>>>,
     /// The last song the queue was extended for, so it happens once for each.
@@ -34,12 +36,21 @@ impl Mero {
     /// Something in the library changed: every screen showing it reads it again.
     pub fn changed(&self, app: &AppHandle) {
         let _ = app.emit("library", ());
+        self.sync.changed.notify_one();
     }
 }
 
 /// Where Mero keeps things. MERO_DATA points a development build somewhere else, so it never touches the real library.
 fn data_folder() -> PathBuf {
     std::env::var_os("MERO_DATA").map_or_else(|| PathBuf::from(std::env::var_os("LOCALAPPDATA").expect("Windows sets LOCALAPPDATA")).join("Mero"), PathBuf::from)
+}
+
+/// Where this device keeps its Mero ID: where the C# app kept it, so a signed-in PC stays signed in.
+fn mero_id_file(data: &std::path::Path) -> PathBuf {
+    match std::env::var_os("MERO_DATA") {
+        Some(_) => data.join("mero-id.json"),
+        None => PathBuf::from(std::env::var_os("APPDATA").expect("Windows sets APPDATA")).join("Mero").join("mero-id.json"),
+    }
 }
 
 /// The country Windows is set to, such as IN: YouTube Music's charts and Home depend on it.
@@ -155,6 +166,19 @@ fn main() {
             home::play_your_mix,
             home::play_artist_mix,
             home::play_mood,
+            sync::id_status,
+            sync::id_sync_now,
+            sync::id_turn_on,
+            sync::id_turn_off,
+            sync::id_set_credentials,
+            sync::id_log_in,
+            sync::id_log_in_code,
+            sync::id_phone_login,
+            sync::id_phone_login_cancel,
+            sync::id_devices,
+            sync::id_log_out_device,
+            sync::id_log_out_others,
+            sync::id_recovery_code,
         ])
         .setup(|app| {
             let (data, handle) = (data_folder(), app.handle().clone());
@@ -180,11 +204,14 @@ fn main() {
             if let Some(last) = library.setting(resume::KEY).as_deref().and_then(Resume::from_json) {
                 player.restore(last); // paused where it was, until play is pressed
             }
-            app.manage(Mero { player, library, yt: InnerTube::new(region()), radio: Radio::default(), lyrics: LyricsClient::default(), data, media: Mutex::new(None), extended_for: Mutex::new(None) });
+            let state = mero_core::sync::state::LibraryState { library: library.clone(), covers: data.join("covers") };
+            let sync = sync::Sync::new(mero_id_file(&data), state);
+            app.manage(Mero { player, library, sync, yt: InnerTube::new(region()), radio: Radio::default(), lyrics: LyricsClient::default(), data, media: Mutex::new(None), extended_for: Mutex::new(None) });
             if let Some(window) = app.get_webview_window("main") {
                 *app.state::<Mero>().media.lock().unwrap() = media_keys::start(app.handle(), &window);
             }
             keep_resume_point(app.handle().clone());
+            sync::start(app.handle().clone());
             window::tray(app)?;
             Ok(())
         })

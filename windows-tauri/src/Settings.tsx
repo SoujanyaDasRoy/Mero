@@ -3,6 +3,7 @@ import { CaretRight, FileArrowUp, FolderOpen, MusicNotesPlus, Sliders } from "@p
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "./api";
+import { MeroIdSection } from "./Account";
 import { Button, Section, Slider, ask, attempt } from "./parts";
 import { go, songs, useSettings } from "./state";
 
@@ -30,6 +31,7 @@ export function Settings() {
   return (
     <div className="settings">
       <header className="page-head"><h1>Settings</h1></header>
+      <MeroIdSection />
 
       <Section title="Appearance" />
       <Row title="Theme"><Choice label="Theme" value={theme} options={[["System", "System"], ["Light", "Light"], ["Dark", "Dark"]]} set={(v) => set("theme_mode", v)} /></Row>

@@ -4,3 +4,4 @@
 pub mod data;
 pub mod music;
 pub mod playback;
+pub mod sync;
