@@ -1,0 +1,260 @@
+{
+  "name": "rerank",
+  "cases": [
+    {
+      "note": "\u03bb 0.75: an artist's second song waits behind others; a shared credit counts half",
+      "in": {
+        "scored": [
+          {
+            "id": "a1",
+            "artist": "A",
+            "score": 1.0
+          },
+          {
+            "id": "a2",
+            "artist": "A",
+            "score": 0.95
+          },
+          {
+            "id": "a3",
+            "artist": "A",
+            "score": 0.9
+          },
+          {
+            "id": "b1",
+            "artist": "B",
+            "score": 0.8
+          },
+          {
+            "id": "c1",
+            "artist": "C",
+            "score": 0.7
+          },
+          {
+            "id": "d1",
+            "artist": "D, A",
+            "score": 0.6
+          },
+          {
+            "id": "e1",
+            "artist": "E",
+            "score": 0.5
+          },
+          {
+            "id": "f1",
+            "artist": "F",
+            "score": 0.4
+          }
+        ],
+        "known": [
+          "a",
+          "b",
+          "c",
+          "d, a",
+          "d",
+          "e",
+          "f"
+        ],
+        "len": 8
+      },
+      "out": [
+        "a1",
+        "b1",
+        "c1",
+        "a2",
+        "a3",
+        "e1",
+        "d1",
+        "f1"
+      ]
+    },
+    {
+      "note": "slots 4 and 11 go to the best songs by artists never played",
+      "in": {
+        "scored": [
+          {
+            "id": "k1",
+            "artist": "K1",
+            "score": 1.0
+          },
+          {
+            "id": "k2",
+            "artist": "K2",
+            "score": 0.95
+          },
+          {
+            "id": "k3",
+            "artist": "K3",
+            "score": 0.9
+          },
+          {
+            "id": "k4",
+            "artist": "K4",
+            "score": 0.85
+          },
+          {
+            "id": "k5",
+            "artist": "K5",
+            "score": 0.8
+          },
+          {
+            "id": "k6",
+            "artist": "K6",
+            "score": 0.75
+          },
+          {
+            "id": "k7",
+            "artist": "K7",
+            "score": 0.7
+          },
+          {
+            "id": "k8",
+            "artist": "K8",
+            "score": 0.65
+          },
+          {
+            "id": "k9",
+            "artist": "K9",
+            "score": 0.6
+          },
+          {
+            "id": "k10",
+            "artist": "K10",
+            "score": 0.55
+          },
+          {
+            "id": "x",
+            "artist": "X",
+            "score": 0.3
+          },
+          {
+            "id": "y",
+            "artist": "Y",
+            "score": 0.2
+          }
+        ],
+        "known": [
+          "k1",
+          "k2",
+          "k3",
+          "k4",
+          "k5",
+          "k6",
+          "k7",
+          "k8",
+          "k9",
+          "k10"
+        ],
+        "len": 12
+      },
+      "out": [
+        "k1",
+        "k2",
+        "k3",
+        "x",
+        "k4",
+        "k5",
+        "k6",
+        "k7",
+        "k8",
+        "k9",
+        "y",
+        "k10"
+      ]
+    },
+    {
+      "note": "len cuts the list",
+      "in": {
+        "scored": [
+          {
+            "id": "k1",
+            "artist": "K1",
+            "score": 1.0
+          },
+          {
+            "id": "k2",
+            "artist": "K2",
+            "score": 0.95
+          },
+          {
+            "id": "k3",
+            "artist": "K3",
+            "score": 0.9
+          },
+          {
+            "id": "k4",
+            "artist": "K4",
+            "score": 0.85
+          },
+          {
+            "id": "k5",
+            "artist": "K5",
+            "score": 0.8
+          },
+          {
+            "id": "k6",
+            "artist": "K6",
+            "score": 0.75
+          },
+          {
+            "id": "k7",
+            "artist": "K7",
+            "score": 0.7
+          },
+          {
+            "id": "k8",
+            "artist": "K8",
+            "score": 0.65
+          },
+          {
+            "id": "k9",
+            "artist": "K9",
+            "score": 0.6
+          },
+          {
+            "id": "k10",
+            "artist": "K10",
+            "score": 0.55
+          },
+          {
+            "id": "x",
+            "artist": "X",
+            "score": 0.3
+          },
+          {
+            "id": "y",
+            "artist": "Y",
+            "score": 0.2
+          }
+        ],
+        "known": [
+          "k1",
+          "k2",
+          "k3",
+          "k4",
+          "k5",
+          "k6",
+          "k7",
+          "k8",
+          "k9",
+          "k10"
+        ],
+        "len": 3
+      },
+      "out": [
+        "k1",
+        "k2",
+        "k3"
+      ]
+    },
+    {
+      "note": "nothing to rank",
+      "in": {
+        "scored": [],
+        "known": [],
+        "len": 40
+      },
+      "out": []
+    }
+  ]
+}

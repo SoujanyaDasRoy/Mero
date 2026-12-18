@@ -1,7 +1,7 @@
 //! The phone's Recommender.kt (the 1.14 ranker): same maths, same constants, same tests. Its replacement is planned in
 //! `docs/superpowers/plans/2026-12-17-windows-rust-react-migration.md`; until then both apps must agree.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 
 use crate::{
     data::{library::{Library, Play, now_ms}, local_songs},
@@ -148,6 +148,53 @@ pub fn artists_missing(affinity: &HashMap<String, f64>, present: &HashSet<String
     top.into_iter().take(10).map(|(k, _)| k.clone()).filter(|k| !present.contains(k)).take(n).collect()
 }
 
+pub const MMR_LAMBDA: f64 = 0.75;
+
+/// Every credited artist, lowercased: the artist field split the way `artist_key` splits it.
+fn credits(s: &Song) -> Vec<String> {
+    let mut parts = vec![s.artist.to_lowercase()];
+    for by in [",", "&", " x ", " feat", " ft."] {
+        parts = parts.iter().flat_map(|p| p.split(by).map(str::to_owned).collect::<Vec<_>>()).collect();
+    }
+    parts.into_iter().map(|p| p.trim().trim_start_matches('.').trim().to_owned()).filter(|p| !p.is_empty()).collect()
+}
+
+/// 1.0 for the same artist, 0.5 for a shared credited artist, else 0.
+fn similarity(a: &Song, b: &Song) -> f64 {
+    if a.artist_key() == b.artist_key() {
+        1.
+    } else if credits(a).iter().any(|c| credits(b).contains(c)) {
+        0.5
+    } else {
+        0.
+    }
+}
+
+/// The final order (spec v2): maximal marginal relevance, λ = 0.75, so a song close to those already picked waits; and every
+/// 7th slot from the 4th goes to the best-ranked song by an artist not in `known_artists` (exploration). `scored` is in score
+/// order; ties keep it.
+pub fn rerank(scored: &[(Song, f64)], known_artists: &HashSet<String>, len: usize) -> Vec<Song> {
+    let mut left: Vec<&(Song, f64)> = scored.iter().collect();
+    let mut out: Vec<Song> = Vec::new();
+    while out.len() < len && !left.is_empty() {
+        let slot = out.len() + 1;
+        let explore = slot >= 4 && (slot - 4).is_multiple_of(7);
+        let new_artist = explore.then(|| left.iter().position(|(s, _)| !known_artists.contains(&s.artist_key()))).flatten();
+        let pick = new_artist.unwrap_or_else(|| {
+            let value = |(s, score): &(Song, f64)| MMR_LAMBDA * score - (1. - MMR_LAMBDA) * out.iter().map(|o| similarity(s, o)).fold(0., f64::max);
+            let mut best = 0;
+            for i in 1..left.len() {
+                if value(left[i]) > value(left[best]) {
+                    best = i;
+                }
+            }
+            best
+        });
+        out.push(left.remove(pick).0.clone());
+    }
+    out
+}
+
 pub fn skip_rate(skips: u32, plays: u32) -> f64 {
     (skips as f64 / (plays as f64 + 3.)).clamp(0., 1.)
 }
@@ -198,6 +245,8 @@ pub struct Blend<'a> {
     /// Songs mixes showed lately, with the day they were shown.
     pub served: Option<&'a HashMap<String, i64>>,
     pub day: Option<i64>,
+    /// A mix: every 7th slot from the 4th goes to an artist this listener has never played (spec v2).
+    pub explore: bool,
 }
 
 /// Several radios mixed into one list, ranked for this listener. The weight of each radio says how much it decides.
@@ -248,20 +297,12 @@ pub fn blend_radios(radios: &[(f64, Vec<Song>)], taste: &Taste, o: Blend) -> Vec
     // one version per song: the first-ranked of "Kesariya", "Kesariya (Lyrics)", "Kesariya (Slowed + Reverb)"
     let mut versions = HashSet::new();
     scored.retain(|(s, _)| versions.insert(crate::music::versions::version_key(s)));
-    spread_artists(scored.into_iter().map(|(s, _)| s.clone()).collect()).into_iter().take(40).collect()
+    let scored: Vec<(Song, f64)> = scored.into_iter().map(|(s, v)| (s.clone(), v)).collect();
+    // not a mix: every artist counts as known, so no slot is set aside for a new one
+    let known: HashSet<String> = if o.explore { taste.artist_affinity.keys().cloned().collect() } else { scored.iter().map(|(s, _)| s.artist_key()).collect() };
+    rerank(&scored, &known, 40)
 }
 
-/// No artist three times in a row.
-pub fn spread_artists(songs: Vec<Song>) -> Vec<Song> {
-    let mut waiting: VecDeque<Song> = songs.into();
-    let mut out: Vec<Song> = Vec::with_capacity(waiting.len());
-    while !waiting.is_empty() {
-        let run = out.len() >= 2 && out[out.len() - 1].artist_key() == out[out.len() - 2].artist_key();
-        let at = if run { waiting.iter().position(|s| s.artist_key() != out[out.len() - 1].artist_key()).unwrap_or(0) } else { 0 };
-        out.extend(waiting.remove(at));
-    }
-    out
-}
 
 /// Per-song numbers from the play log (every device's) and likes, 180 days back.
 pub fn stats_from(library: &Library, now: i64) -> Vec<SongStats> {
@@ -346,10 +387,6 @@ mod tests {
 
     fn seed_ids(stats: &[SongStats], tau: f64) -> Vec<String> {
         taste_seeds(stats, NOW, 6, tau).into_iter().map(|s| s.song.id).collect()
-    }
-
-    fn ids(songs: &[Song]) -> Vec<&str> {
-        songs.iter().map(|s| &*s.id).collect()
     }
 
     fn songs(ids: &str) -> Vec<Song> {
@@ -468,12 +505,6 @@ mod tests {
         let titled = |id: &str, title: &str| Song { title: title.into(), ..with_artist(id, "Arijit Singh") };
         let list = vec![titled("1", "Kesariya"), titled("2", "Kesariya (Lyrics)"), titled("3", "Tum Hi Ho"), titled("4", "Kesariya (Slowed + Reverb)")];
         assert_eq!(blend(&[(1., list)], &Taste::default()), ["1", "3"]);
-    }
-
-    #[test]
-    fn no_artist_three_times_in_a_row() {
-        let list = vec![with_artist("1", "A"), with_artist("2", "A"), with_artist("3", "A"), with_artist("4", "B")];
-        assert_eq!(ids(&spread_artists(list)), ["1", "2", "4", "3"]);
     }
 
     #[test]

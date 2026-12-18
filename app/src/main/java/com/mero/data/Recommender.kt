@@ -96,6 +96,45 @@ fun artistsMissing(affinity: Map<String, Double>, present: Set<String>, n: Int):
         .filter { it !in present }
         .take(n)
 
+const val MMR_LAMBDA = 0.75
+
+/** Every credited artist, lowercased: the artist field split the way [primaryArtist] splits it. */
+private fun credits(s: Song): List<String> {
+    var parts = listOf(s.artist.lowercase())
+    for (by in listOf(",", "&", " x ", " feat", " ft.")) parts = parts.flatMap { it.split(by) }
+    return parts.map { it.trim().trimStart('.').trim() }.filter { it.isNotEmpty() }
+}
+
+/** 1.0 for the same artist, 0.5 for a shared credited artist, else 0. */
+private fun similarity(a: Song, b: Song): Double = when {
+    primaryArtist(a) == primaryArtist(b) -> 1.0
+    credits(a).any { it in credits(b) } -> 0.5
+    else -> 0.0
+}
+
+/**
+ * The final order (spec v2): maximal marginal relevance, λ = 0.75, so a song close to those already picked waits; and every
+ * 7th slot from the 4th goes to the best-ranked song by an artist not in [knownArtists] (exploration). [scored] is in score
+ * order; ties keep it. Same as the Windows app: rerank.json.
+ */
+fun rerank(scored: List<Pair<Song, Double>>, knownArtists: Set<String>, len: Int): List<Song> {
+    val left = scored.toMutableList()
+    val out = ArrayList<Song>()
+    while (out.size < len && left.isNotEmpty()) {
+        val slot = out.size + 1
+        val explore = slot >= 4 && (slot - 4) % 7 == 0
+        val newArtist = if (explore) left.indexOfFirst { primaryArtist(it.first) !in knownArtists }.takeIf { it >= 0 } else null
+        val pick = newArtist ?: run {
+            fun value(p: Pair<Song, Double>) = MMR_LAMBDA * p.second - (1 - MMR_LAMBDA) * (out.maxOfOrNull { similarity(p.first, it) } ?: 0.0)
+            var best = 0
+            for (i in 1 until left.size) if (value(left[i]) > value(left[best])) best = i
+            best
+        }
+        out += left.removeAt(pick).first
+    }
+    return out
+}
+
 const val SESSION_SEEDS = 3
 const val TASTE_SEEDS = 6
 const val REDISCOVER_SEEDS = 3
@@ -192,7 +231,7 @@ internal fun rankCredit(index: Int): Double = (RANK_K + 1.0) / (RANK_K + 1.0 + i
  *    skipped at least twice, AND the rate is high (>= 0.4), so one favourite skipped twice
  *    among many plays is not banned.
  *  - an artist you keep skipping: penalised when their skip share is high, not on a raw count.
- *  - no artist gets three in a row (spreadArtists).
+ *  - the final order spreads artists out (rerank, maximal marginal relevance) and, in a mix, saves slots for new artists.
  */
 fun blendRadios(
     radios: List<Pair<Double, List<Song>>>,
@@ -204,6 +243,8 @@ fun blendRadios(
     /** Song id to the day it was last shown in a mix; held back for a week so mixes change. */
     served: Map<String, Long> = emptyMap(),
     day: Long = today(nowMs),
+    /** A mix: every 7th slot from the 4th goes to an artist this listener has never played (spec v2). */
+    explore: Boolean = false,
 ): List<Song> {
     val total = radios.sumOf { it.first }.coerceAtLeast(1e-9)
     val songs = LinkedHashMap<String, Song>()
@@ -244,6 +285,8 @@ fun blendRadios(
         song to score
     }
     // One version per song: the first-ranked of "Kesariya", "Kesariya (Lyrics)", "Kesariya (Slowed + Reverb)".
-    val ranked = scored.sortedByDescending { it.second }.map { it.first }.distinctBy { versionKey(it) }
-    return spreadArtists(ranked.toMutableList()).take(limit)
+    val ranked = scored.sortedByDescending { it.second }.distinctBy { versionKey(it.first) }
+    // Not a mix: every artist counts as known, so no slot is set aside for a new one.
+    val known = if (explore) taste.artistAffinity.keys else ranked.mapTo(HashSet()) { primaryArtist(it.first) }
+    return rerank(ranked, known, limit)
 }

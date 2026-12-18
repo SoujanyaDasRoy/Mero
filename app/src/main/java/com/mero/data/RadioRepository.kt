@@ -42,8 +42,9 @@ class RadioRepository(private val useV2: () -> Boolean = { true }) {
         taste: Taste,
         exclude: Set<String>,
         served: Map<String, Long> = emptyMap(),
+        explore: Boolean = false,
     ): List<Song> =
-        if (useV2()) blendRadios(radios, taste, exclude, served = served) else blendRadiosLegacy(radios, taste, exclude)
+        if (useV2()) blendRadios(radios, taste, exclude, served = served, explore = explore) else blendRadiosLegacy(radios, taste, exclude)
 
     /** YouTube's similar songs for one track, unranked (Discover builds its own list from these). */
     suspend fun similar(videoId: String): List<Song> =
@@ -112,7 +113,7 @@ class RadioRepository(private val useV2: () -> Boolean = { true }) {
         val tops = coroutineScope {
             artistsMissing(taste.artistAffinity, present, ARTIST_TOPS).map { async { topSongs(it) } }.awaitAll().filterNotNull()
         }
-        blend(radios + tops.map { ARTIST_TOP_WEIGHT to it }, taste, emptySet(), served).map { it.copy(origin = Origin.MIX) }
+        blend(radios + tops.map { ARTIST_TOP_WEIGHT to it }, taste, emptySet(), served, explore = true).map { it.copy(origin = Origin.MIX) }
     }
 
     private companion object {

@@ -79,7 +79,7 @@ impl Radio {
         let present: HashSet<String> = radios.iter().flat_map(|(_, r)| r.iter().map(Song::artist_key)).collect();
         let tops = join_all(artists_missing(&taste.artist_affinity, &present, ARTIST_TOPS).into_iter().map(|name| self.top_songs(yt, name))).await;
         radios.extend(tops.into_iter().flatten().map(|songs| (ARTIST_TOP_WEIGHT, songs)));
-        blend_radios(&radios, taste, Blend { served: Some(served), day: Some(day), ..Default::default() })
+        blend_radios(&radios, taste, Blend { served: Some(served), day: Some(day), explore: true, ..Default::default() })
     }
 
     /// An artist's top songs, found by name; None on any failure.

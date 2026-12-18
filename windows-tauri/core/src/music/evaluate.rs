@@ -9,7 +9,7 @@ use crate::{
     data::library::Library,
     music::{
         models::Song,
-        recommender::{Taste, play_weight, taste_at},
+        recommender::{Taste, pick_seeds, play_weight, taste_at},
     },
 };
 
@@ -64,9 +64,9 @@ pub fn replay(library: &Library, candidates: &CandidatePool, days: u32, rank: Ra
 
 /// The engine as it is, ranked from the pool: each seed's cached radio, blended.
 pub fn rank_current(taste: &Taste, pool: &CandidatePool, now: i64) -> Vec<Song> {
-    let radios: Vec<(f64, Vec<Song>)> = taste.seeds.iter().filter_map(|s| Some((s.weight, pool.get(&s.song.id)?.clone()))).collect();
+    let radios: Vec<(f64, Vec<Song>)> = pick_seeds(taste, &taste.session, now).into_iter().filter_map(|(w, s)| Some((w, pool.get(&s.id)?.clone()))).collect();
     let day = now / DAY_MS;
-    crate::music::recommender::blend_radios(&radios, taste, crate::music::recommender::Blend { now: Some(now), day: Some(day), ..Default::default() })
+    crate::music::recommender::blend_radios(&radios, taste, crate::music::recommender::Blend { now: Some(now), day: Some(day), explore: true, ..Default::default() })
 }
 
 /// The seeds the engine would use on each of the last `days` days: what `--fetch` must have radios for.
@@ -75,7 +75,15 @@ pub fn seeds_needed(library: &Library, days: u32) -> Vec<Song> {
     let Some(newest) = plays.iter().map(|p| p.started_at_ms).max() else { return Vec::new() };
     let anchor = (newest / DAY_MS + 1) * DAY_MS;
     let mut seen = HashSet::new();
-    (1..=days as i64).flat_map(|d| taste_at(library, anchor - d * DAY_MS, 45., 6).seeds).map(|s| s.song).filter(|s| seen.insert(s.id.clone())).collect()
+    (1..=days as i64)
+        .flat_map(|d| {
+            let at = anchor - d * DAY_MS;
+            let taste = taste_at(library, at, 45., 6);
+            pick_seeds(&taste, &taste.session, at)
+        })
+        .map(|(_, s)| s)
+        .filter(|s| seen.insert(s.id.clone()))
+        .collect()
 }
 
 #[cfg(test)]

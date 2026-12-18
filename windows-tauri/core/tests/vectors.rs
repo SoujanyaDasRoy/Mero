@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use mero_core::{
     data::library::Play,
-    music::{models::Song, recommender::{Taste, artists_missing, pick_seeds, play_weight, seeds_by_weight, weigh}, versions::version_key},
+    music::{models::Song, recommender::{Taste, artists_missing, pick_seeds, rerank, play_weight, seeds_by_weight, weigh}, versions::version_key},
 };
 use serde_json::Value;
 
@@ -80,6 +80,13 @@ fn check(name: &str, case: &Value) -> Result<(), String> {
             let affinity: HashMap<String, f64> = i["affinity"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_f64().unwrap())).collect();
             let present: std::collections::HashSet<String> = i["radio_artists"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect();
             let got = artists_missing(&affinity, &present, i["n"].as_u64().unwrap() as usize);
+            let want: Vec<String> = out.as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect();
+            if got == want { Ok(()) } else { Err(format!("got {got:?}")) }
+        }
+        "rerank" => {
+            let scored: Vec<(Song, f64)> = i["scored"].as_array().unwrap().iter().map(|v| (Song { id: v["id"].as_str().unwrap().into(), title: "t".into(), artist: v["artist"].as_str().unwrap().into(), album: String::new(), duration_sec: 200, thumbnail_url: None }, v["score"].as_f64().unwrap())).collect();
+            let known: std::collections::HashSet<String> = i["known"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect();
+            let got: Vec<String> = rerank(&scored, &known, i["len"].as_u64().unwrap() as usize).into_iter().map(|s| s.id).collect();
             let want: Vec<String> = out.as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect();
             if got == want { Ok(()) } else { Err(format!("got {got:?}")) }
         }

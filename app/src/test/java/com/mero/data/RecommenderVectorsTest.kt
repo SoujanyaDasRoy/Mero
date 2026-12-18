@@ -73,6 +73,13 @@ class RecommenderVectorsTest {
             val want = out.jsonArray.map { it.jsonPrimitive.content }
             if (got == want) null else "got $got"
         }
+        "rerank" -> {
+            val scored = i.getValue("scored").jsonArray.map { it.jsonObject }.map { com.mero.domain.Song(id = it.str("id"), title = "t", artist = it.str("artist")) to it.double("score") }
+            val known = i.getValue("known").jsonArray.map { it.jsonPrimitive.content }.toSet()
+            val got = rerank(scored, known, i.long("len").toInt()).map { it.id }
+            val want = out.jsonArray.map { it.jsonPrimitive.content }
+            if (got == want) null else "got $got"
+        }
         else -> "no checker for $name"
     }
 
