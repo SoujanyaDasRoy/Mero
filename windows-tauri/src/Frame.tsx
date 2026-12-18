@@ -78,8 +78,8 @@ export function TopBar() {
       <SearchBox />
       <div className="tb-side end" data-tauri-drag-region>
         <div className="tb-pill">
-          <button className="tb-icon" aria-label="Share the playing song" title="Copy a link to the playing song" onClick={() => void share()}><ShareNetwork size={21} /></button>
-          <button className="tb-icon" aria-label="New playlist" title="New playlist" onClick={() => void newPlaylistWith([])}><Plus size={22} /></button>
+          <button className="tb-icon tb-extra" aria-label="Share the playing song" title="Copy a link to the playing song" onClick={() => void share()}><ShareNetwork size={21} /></button>
+          <button className="tb-icon tb-extra" aria-label="New playlist" title="New playlist" onClick={() => void newPlaylistWith([])}><Plus size={22} /></button>
           <button className="tb-icon" aria-pressed={right} aria-label={right ? "Hide the Now panel" : "Show the Now panel"} title={right ? "Hide the Now panel" : "Show the Now panel"} onClick={toggleRight}>
             <SidebarGlyph on={right} className="mirror" />
           </button>

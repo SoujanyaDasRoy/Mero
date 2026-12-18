@@ -97,9 +97,9 @@ dialog footer { display: flex; justify-content: end; gap: 8px; }
 .panel { min-height: 0; border: 1px solid var(--hairline); border-radius: var(--radius-group); background: var(--panel); backdrop-filter: blur(26px) saturate(1.5); box-shadow: var(--shadow-soft); }
 
 /* the top bar, copied from Safari's toolbar: soft pills of plain icons around one rounded field */
-.top-bar { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 720px) minmax(0, 1fr); align-items: center; gap: 16px; position: relative; z-index: 8; }
+.top-bar { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(150px, 720px) minmax(max-content, 1fr); align-items: center; gap: 16px; position: relative; z-index: 8; container-type: inline-size; }
 .tb-side { display: flex; align-items: center; gap: 10px; min-width: 0; padding-left: 6px; }
-.tb-side.end { justify-content: flex-end; padding: 0 150px 0 0; } /* the window's own buttons sit at the far right */
+.tb-side.end { justify-content: flex-end; padding: 0 138px 0 0; } /* the window's own buttons sit at the far right */
 .brand-tile { width: 30px; height: 30px; margin-right: 4px; filter: drop-shadow(0 2px 6px color-mix(in srgb, var(--accent) 45%, transparent)); }
 .tb-pill { display: flex; align-items: center; height: 42px; padding: 0 4px; border: 1px solid var(--hairline); border-radius: 21px; background: var(--panel); backdrop-filter: blur(20px); }
 .tb-icon { min-width: 40px; height: 34px; display: grid; place-items: center; border-radius: 17px; color: var(--icon-2); transition: background 140ms, color 140ms; }
@@ -645,3 +645,7 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 
 .search-field .mic { right: 46px; }
 .search-field[data-on] .mic { right: 8px; }
+
+/* A narrow window: the search field keeps its room, and what it can do without goes first */
+@container (width < 1060px) { .tb-extra, .search-field .hint-key { display: none; } }
+@container (width < 880px) { .search-field .reload { display: none; } .search-field .mic { right: 8px; } .search-field input { padding-right: 52px; } .top-bar { gap: 10px; } }
