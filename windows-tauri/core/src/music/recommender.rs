@@ -40,6 +40,10 @@ pub struct Taste {
     pub artist_affinity: HashMap<String, f64>,
     /// Each song's decayed play weights plus 2.0 for a like (spec v2): what seeds are chosen by.
     pub song_weight: HashMap<String, f64>,
+    /// The songs behind `song_weight`, by id: where rediscover seeds come from.
+    pub known: HashMap<String, Song>,
+    /// Songs played in the hour before this taste was taken, newest first: what this session is about.
+    pub session: Vec<Song>,
     pub recent: HashSet<String>,
     pub skips: HashMap<String, u32>,
     pub artist_skips: HashMap<String, u32>,
@@ -85,7 +89,7 @@ pub fn weigh(plays: &[Play], likes: &[(String, String)], now: i64) -> (HashMap<S
 /// The seeds: songs with a positive weight, heaviest first (ties by id, so both apps agree), at most two per artist, never a
 /// file on this PC.
 pub fn seeds_by_weight(weights: &HashMap<String, f64>, songs: &HashMap<String, Song>, limit: usize) -> Vec<Seed> {
-    let mut ranked: Vec<(&String, f64)> = weights.iter().filter(|(id, w)| **w > 0. && !local_songs::is_local(id) && songs.contains_key(*id)).map(|(id, w)| (id, *w)).collect();
+    let mut ranked: Vec<(&String, f64)> = weights.iter().filter(|(id, w)| **w > 0. && seedable(id) && songs.contains_key(*id)).map(|(id, w)| (id, *w)).collect();
     ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(b.0)));
     let mut per_artist: HashMap<String, usize> = HashMap::new();
     ranked
@@ -98,6 +102,50 @@ pub fn seeds_by_weight(weights: &HashMap<String, f64>, songs: &HashMap<String, S
         })
         .take(limit)
         .collect()
+}
+
+/// Never a file on a device: Windows' ids start "local-", the phone's carry a colon (both apps use the same rule).
+fn seedable(id: &str) -> bool {
+    !local_songs::is_local(id) && !id.contains(':')
+}
+
+pub const SESSION_SEEDS: usize = 3;
+pub const TASTE_SEEDS: usize = 6;
+pub const REDISCOVER_SEEDS: usize = 3;
+const STALE_DAYS: f64 = 30.;
+
+/// The songs recommendations grow from, each with the weight of its radio (spec v2): up to 3 from this session (1.5), the top
+/// 6 favourites (1.0), and up to 3 loved songs not heard for 30+ days (0.7). A song in two groups keeps its first. Never a file
+/// on this PC.
+pub fn pick_seeds(taste: &Taste, session: &[Song], now: i64) -> Vec<(f64, Song)> {
+    let mut seen = HashSet::new();
+    let mut out: Vec<(f64, Song)> = Vec::new();
+    for s in session.iter().filter(|s| seedable(&s.id)) {
+        if out.len() == SESSION_SEEDS {
+            break;
+        }
+        if seen.insert(s.id.clone()) {
+            out.push((1.5, s.clone()));
+        }
+    }
+    for s in taste.seeds.iter().take(TASTE_SEEDS) {
+        if seen.insert(s.song.id.clone()) {
+            out.push((1.0, s.song.clone()));
+        }
+    }
+    let stale = |id: &str| taste.last_played_at.get(id).is_none_or(|at| (now - at) as f64 / DAY_MS >= STALE_DAYS);
+    let mut old: Vec<(&String, f64)> = taste.song_weight.iter().filter(|(id, w)| **w > 0. && seedable(id) && taste.known.contains_key(*id) && !seen.contains(*id) && stale(id)).map(|(id, w)| (id, *w)).collect();
+    old.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    out.extend(old.into_iter().take(REDISCOVER_SEEDS).map(|(id, _)| (0.7, taste.known[id].clone())));
+    out
+}
+
+/// Favourite artists no radio brought (spec v2): of the 10 with the highest positive affinity (ties by name), the first `n`
+/// whose key is not among `present`.
+pub fn artists_missing(affinity: &HashMap<String, f64>, present: &HashSet<String>, n: usize) -> Vec<String> {
+    let mut top: Vec<(&String, f64)> = affinity.iter().filter(|(_, a)| **a > 0.).map(|(k, a)| (k, *a)).collect();
+    top.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    top.into_iter().take(10).map(|(k, _)| k.clone()).filter(|k| !present.contains(k)).take(n).collect()
 }
 
 pub fn skip_rate(skips: u32, plays: u32) -> f64 {
@@ -268,8 +316,10 @@ pub fn taste_at(library: &Library, now: i64, _tau_days: f64, seeds: usize) -> Ta
         }
     }
     t.recent = library.plays_since(0).unwrap_or_default().into_iter().filter(|p| p.started_at_ms < now).take(RECENT_WINDOW).map(|p| p.track_id).collect();
-    let songs: HashMap<String, Song> = stats.into_iter().map(|s| (s.song.id.clone(), s.song)).collect();
-    t.seeds = seeds_by_weight(&t.song_weight, &songs, seeds);
+    t.known = stats.into_iter().map(|s| (s.song.id.clone(), s.song)).collect();
+    t.seeds = seeds_by_weight(&t.song_weight, &t.known, seeds);
+    let mut in_session = HashSet::new();
+    t.session = plays.iter().filter(|p| now - p.started_at_ms <= HOUR_MS as i64).filter(|p| in_session.insert(p.track_id.clone())).filter_map(|p| t.known.get(&p.track_id).cloned()).collect();
     t
 }
 

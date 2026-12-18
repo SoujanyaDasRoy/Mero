@@ -80,7 +80,48 @@ fun seedsByWeight(weights: Map<String, Double>, songs: Map<String, Song>, limit:
         .take(limit)
 }
 
-private fun isYouTubeIdForSeeds(id: String) = com.mero.domain.isYouTubeId(id)
+/** Never a file on a device: Android's ids carry a colon, Windows' start "local-" (both apps use the same rule). */
+private fun isYouTubeIdForSeeds(id: String) = com.mero.domain.isYouTubeId(id) && !id.startsWith("local-")
+
+/**
+ * Favourite artists no radio brought (spec v2): of the 10 with the highest positive affinity (ties by name), the first [n]
+ * whose key is not in [present]. Same as the Windows app: artists-missing.json.
+ */
+fun artistsMissing(affinity: Map<String, Double>, present: Set<String>, n: Int): List<String> =
+    affinity.entries
+        .filter { it.value > 0 }
+        .sortedWith(compareByDescending<Map.Entry<String, Double>> { it.value }.thenBy { it.key })
+        .take(10)
+        .map { it.key }
+        .filter { it !in present }
+        .take(n)
+
+const val SESSION_SEEDS = 3
+const val TASTE_SEEDS = 6
+const val REDISCOVER_SEEDS = 3
+private const val STALE_DAYS = 30.0
+
+/**
+ * The songs recommendations grow from, each with the weight of its radio (spec v2): up to 3 from this session (1.5), the
+ * top 6 favourites (1.0), and up to 3 loved songs not heard for 30+ days (0.7). A song in two groups keeps its first.
+ * YouTube only. Same as the Windows app: seeds.json.
+ */
+fun pickSeeds(taste: Taste, session: List<Song>, nowMs: Long): List<Pair<Double, Song>> {
+    val seen = HashSet<String>()
+    val out = ArrayList<Pair<Double, Song>>()
+    for (s in session) {
+        if (out.size == SESSION_SEEDS) break
+        if (isYouTubeIdForSeeds(s.id) && seen.add(s.id)) out += 1.5 to s
+    }
+    for (s in taste.seeds.take(TASTE_SEEDS)) if (seen.add(s.song.id)) out += 1.0 to s.song
+    fun stale(id: String) = taste.lastPlayedAt[id]?.let { (nowMs - it) / DAY_MS >= STALE_DAYS } ?: true
+    taste.songWeight.entries
+        .filter { (id, w) -> w > 0 && isYouTubeIdForSeeds(id) && id in taste.knownSongs && id !in seen && stale(id) }
+        .sortedWith(compareByDescending<Map.Entry<String, Double>> { it.value }.thenBy { it.key })
+        .take(REDISCOVER_SEEDS)
+        .forEach { out += 0.7 to taste.knownSongs.getValue(it.key) }
+    return out
+}
 
 /**
  * Skips as a RATE, not a count. A favourite with 50 plays and 4 skips is fine; a song

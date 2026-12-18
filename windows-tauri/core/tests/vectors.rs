@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use mero_core::{
     data::library::Play,
-    music::{models::Song, recommender::{play_weight, seeds_by_weight, weigh}, versions::version_key},
+    music::{models::Song, recommender::{Taste, artists_missing, pick_seeds, play_weight, seeds_by_weight, weigh}, versions::version_key},
 };
 use serde_json::Value;
 
@@ -57,6 +57,31 @@ fn check(name: &str, case: &Value) -> Result<(), String> {
             let song = Song { id: "x".into(), title: i["title"].as_str().unwrap().into(), artist: i["artist"].as_str().unwrap().into(), album: String::new(), duration_sec: 0, thumbnail_url: None };
             let got = version_key(&song);
             if got == out.as_str().unwrap() { Ok(()) } else { Err(format!("got {got:?}")) }
+        }
+        "seeds" => {
+            let now = i["now"].as_i64().unwrap();
+            let song = |v: &Value| Song { id: v["id"].as_str().unwrap().into(), title: "t".into(), artist: v["artist"].as_str().unwrap().into(), album: String::new(), duration_sec: 200, thumbnail_url: None };
+            let mut taste = Taste::default();
+            for v in i["songs"].as_array().unwrap() {
+                let s = song(v);
+                taste.song_weight.insert(s.id.clone(), v["weight"].as_f64().unwrap());
+                if let Some(d) = v["days_ago"].as_i64() {
+                    taste.last_played_at.insert(s.id.clone(), now - d * 86_400_000);
+                }
+                taste.known.insert(s.id.clone(), s);
+            }
+            taste.seeds = seeds_by_weight(&taste.song_weight, &taste.known, 6);
+            taste.session = i["session"].as_array().unwrap().iter().map(song).collect();
+            let got: Vec<(f64, String)> = pick_seeds(&taste, &taste.session, now).into_iter().map(|(w, s)| (w, s.id)).collect();
+            let want: Vec<(f64, String)> = out.as_array().unwrap().iter().map(|p| (p[0].as_f64().unwrap(), p[1].as_str().unwrap().to_owned())).collect();
+            if got.len() == want.len() && got.iter().zip(&want).all(|(a, b)| close(a.0, b.0) && a.1 == b.1) { Ok(()) } else { Err(format!("got {got:?}")) }
+        }
+        "artists-missing" => {
+            let affinity: HashMap<String, f64> = i["affinity"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_f64().unwrap())).collect();
+            let present: std::collections::HashSet<String> = i["radio_artists"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect();
+            let got = artists_missing(&affinity, &present, i["n"].as_u64().unwrap() as usize);
+            let want: Vec<String> = out.as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect();
+            if got == want { Ok(()) } else { Err(format!("got {got:?}")) }
         }
         other => Err(format!("no checker for {other}")),
     }

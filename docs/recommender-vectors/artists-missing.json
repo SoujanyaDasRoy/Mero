@@ -1,0 +1,85 @@
+{
+  "name": "artists-missing",
+  "cases": [
+    {
+      "note": "the three highest-affinity artists missing from every radio",
+      "in": {
+        "affinity": {
+          "a": 10,
+          "b": 9,
+          "c": 8,
+          "d": 7,
+          "e": 6
+        },
+        "radio_artists": [
+          "a",
+          "c"
+        ],
+        "n": 3
+      },
+      "out": [
+        "b",
+        "d",
+        "e"
+      ]
+    },
+    {
+      "note": "only the top 10 by affinity count; a disliked artist never does",
+      "in": {
+        "affinity": {
+          "a": 10.0,
+          "b": 9.0,
+          "c": 8.0,
+          "d": 7.0,
+          "e": 6.0,
+          "f": 5.0,
+          "g": 4.0,
+          "h": 3.0,
+          "i": 2.0,
+          "j": 1.0,
+          "k": 0.5,
+          "z": -3.0
+        },
+        "radio_artists": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e",
+          "f",
+          "g",
+          "h",
+          "i"
+        ],
+        "n": 3
+      },
+      "out": [
+        "j"
+      ]
+    },
+    {
+      "note": "ties by name",
+      "in": {
+        "affinity": {
+          "y": 2,
+          "x": 2
+        },
+        "radio_artists": [],
+        "n": 3
+      },
+      "out": [
+        "x",
+        "y"
+      ]
+    },
+    {
+      "note": "nothing known",
+      "in": {
+        "affinity": {},
+        "radio_artists": [],
+        "n": 3
+      },
+      "out": []
+    }
+  ]
+}

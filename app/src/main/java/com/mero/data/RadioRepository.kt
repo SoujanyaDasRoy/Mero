@@ -49,6 +49,22 @@ class RadioRepository(private val useV2: () -> Boolean = { true }) {
     suspend fun similar(videoId: String): List<Song> =
         if (!com.mero.domain.isYouTubeId(videoId)) emptyList() else runCatchingCancellable { raw(videoId) }.getOrDefault(emptyList())
 
+    /** The radios of the seeds, each at its seed's weight (spec v2). A radio that cannot be fetched is left out. */
+    private suspend fun seedRadios(seeds: List<Pair<Double, Song>>): List<Pair<Double, List<Song>>> = coroutineScope {
+        seeds.map { (w, song) -> async { runCatchingCancellable { raw(song.id) }.getOrNull()?.let { w to it } } }.awaitAll().filterNotNull()
+    }
+
+    /** An artist's top songs, found by name; null on any failure. */
+    private suspend fun topSongs(name: String): List<Song>? = runCatchingCancellable {
+        val hit = YouTube.search(name, YouTube.SearchFilter.FILTER_ARTIST).getOrThrow().items
+            .firstNotNullOfOrNull { it as? com.zionhuang.innertube.models.ArtistItem } ?: return@runCatchingCancellable null
+        YouTube.artist(hit.id).getOrThrow().sections
+            .flatMap { it.items }
+            .mapNotNull { (it as? com.zionhuang.innertube.models.SongItem)?.toDomain() }
+            .distinctBy { it.id }
+            .takeIf { it.isNotEmpty() }
+    }.getOrNull()
+
     /** Radios of the listener's own favourites, weights scaled so the strongest is 1. */
     private suspend fun tasteRadios(seeds: List<Seed>): List<Pair<Double, List<Song>>> = coroutineScope {
         val top = seeds.maxOfOrNull { it.weight } ?: return@coroutineScope emptyList()
@@ -66,7 +82,15 @@ class RadioRepository(private val useV2: () -> Boolean = { true }) {
         // the phone. An empty answer lets infinite playback simply stop there.
         if (!com.mero.domain.isYouTubeId(videoId)) return@runCatchingCancellable emptyList()
         val current = raw(videoId)
-        val others = tasteRadios(taste.seeds.filter { it.song.id != videoId }.take(OTHER_SEEDS))
+        val others = if (useV2()) {
+            // Spec v2: this session, the favourites and loved songs unheard for a while; together never more than the song playing.
+            val seeds = pickSeeds(taste, taste.session, System.currentTimeMillis()).filter { it.second.id != videoId }
+            val sum = seeds.sumOf { it.first }
+            val scale = if (sum > CURRENT_WEIGHT) CURRENT_WEIGHT / sum else 1.0
+            seedRadios(seeds.map { (w, s) -> w * scale to s })
+        } else {
+            tasteRadios(taste.seeds.filter { it.song.id != videoId }.take(OTHER_SEEDS))
+        }
         blend(listOf(CURRENT_WEIGHT to current) + others, taste, setOf(videoId), served).map { it.copy(origin = Origin.AUTO_QUEUE) }
     }
 
@@ -76,14 +100,27 @@ class RadioRepository(private val useV2: () -> Boolean = { true }) {
      * held back, so it is a different mix each day.
      */
     suspend fun mixFor(taste: Taste, served: Map<String, Long> = emptyMap(), day: Long = today()): Result<List<Song>> = runCatchingCancellable {
-        val seeds = dailyPick(taste.seeds, day, slot = 3, n = MIX_SEEDS) { it.weight }
-        blend(tasteRadios(seeds), taste, emptySet(), served).map { it.copy(origin = Origin.MIX) }
+        if (!useV2()) {
+            val seeds = dailyPick(taste.seeds, day, slot = 3, n = MIX_SEEDS) { it.weight }
+            return@runCatchingCancellable blend(tasteRadios(seeds), taste, emptySet(), served).map { it.copy(origin = Origin.MIX) }
+        }
+        // Spec v2: this session, today's draw of the favourites, loved songs unheard for a while, and the top songs of up to
+        // three favourite artists no radio brought.
+        val todays = taste.copy(seeds = dailyPick(taste.seeds, day, slot = 3, n = TASTE_SEEDS) { it.weight })
+        val radios = seedRadios(pickSeeds(todays, taste.session, System.currentTimeMillis()))
+        val present = radios.flatMap { (_, r) -> r.map(::primaryArtist) }.toSet()
+        val tops = coroutineScope {
+            artistsMissing(taste.artistAffinity, present, ARTIST_TOPS).map { async { topSongs(it) } }.awaitAll().filterNotNull()
+        }
+        blend(radios + tops.map { ARTIST_TOP_WEIGHT to it }, taste, emptySet(), served).map { it.copy(origin = Origin.MIX) }
     }
 
     private companion object {
         const val CACHE_MS = 20 * 60 * 1000L
         const val OTHER_SEEDS = 3
         const val MIX_SEEDS = 5
+        const val ARTIST_TOPS = 3
+        const val ARTIST_TOP_WEIGHT = 0.5
 
         /** The song playing now counts about as much as three favourites at full strength. */
         const val CURRENT_WEIGHT = 3.0

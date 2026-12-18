@@ -1,0 +1,198 @@
+{
+  "name": "seeds",
+  "cases": [
+    {
+      "note": "two session songs, the top six favourites, and one favourite unheard for 30+ days",
+      "in": {
+        "now": 8640000000,
+        "songs": [
+          {
+            "id": "t1",
+            "artist": "a1",
+            "weight": 10,
+            "days_ago": 1
+          },
+          {
+            "id": "t2",
+            "artist": "a2",
+            "weight": 9,
+            "days_ago": 1
+          },
+          {
+            "id": "t3",
+            "artist": "a3",
+            "weight": 8,
+            "days_ago": 1
+          },
+          {
+            "id": "t4",
+            "artist": "a4",
+            "weight": 7,
+            "days_ago": 1
+          },
+          {
+            "id": "t5",
+            "artist": "a5",
+            "weight": 6,
+            "days_ago": 1
+          },
+          {
+            "id": "t6",
+            "artist": "a6",
+            "weight": 5,
+            "days_ago": 1
+          },
+          {
+            "id": "t7",
+            "artist": "a7",
+            "weight": 4,
+            "days_ago": 1
+          },
+          {
+            "id": "t8",
+            "artist": "a8",
+            "weight": 3,
+            "days_ago": 1
+          },
+          {
+            "id": "t9",
+            "artist": "a9",
+            "weight": 2,
+            "days_ago": 40
+          },
+          {
+            "id": "t10",
+            "artist": "a10",
+            "weight": 1,
+            "days_ago": 1
+          }
+        ],
+        "session": [
+          {
+            "id": "s1",
+            "artist": "sa"
+          },
+          {
+            "id": "s2",
+            "artist": "sb"
+          }
+        ]
+      },
+      "out": [
+        [
+          1.5,
+          "s1"
+        ],
+        [
+          1.5,
+          "s2"
+        ],
+        [
+          1.0,
+          "t1"
+        ],
+        [
+          1.0,
+          "t2"
+        ],
+        [
+          1.0,
+          "t3"
+        ],
+        [
+          1.0,
+          "t4"
+        ],
+        [
+          1.0,
+          "t5"
+        ],
+        [
+          1.0,
+          "t6"
+        ],
+        [
+          0.7,
+          "t9"
+        ]
+      ]
+    },
+    {
+      "note": "a session song that is also a favourite counts once, as session; a liked song never played is stale; negative and local songs never seed",
+      "in": {
+        "now": 8640000000,
+        "songs": [
+          {
+            "id": "t1",
+            "artist": "a1",
+            "weight": 5,
+            "days_ago": 1
+          },
+          {
+            "id": "t2",
+            "artist": "a2",
+            "weight": 4,
+            "days_ago": 35
+          },
+          {
+            "id": "t3",
+            "artist": "a3",
+            "weight": 3,
+            "days_ago": null
+          },
+          {
+            "id": "t4",
+            "artist": "a4",
+            "weight": -1,
+            "days_ago": 60
+          },
+          {
+            "id": "local-abc",
+            "artist": "a5",
+            "weight": 9,
+            "days_ago": 90
+          },
+          {
+            "id": "local:def",
+            "artist": "a6",
+            "weight": 8,
+            "days_ago": 90
+          }
+        ],
+        "session": [
+          {
+            "id": "t1",
+            "artist": "a1"
+          },
+          {
+            "id": "t1",
+            "artist": "a1"
+          }
+        ]
+      },
+      "out": [
+        [
+          1.5,
+          "t1"
+        ],
+        [
+          1.0,
+          "t2"
+        ],
+        [
+          1.0,
+          "t3"
+        ]
+      ]
+    },
+    {
+      "note": "a brand-new listener",
+      "in": {
+        "now": 8640000000,
+        "songs": [],
+        "session": []
+      },
+      "out": []
+    }
+  ]
+}

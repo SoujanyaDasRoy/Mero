@@ -53,6 +53,26 @@ class RecommenderVectorsTest {
             val got = versionKey(com.mero.domain.Song(id = "x", title = i.str("title"), artist = i.str("artist")))
             if (got == out.jsonPrimitive.content) null else "got \"$got\""
         }
+        "seeds" -> {
+            val now = i.long("now")
+            fun song(v: JsonObject) = com.mero.domain.Song(id = v.str("id"), title = "t", artist = v.str("artist"))
+            val rows = i.getValue("songs").jsonArray.map { it.jsonObject }
+            val known = rows.associate { r -> r.str("id") to song(r) }
+            val weights = rows.associate { r -> r.str("id") to r.double("weight") }
+            val last = rows.mapNotNull { r -> r["days_ago"]?.jsonPrimitive?.takeIf { !it.isString && it.content != "null" }?.let { r.str("id") to now - it.long * 86_400_000L } }.toMap()
+            val session = i.getValue("session").jsonArray.map { song(it.jsonObject) }
+            val taste = Taste(songWeight = weights, lastPlayedAt = last, knownSongs = known, session = session, seeds = seedsByWeight(weights, known, 6))
+            val got = pickSeeds(taste, taste.session, now).map { it.first to it.second.id }
+            val want = out.jsonArray.map { p -> p.jsonArray[0].jsonPrimitive.double to p.jsonArray[1].jsonPrimitive.content }
+            if (got.size == want.size && got.zip(want).all { (a, b) -> close(a.first, b.first) && a.second == b.second }) null else "got $got"
+        }
+        "artists-missing" -> {
+            val affinity = i.getValue("affinity").jsonObject.mapValues { it.value.jsonPrimitive.double }
+            val present = i.getValue("radio_artists").jsonArray.map { it.jsonPrimitive.content }.toSet()
+            val got = artistsMissing(affinity, present, i.long("n").toInt())
+            val want = out.jsonArray.map { it.jsonPrimitive.content }
+            if (got == want) null else "got $got"
+        }
         else -> "no checker for $name"
     }
 

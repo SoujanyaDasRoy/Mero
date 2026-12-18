@@ -14,6 +14,10 @@ data class Taste(
     val artistAffinity: Map<String, Double> = emptyMap(),
     /** Song id to its decayed play weights plus 2.0 for a like: what seeds are chosen by. */
     val songWeight: Map<String, Double> = emptyMap(),
+    /** The songs behind [songWeight], by id: where rediscover seeds come from. */
+    val knownSongs: Map<String, Song> = emptyMap(),
+    /** Songs played in the last hour, newest first: what this session is about. */
+    val session: List<Song> = emptyList(),
     /** Heard lately; worth hearing again, just not straight away. */
     val recentIds: Set<String> = emptySet(),
     /** Song id to times skipped in its first seconds. */

@@ -115,6 +115,9 @@ class LibraryRepository(private val dao: MeroDao, private val useV2: () -> Boole
             PlayRow(it.trackId, it.artistKey, it.startedAtMs, it.listenedMs, it.durationMs, it.origin, it.restarted)
         }
         val (songWeight, affinity) = weigh(plays, liked.map { it.id to primaryArtist(it) }, now)
+        val known = dao.tasteSongs().associate { it.id to it.toDomain() }
+        val session = plays.filter { now - it.startedAtMs <= 3_600_000L }.sortedByDescending { it.startedAtMs }
+            .map { it.trackId }.distinct().mapNotNull { known[it] }
         val artistSkips = HashMap<String, Int>()
         skipped.forEach { artistSkips.merge(primaryArtist(it.toDomain()), it.skipCount, Int::plus) }
         val felt = dao.tasteSongs()
@@ -122,6 +125,8 @@ class LibraryRepository(private val dao: MeroDao, private val useV2: () -> Boole
             likedIds = liked.mapTo(HashSet()) { it.id },
             artistAffinity = affinity,
             songWeight = songWeight,
+            knownSongs = known,
+            session = session,
             recentIds = recentlyPlayed.first().take(RECENT_WINDOW).mapTo(HashSet()) { it.id },
             skips = skipped.associate { it.id to it.skipCount },
             artistSkips = artistSkips,
