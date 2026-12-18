@@ -8,3 +8,4 @@ pub mod queue;
 pub mod recorder;
 pub mod resume;
 pub mod sleep;
+pub mod stretch;

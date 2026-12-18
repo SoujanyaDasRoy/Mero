@@ -40,9 +40,20 @@ pub struct PlayerState {
     pub shuffle: bool,
     pub repeat: Repeat,
     pub volume: f32,
+    pub speed: f32,
+    /// The chosen speakers are not there, so the default ones are playing.
+    pub elsewhere: bool,
     /// The sleep timer: the wall-clock time it pauses at, or that it stops when this song ends.
     pub sleep_until_ms: Option<u64>,
     pub sleep_after_track: bool,
+}
+
+impl PlayerState {
+    /// Where the song is at `now_ms` on the wall clock: it only moves while playing, at the chosen speed.
+    pub fn position_at(&self, now_ms: i64) -> u64 {
+        let gone = if self.status == Status::Playing { now_ms.saturating_sub(self.at_ms as i64).max(0) } else { 0 };
+        self.position_ms + (gone as f64 * self.speed as f64) as u64
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -66,6 +77,8 @@ struct Inner {
     output: Option<Output>,
     eq: EqSettings,
     volume: f32,
+    speed: f32,
+    device: Option<String>,
     recorder: Recorder,
     /// How each song came to be in the queue, when it was not simply chosen.
     origins: HashMap<String, Origin>,
@@ -128,7 +141,7 @@ impl<S> Clone for Engine<S> {
 impl<S: AudioSource + 'static> Engine<S> {
     /// `on_change` is called after every change, on whatever thread made it and never while the player is held.
     pub fn new(cache: AudioCache<S>, library: Arc<Library>, runtime: Handle, on_change: impl Fn(Change) + Send + Sync + 'static) -> Self {
-        let inner = Inner { queue: Queue::default(), status: Status::Idle, error: None, output: None, eq: EqSettings::default(), volume: 1., recorder: Recorder::new(library.clone()), origins: HashMap::new(), resume: None, turn: 0, loading: None, warming: None, sleep: SleepTimer::default(), watching: None };
+        let inner = Inner { queue: Queue::default(), status: Status::Idle, error: None, output: None, eq: EqSettings::default(), volume: 1., speed: 1., device: None, recorder: Recorder::new(library.clone()), origins: HashMap::new(), resume: None, turn: 0, loading: None, warming: None, sleep: SleepTimer::default(), watching: None };
         Self(Arc::new(Shared { inner: Mutex::new(inner), library, cache, runtime, on_change: Box::new(on_change) }))
     }
 
@@ -155,6 +168,8 @@ impl<S: AudioSource + 'static> Engine<S> {
             shuffle: i.queue.shuffle(),
             repeat: i.queue.repeat,
             volume: i.volume,
+            speed: i.speed,
+            elsewhere: i.output.as_ref().is_some_and(Output::elsewhere),
             sleep_until_ms: i.sleep.until_ms(),
             sleep_after_track: i.sleep.after_track(),
         }
@@ -339,7 +354,7 @@ impl<S: AudioSource + 'static> Engine<S> {
             let from = if near_the_end || from.is_zero() || d.seek(from).is_err() { Duration::ZERO } else { from };
             (d, from)
         });
-        let started = opened.and_then(|(d, from)| Output::start(d, from, &i.eq, i.volume, move |e| this.finished(e, turn)).map_err(|_| "There is nothing to play through. Connect headphones or speakers.".to_owned()));
+        let started = opened.and_then(|(d, from)| Output::start(d, from, &i.eq, i.volume, i.speed, i.device.clone(), move |e| this.finished(e, turn)).map_err(|_| "There is nothing to play through. Connect headphones or speakers.".to_owned()));
         match started {
             Ok(o) => {
                 let origin = i.origins.get(&song.id).copied().unwrap_or_default();
@@ -360,6 +375,10 @@ impl<S: AudioSource + 'static> Engine<S> {
             return;
         }
         match event {
+            OutputEvent::Moved => {
+                drop(i);
+                self.tell(&[Change::Player]);
+            }
             OutputEvent::Ended if i.sleep.track_ended() => {
                 // asleep: the next song waits, not playing, for Play
                 i.close_song();
@@ -522,6 +541,28 @@ impl<S: AudioSource + 'static> Engine<S> {
         i.volume = volume.clamp(0., 1.);
         if let Some(o) = &i.output {
             o.set_volume(i.volume);
+        }
+        drop(i);
+        self.tell(&[Change::Player]);
+    }
+
+    /// How fast songs go by, pitch unchanged.
+    pub fn set_speed(&self, speed: f32) {
+        let mut i = self.lock();
+        i.speed = speed.clamp(0.5, 2.);
+        if let Some(o) = &i.output {
+            o.set_speed(i.speed);
+        }
+        drop(i);
+        self.tell(&[Change::Player]);
+    }
+
+    /// The speakers to play through, by name; None follows Windows.
+    pub fn set_device(&self, device: Option<String>) {
+        let mut i = self.lock();
+        i.device = device;
+        if let Some(o) = &i.output {
+            o.set_device(i.device.clone());
         }
         drop(i);
         self.tell(&[Change::Player]);

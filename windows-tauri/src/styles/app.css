@@ -664,3 +664,7 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .toggle[data-state="checked"] { background: var(--accent); }
 .toggle[data-state="checked"] span { translate: 18px; background: var(--on-accent); }
 .toggle:disabled { opacity: 0.4; }
+
+/* speed and the speakers */
+.speed-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
+@container (width < 900px) { .bar-right .output-button { display: none; } } /* also in Settings */

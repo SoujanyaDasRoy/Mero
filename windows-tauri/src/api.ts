@@ -65,6 +65,8 @@ export interface PlayerState {
   shuffle: boolean;
   repeat: Repeat;
   volume: number;
+  speed: number;
+  elsewhere: boolean;
   sleepUntilMs: number | null;
   sleepAfterTrack: boolean;
 }
@@ -115,7 +117,7 @@ export interface TasteNow {
 
 export type Linked = { kind: "song"; song: Song } | { kind: "playlist"; id: string };
 
-export type Settings = Partial<Record<"theme_mode" | "accent" | "close_to_tray" | "display_name" | "glass" | "eq_on" | "eq_gains" | "eq_preamp" | "eq_preset" | "infinite" | "autopause" | "resumeafter", string> & { lyrics_scale: number }>;
+export type Settings = Partial<Record<"theme_mode" | "accent" | "close_to_tray" | "display_name" | "glass" | "eq_on" | "eq_gains" | "eq_preamp" | "eq_preset" | "infinite" | "autopause" | "resumeafter" | "output_device", string> & { lyrics_scale: number; speed: number }>;
 
 const call = <T>(command: string, args?: Record<string, unknown>) => invoke<T>(command, args);
 
@@ -141,6 +143,9 @@ export const api = {
   setRepeat: (repeat: Repeat) => call<void>("set_repeat", { repeat }),
   setSleep: (minutes: number | null, afterTrack: boolean) => call<void>("set_sleep", { minutes, afterTrack }),
   clearUpcoming: () => call<void>("clear_upcoming"),
+  setSpeed: (speed: number) => call<void>("set_speed", { speed }),
+  outputDevices: () => call<string[]>("output_devices"),
+  setOutputDevice: (name: string | null) => call<void>("set_output_device", { name }),
   autoPreamp: (gains: number[]) => call<number>("auto_preamp", { gains }),
   setEq: (on: boolean, gains: number[], preamp: number, preset: string) => call<void>("set_eq", { on, gains, preamp, preset }),
 

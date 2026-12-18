@@ -150,6 +150,9 @@ fn main() {
             commands::set_shuffle,
             commands::set_repeat,
             commands::set_eq,
+            commands::set_speed,
+            commands::output_devices,
+            commands::set_output_device,
             commands::auto_preamp,
             commands::search,
             commands::search_page,
@@ -250,6 +253,10 @@ fn main() {
                 }
             });
             player.set_eq(saved_eq(&library));
+            if let Some(speed) = library.pref("speed").ok().flatten().and_then(|p| p["v"].as_f64()) {
+                player.set_speed(speed as f32);
+            }
+            player.set_device(library.setting("output_device").filter(|n| !n.is_empty()));
             if let Some(last) = library.setting(resume::KEY).as_deref().and_then(Resume::from_json) {
                 player.restore(last); // paused where it was, until play is pressed
             }

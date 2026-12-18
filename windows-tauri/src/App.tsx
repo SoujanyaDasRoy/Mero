@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Toaster } from "sonner";
+import { Toaster, toast } from "sonner";
 import { api } from "./api";
 import { Artist, Search } from "./Browse";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -87,6 +87,8 @@ export function App() {
   const [tab, setTab] = useState<Tab>("lyrics");
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const hasSong = usePlayer((p) => p.song !== null);
+  const elsewhere = usePlayer((p) => p.elsewhere);
+  useEffect(() => { if (elsewhere) toast("Your chosen speakers aren't connected. Playing through the default ones."); }, [elsewhere]);
   const dark = useSettings((s) => s.theme_mode !== "Light");
   useShortcuts();
   useTheme();

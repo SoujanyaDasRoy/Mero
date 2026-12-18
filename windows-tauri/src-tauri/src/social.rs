@@ -106,10 +106,10 @@ async fn report(app: &AppHandle) {
         return;
     }
     let state = mero.player.state();
-    let Some(song) = state.song.filter(|s| !is_local(&s.id)) else { return };
+    let Some(song) = state.song.clone().filter(|s| !is_local(&s.id)) else { return };
     let playing = state.status == Status::Playing;
     let now = mero_core::data::library::now_ms();
-    let pos = (state.position_ms + if playing { now.saturating_sub(state.at_ms as i64) as u64 } else { 0 }) as i64;
+    let pos = state.position_at(now) as i64;
     let mut sent = social.sent.lock().await;
     if !should_send(sent.as_ref(), &song.id, pos, playing, now, social.listeners.load(std::sync::atomic::Ordering::Relaxed)) {
         return;
@@ -158,7 +158,7 @@ async fn follow(app: &AppHandle) {
         *expected = Some(mine.to_owned());
     }
     let now = mero_core::data::library::now_ms();
-    let my_pos = (state.position_ms + if state.status == Status::Playing { now.saturating_sub(state.at_ms as i64) as u64 } else { 0 }) as i64;
+    let my_pos = state.position_at(now) as i64;
     match next_step(presence.as_ref(), site_now, my_song, my_pos, state.status == Status::Playing) {
         ListenStep::Play { video, at_ms, playing } => {
             let p = presence.expect("a step to play comes from a presence");

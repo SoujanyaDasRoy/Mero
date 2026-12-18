@@ -9,7 +9,7 @@ use std::{
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
-use super::{decode::Decoder, equalizer::{EqSettings, Equalizer}};
+use super::{decode::Decoder, equalizer::{EqSettings, Equalizer}, stretch::Stretch};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum OutputEvent {
@@ -17,6 +17,8 @@ pub enum OutputEvent {
     Ended,
     /// There is nothing to play through, or it stopped working and did not come back.
     Lost,
+    /// It moved to other speakers and carries on.
+    Moved,
 }
 
 enum Command {
@@ -34,6 +36,8 @@ struct Line {
     /// Where `waiting` began, and how many samples have gone to the speakers since.
     base: Duration,
     played: u64,
+    /// How fast the song goes by: each sample heard is this much song.
+    speed: f32,
     /// Asked for but not done yet. Kept with the samples it clears, so nothing from before it can be added after.
     seek: Option<Duration>,
 }
@@ -43,6 +47,9 @@ struct Shared {
     rate: u32,
     channels: usize,
     playing: AtomicBool,
+    /// The chosen speakers by name (None: whatever Windows uses), and whether they are missing so another is playing.
+    device: Mutex<Option<String>>,
+    elsewhere: AtomicBool,
 }
 
 impl Shared {
@@ -51,8 +58,17 @@ impl Shared {
     }
 
     fn position(&self) -> Duration {
-        let l = self.line();
-        l.base + Duration::from_secs_f64(l.played as f64 / (self.rate as f64 * self.channels as f64))
+        self.at(&self.line())
+    }
+
+    fn at(&self, l: &Line) -> Duration {
+        l.base + Duration::from_secs_f64(l.played as f64 / (self.rate as f64 * self.channels as f64) * l.speed as f64)
+    }
+
+    /// Drops what is decoded and carries on from `to`.
+    fn jump(&self, l: &mut Line, to: Duration) {
+        l.waiting.clear();
+        (l.base, l.played, l.seek) = (to, 0, Some(to)); // the seek bar is right at once; the sound follows
     }
 
     /// Called by Windows on its own thread, a few milliseconds of sound at a time.
@@ -80,15 +96,17 @@ pub struct Output {
 }
 
 impl Output {
-    /// Opens the default speakers for this song, playing from where the decoder stands (`from`). Events come on the audio thread.
-    pub fn start(decoder: Decoder, from: Duration, eq: &EqSettings, volume: f32, on_event: impl Fn(OutputEvent) + Send + 'static) -> Result<Self, cpal::Error> {
+    /// Opens the speakers for this song, playing from where the decoder stands (`from`). Events come on the audio thread.
+    pub fn start(decoder: Decoder, from: Duration, eq: &EqSettings, volume: f32, speed: f32, device: Option<String>, on_event: impl Fn(OutputEvent) + Send + 'static) -> Result<Self, cpal::Error> {
         let mut equalizer = Equalizer::new(decoder.sample_rate(), decoder.channels());
         equalizer.configure(eq);
         let shared = Arc::new(Shared {
             rate: decoder.sample_rate(),
             channels: decoder.channels(),
             playing: AtomicBool::new(true),
-            line: Mutex::new(Line { waiting: VecDeque::new(), eq: equalizer, volume, base: from, played: 0, seek: None }),
+            device: Mutex::new(device),
+            elsewhere: AtomicBool::new(false),
+            line: Mutex::new(Line { waiting: VecDeque::new(), eq: equalizer, volume, base: from, played: 0, speed, seek: None }),
         });
         let duration = decoder.duration();
         let (commands, inbox) = mpsc::channel();
@@ -113,11 +131,28 @@ impl Output {
     }
 
     pub fn seek(&self, to: Duration) {
+        self.shared.jump(&mut self.shared.line(), to);
+        let _ = self.commands.send(Command::Wake);
+    }
+
+    pub fn set_speed(&self, speed: f32) {
         let mut l = self.shared.line();
-        l.waiting.clear();
-        (l.base, l.played, l.seek) = (to, 0, Some(to)); // the seek bar is right at once; the sound follows
+        // what is waiting was made at the old speed, so it is made again from here
+        let at = self.shared.at(&l);
+        self.shared.jump(&mut l, at);
+        l.speed = speed;
         drop(l);
         let _ = self.commands.send(Command::Wake);
+    }
+
+    pub fn set_device(&self, device: Option<String>) {
+        *self.shared.device.lock().unwrap_or_else(|e| e.into_inner()) = device;
+        let _ = self.commands.send(Command::Rebuild);
+    }
+
+    /// The chosen speakers are not there, so the default ones are playing.
+    pub fn elsewhere(&self) -> bool {
+        self.shared.elsewhere.load(Relaxed)
     }
 
     pub fn set_volume(&self, volume: f32) {
@@ -136,8 +171,21 @@ impl Drop for Output {
     }
 }
 
+fn name_of(device: &cpal::Device) -> Option<String> {
+    device.description().ok().map(|d| d.name().to_owned())
+}
+
+/// The names of everything that can be played through.
+pub fn devices() -> Vec<String> {
+    cpal::default_host().output_devices().map(|all| all.filter_map(|d| name_of(&d)).collect()).unwrap_or_default()
+}
+
 fn open(shared: &Arc<Shared>, commands: &mpsc::Sender<Command>) -> Result<cpal::Stream, cpal::Error> {
-    let device = cpal::default_host().default_output_device().ok_or(cpal::ErrorKind::DeviceNotAvailable)?;
+    let host = cpal::default_host();
+    let wanted = shared.device.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let chosen = wanted.as_ref().and_then(|w| host.output_devices().ok()?.find(|d| name_of(d).as_ref() == Some(w)));
+    shared.elsewhere.store(wanted.is_some() && chosen.is_none(), Relaxed);
+    let device = chosen.or_else(|| host.default_output_device()).ok_or(cpal::ErrorKind::DeviceNotAvailable)?;
     // The song's own rate and channels: Windows converts to whatever the speakers run at.
     let config = cpal::StreamConfig { channels: shared.channels as u16, sample_rate: shared.rate, buffer_size: cpal::BufferSize::Default };
     let (s, c) = (shared.clone(), commands.clone());
@@ -167,10 +215,19 @@ fn run(mut decoder: Decoder, shared: Arc<Shared>, commands: mpsc::Sender<Command
     };
     let enough = shared.rate as usize * shared.channels / 2; // half a second in hand
     let (mut at_end, mut lost_at) = (false, None::<Instant>);
+    let mut stretch = Stretch::new(shared.rate, shared.channels);
+    stretch.set_speed(shared.line().speed);
+    let mut made = Vec::new();
     loop {
         if stream.is_none() {
             match open(&shared, &commands) {
-                Ok(s) => (stream, lost_at) = (Some(s), None),
+                Ok(s) => {
+                    if !shared.playing.load(Relaxed) {
+                        let _ = s.pause();
+                    }
+                    (stream, lost_at) = (Some(s), None);
+                    on_event(OutputEvent::Moved);
+                }
                 Err(_) if lost_at.get_or_insert_with(Instant::now).elapsed() > GIVE_UP_AFTER => {
                     shared.playing.store(false, Relaxed);
                     return on_event(OutputEvent::Lost);
@@ -191,18 +248,24 @@ fn run(mut decoder: Decoder, shared: Arc<Shared>, commands: mpsc::Sender<Command
             }
             Ok(Command::Wake) | Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
-        let seek = shared.line().seek.take();
+        let (seek, speed) = {
+            let mut l = shared.line();
+            (l.seek.take(), l.speed)
+        };
         if let Some(to) = seek {
+            stretch.set_speed(speed);
             at_end = decoder.seek(to).is_err();
         }
         while !at_end && shared.line().waiting.len() < enough {
             match decoder.next_chunk() {
                 Some(chunk) => {
+                    made.clear();
+                    stretch.process(chunk, &mut made);
                     let mut l = shared.line();
                     if l.seek.is_some() {
                         break; // the person moved on while this was being decoded
                     }
-                    l.waiting.extend(chunk);
+                    l.waiting.extend(made.iter());
                 }
                 None => at_end = true,
             }

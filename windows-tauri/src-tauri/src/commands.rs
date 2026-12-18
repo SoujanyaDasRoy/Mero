@@ -135,6 +135,29 @@ pub fn set_repeat(mero: App, repeat: Repeat) {
     mero.player.set_repeat(repeat);
 }
 
+/// How fast songs play, heard at once and kept.
+#[tauri::command]
+pub fn set_speed(app: AppHandle, mero: App, speed: f32) -> Answer<()> {
+    mero.player.set_speed(speed);
+    mero.library.put_pref("speed", Some(&json!({ "t": "f", "v": speed }))).map_err(|e| Failure(e.to_string()))?;
+    mero.changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn output_devices() -> Vec<String> {
+    mero_core::playback::output::devices()
+}
+
+/// The speakers to play through; None follows Windows.
+#[tauri::command]
+pub fn set_output_device(app: AppHandle, mero: App, name: Option<String>) -> Answer<()> {
+    mero.library.set_setting("output_device", name.as_deref().unwrap_or_default()).map_err(|e| Failure(e.to_string()))?;
+    mero.player.set_device(name.filter(|n| !n.is_empty()));
+    mero.changed(&app);
+    Ok(())
+}
+
 /// The equalizer, heard at once and kept. Off keeps the curve for when it comes back on.
 #[tauri::command]
 pub fn set_eq(mero: App, on: bool, gains: [f32; BANDS], preamp: f32, preset: String) {
@@ -217,7 +240,7 @@ pub async fn search_lyrics(mero: App<'_>, song: Song, query: String) -> Answer<L
 }
 
 /// The settings the window uses, as plain values. Lyric size is a number, everything else words.
-const SETTINGS: [&str; 13] = ["theme_mode", "accent", "close_to_tray", "display_name", "glass", "eq_on", "eq_gains", "eq_preamp", "eq_preset", "lyrics_scale", "infinite", "autopause", "resumeafter"];
+const SETTINGS: [&str; 15] = ["theme_mode", "accent", "close_to_tray", "display_name", "glass", "eq_on", "eq_gains", "eq_preamp", "eq_preset", "lyrics_scale", "infinite", "autopause", "resumeafter", "speed", "output_device"];
 
 #[tauri::command]
 pub fn settings(mero: App) -> HashMap<&'static str, Value> {

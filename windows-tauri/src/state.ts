@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { type ItemKind, type Lyrics, type Overview, type PlayerState, type QueueState, type Settings, type Source, api } from "./api";
 
 export const usePlayer = create<PlayerState>(() => ({
-  status: "idle", song: null, positionMs: 0, atMs: 0, durationMs: 0, error: null, shuffle: false, repeat: "off", volume: 1, sleepUntilMs: null, sleepAfterTrack: false,
+  status: "idle", song: null, positionMs: 0, atMs: 0, durationMs: 0, error: null, shuffle: false, repeat: "off", volume: 1, speed: 1, elsewhere: false, sleepUntilMs: null, sleepAfterTrack: false,
 }));
 
 export const useQueue = create<QueueState>(() => ({ songs: [], index: null, suggested: [] }));
@@ -81,8 +81,8 @@ export async function connect() {
 }
 
 /** Rust says where the song was and when; while it plays, the rest is arithmetic. */
-export function positionAt(s: Pick<PlayerState, "status" | "positionMs" | "atMs" | "durationMs">, now: number): number {
-  const at = s.status === "playing" ? s.positionMs + Math.max(0, now - s.atMs) : s.positionMs;
+export function positionAt(s: Pick<PlayerState, "status" | "positionMs" | "atMs" | "durationMs" | "speed">, now: number): number {
+  const at = s.status === "playing" ? s.positionMs + Math.max(0, now - s.atMs) * s.speed : s.positionMs;
   return s.durationMs > 0 ? Math.min(at, s.durationMs) : at;
 }
 

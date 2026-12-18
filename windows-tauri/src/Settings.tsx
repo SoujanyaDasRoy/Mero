@@ -1,7 +1,8 @@
 // Settings and the Equalizer. What sync carries between devices (theme, accent, name) is kept as the phone keeps it.
 import { motion } from "motion/react";
 import { Switch } from "radix-ui";
-import { Infinity as InfinityIcon, SpeakerHigh, Moon, AppWindow, CaretRight, Code, Copy, Drop, FileArrowUp, FolderOpen, Info, LinkSimple, MusicNotes, MusicNotesPlus, Palette, ShieldCheck, Sliders, UserCircle, type Icon } from "@phosphor-icons/react";
+import { OutputMenu } from "./OutputPicker";
+import { Infinity as InfinityIcon, SpeakerHigh, SpeakerHifi, Moon, AppWindow, CaretRight, Code, Copy, Drop, FileArrowUp, FolderOpen, Info, LinkSimple, MusicNotes, MusicNotesPlus, Palette, ShieldCheck, Sliders, UserCircle, type Icon } from "@phosphor-icons/react";
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "./api";
@@ -88,6 +89,9 @@ export function Settings({ tab = "look" }: { tab?: SettingsTab }) {
             <div><b>Equalizer</b><i>{s.eq_on === "on" ? s.eq_preset || "Custom" : "Off"}</i></div>
             <CaretRight size={16} className="chev" />
           </button>
+          <Row icon={SpeakerHifi} title="Play on" detail={s.output_device || "Windows default"}>
+            <OutputMenu><button className="text-button">Change</button></OutputMenu>
+          </Row>
           <Row icon={InfinityIcon} title="Endless play" detail="Keep adding songs when the queue runs out">
             <Toggle label="Endless play" on={s.infinite !== "off"} set={(v) => { set("infinite", v ? "on" : "off"); if (v) set("autopause", "off"); }} />
           </Row>
@@ -141,6 +145,9 @@ const PRESETS: [string, number[]][] = [
 ];
 const db = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v * 10) / 10} dB`;
 
+/** The phone's speeds (EqualizerScreen.kt). Pitch stays as it is. */
+const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
+
 export function Equalizer() {
   const s = useSettings();
   const [on, setOn] = useState(s.eq_on === "on");
@@ -180,6 +187,10 @@ export function Equalizer() {
           <label className="switch"><input type="checkbox" role="switch" checked={on} onChange={(e) => setOn(e.currentTarget.checked)} /><span>{on ? "On" : "Off"}</span></label>
         </div>
       </header>
+      <div className="speed-row">
+        <b>Playback speed</b>
+        <Choice label="Playback speed" value={String(s.speed ?? 1)} options={SPEEDS.map((v) => [String(v), `${v}x`])} set={(v) => void attempt(api.setSpeed(Number(v)))} />
+      </div>
       <div className="chips" role="radiogroup" aria-label="Presets">
         {PRESETS.map(([name, g]) => <button key={name} className="chip" role="radio" aria-checked={preset === name} onClick={() => void usePreset(name, g)}>{name}</button>)}
         {!PRESETS.some((p) => p[0] === preset) && <span className="chip" aria-checked role="radio">{preset}</span>}
