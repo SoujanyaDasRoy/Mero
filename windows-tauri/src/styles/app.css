@@ -210,6 +210,8 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 }
 @keyframes bar { from { transform: scaleY(0.25); } to { transform: scaleY(1); } }
 .now-words { display: flex; align-items: center; gap: 4px; }
+.now-actions { display: flex; align-items: center; justify-content: space-between; padding: 2px 2px 0; }
+.now-actions > * { flex: none; }
 .now-words > div { flex: 1; min-width: 0; display: grid; }
 .now-card-title { font-size: 17px; font-weight: 650; }
 .now-card-artist { color: var(--text-2); }
@@ -599,3 +601,14 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 }
 .card .cover { transition: transform 260ms var(--ease), box-shadow 260ms; }
 .card:hover .cover { transform: translateY(-3px) scale(1.015); box-shadow: 0 14px 28px -10px color-mix(in srgb, var(--accent) 38%, rgb(0 0 0 / 55%)); }
+
+/* the circled plus beside the heart, ticked once the song is in a playlist */
+.add-circle { flex: none; width: var(--d, 26px); height: var(--d, 26px); display: grid; place-items: center; border: 1.7px solid var(--icon-2); border-radius: 50%; color: var(--icon-2); transition: background 160ms, border-color 160ms, color 160ms, scale 120ms; }
+.add-circle:hover { border-color: var(--icon); color: var(--icon); scale: 1.06; }
+.add-circle[data-added] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.add-circle[data-added]:hover { filter: brightness(1.08); color: var(--on-accent); }
+.add-circle:active { scale: 0.94; }
+.choice-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.menu-item .tick { color: var(--accent); }
+.live-dot { width: 7px; height: 7px; margin-left: 8px; border-radius: 50%; background: var(--accent); animation: pulse 1.8s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.35; scale: 0.8; } }

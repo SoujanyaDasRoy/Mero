@@ -9,7 +9,7 @@ import { api } from "./api";
 import tile from "./assets/mero_tile.png";
 import { DropdownMenu } from "radix-ui";
 import { toast } from "sonner";
-import { Cover, IconButton, LikeButton, Marquee, Slider, newPlaylistWith } from "./parts";
+import { AddButton, Cover, IconButton, LikeButton, Marquee, Slider, newPlaylistWith } from "./parts";
 import { SearchBox } from "./SearchBox";
 import { useFriends } from "./Friends";
 import { toggleLeft, toggleRight } from "./Panels";
@@ -154,7 +154,7 @@ export function PlayerBar({ showQueue }: { showQueue: () => void }) {
           </span>
         </button>
         {status === "failed" && <IconButton icon={ArrowClockwise} label="Try again" onClick={() => void api.retry()} />}
-        {song && status !== "failed" && <LikeButton song={song} />}
+        {song && status !== "failed" && <><AddButton song={song} /><LikeButton song={song} /></>}
         <AlongPill />
       </div>
       <Transport />

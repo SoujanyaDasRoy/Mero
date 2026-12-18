@@ -166,6 +166,42 @@ function useSongActions({ song, remove }: MenuProps) {
 
 type Parts = typeof DropdownMenu | typeof ContextMenu;
 
+/** The person's playlists as menu choices, each ticked if the song is in it; choosing one adds the song or takes it out again. */
+function PlaylistChoices({ song, of: M }: { song: Song; of: Parts }) {
+  const { playlists, inPlaylists } = useLibrary();
+  const own = playlists.filter((p) => p.kind === "playlist" && !p.group);
+  const has = new Set(inPlaylists[song.id] ?? []);
+  return (
+    <>
+      <M.Item className="menu-item" onSelect={() => void newPlaylistWith([song], "")}><Plus size={16} />New playlist…</M.Item>
+      {own.length > 0 && <M.Separator className="menu-line" />}
+      {own.map((p) => (
+        <M.Item key={p.id} className="menu-item" onSelect={() => void attempt(has.has(p.id) ? api.removeFromPlaylist(p.id, song.id) : api.addToPlaylist(p.id, [song]).then(() => undefined), has.has(p.id) ? `Removed from ${p.name}` : `Added to ${p.name}`)}>
+          <span className="choice-name">{p.name}</span>{has.has(p.id) && <Check size={16} weight="bold" className="end tick" />}
+        </M.Item>
+      ))}
+    </>
+  );
+}
+
+/** A circled plus beside the heart: a ticked circle once the song is in a playlist. Opens the playlists to add it to, or take it out of. */
+export function AddButton({ song, size = 20 }: { song: Song; size?: number }) {
+  const added = useLibrary((l) => (l.inPlaylists[song.id]?.length ?? 0) > 0);
+  const Mark = added ? Check : Plus;
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <button className="add-circle" data-added={added || undefined} style={{ "--d": `${size + 6}px` } as CSSProperties} aria-label={added ? "In a playlist. Change playlists" : "Add to a playlist"} title={added ? "In a playlist" : "Add to a playlist"}>
+          <Mark size={size * 0.62} weight="bold" />
+        </button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content className="menu" side="top" align="center" sideOffset={8} collisionPadding={8}><PlaylistChoices song={song} of={DropdownMenu} /></DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
 function MenuItems({ song, remove, of: M }: MenuProps & { of: Parts }) {
   const a = useSongActions({ song, remove });
   const item = (icon: Icon, text: string, run: () => void, danger = false) => (
@@ -180,9 +216,7 @@ function MenuItems({ song, remove, of: M }: MenuProps & { of: Parts }) {
           <M.SubTrigger className="menu-item"><Plus size={16} />Add to playlist<CaretRight size={14} className="end" /></M.SubTrigger>
           <M.Portal>
             <M.SubContent className="menu" collisionPadding={8}>
-              {item(Plus, "New playlist…", () => void newPlaylistWith([song], ""))}
-              {a.own.length > 0 && <M.Separator className="menu-line" />}
-              {a.own.map((p) => <M.Item key={p.id} className="menu-item" onSelect={() => void attempt(api.addToPlaylist(p.id, [song]).then((n) => !n && Promise.reject(`Already in ${p.name}`)), `Added to ${p.name}`)}>{p.name}</M.Item>)}
+              <PlaylistChoices song={song} of={M} />
             </M.SubContent>
           </M.Portal>
         </M.Sub>

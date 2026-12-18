@@ -47,6 +47,8 @@ pub struct Overview {
     liked_ids: Vec<String>,
     kept_ids: Vec<String>,
     playlists: Vec<Card>,
+    /// For each song in one of the person's own playlists, which ones: what the add-to-playlist button ticks.
+    in_playlists: std::collections::HashMap<String, Vec<String>>,
     /// Songs, Liked, Recent, Most played, Downloads, On this PC.
     counts: [usize; 6],
 }
@@ -68,8 +70,14 @@ fn art(songs: &[Song]) -> Vec<String> {
 pub fn library(mero: App) -> Answer<Overview> {
     let l = &mero.library;
     let mut playlists = Vec::new();
+    let mut in_playlists: std::collections::HashMap<String, Vec<String>> = Default::default();
     for p in l.playlists().map_err(disk)? {
         let songs = l.playlist_songs(&p.id).map_err(disk)?;
+        if p.group_code.is_none() {
+            for s in &songs {
+                in_playlists.entry(s.id.clone()).or_default().push(p.id.clone());
+            }
+        }
         let cover = p.cover_path.and_then(|c| std::fs::read(c).ok()).map(|jpeg| format!("data:image/jpeg;base64,{}", BASE64_STANDARD.encode(jpeg)));
         playlists.push(Card { art: art(&songs), count: songs.len(), group: p.group_code.is_some(), kind: "playlist", id: p.id, name: p.name, description: p.description, cover, created_at: p.created_at });
     }
@@ -80,7 +88,7 @@ pub fn library(mero: App) -> Answer<Overview> {
     let liked = l.liked().map_err(disk)?;
     let kept = l.downloaded().map_err(disk)?;
     let counts = [l.all_songs().map_err(disk)?.len(), liked.len(), l.recently_played(500).map_err(disk)?.len(), l.most_played(500).map_err(disk)?.len(), kept.len(), l.local().map_err(disk)?.len()];
-    Ok(Overview { liked_ids: liked.into_iter().map(|s| s.id).collect(), kept_ids: kept.into_iter().map(|s| s.id).collect(), playlists, counts })
+    Ok(Overview { liked_ids: liked.into_iter().map(|s| s.id).collect(), kept_ids: kept.into_iter().map(|s| s.id).collect(), playlists, in_playlists, counts })
 }
 
 /// Which songs: a playlist, a smart playlist, or one of the Library's own lists.

@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { type FormEvent, type UIEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Lyrics, type Song, api } from "./api";
 import { Timeline, Transport } from "./Frame";
-import { Cover, Failed, Guard, IconButton, LikeButton, Marquee, SongMenuButton, SongRow } from "./parts";
+import { AddButton, Cover, Failed, Guard, IconButton, LikeButton, Marquee, SongMenuButton, SongRow } from "./parts";
 import { art, currentLine, usePlayer, usePosition, useQueue, useUi } from "./state";
 
 export type Tab = "lyrics" | "queue" | "related";
@@ -194,6 +194,7 @@ export function NowPlaying({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void
         <Cover url={song.thumbnailUrl} size={460} under={120} />
         <div className="now-heading">
           <div><Marquee text={song.title} className="now-title" /><Marquee text={[song.artist, song.album].filter(Boolean).join(" · ")} className="now-artist" /></div>
+          <AddButton song={song} size={24} />
           <LikeButton song={song} size={24} />
           <SongMenuButton song={song} />
         </div>

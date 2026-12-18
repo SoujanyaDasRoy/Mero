@@ -90,6 +90,8 @@ export interface Overview {
   likedIds: string[];
   keptIds: string[];
   playlists: PlaylistCard[];
+  /** Song id to the ids of the person's own playlists it is in. */
+  inPlaylists: Record<string, string[]>;
   /** Songs, Liked, Recent, Most played, Downloads, On this PC. */
   counts: [number, number, number, number, number, number];
 }

@@ -2,13 +2,13 @@
 // what is yours (pages, playlists, you); the right one is what is happening (the song, what comes next, friends playing now).
 // Each folds to a narrow rail.
 import {
-  ArrowSquareOut, Books, GearSix, Headphones, Heart, House, MagnifyingGlass, MusicNotes, Play, Plus, UsersThree, type Icon,
+  ArrowSquareOut, Books, Check, DownloadSimple, GearSix, Headphones, Heart, House, Link, MagnifyingGlass, MusicNotes, Play, Plus, UsersThree, type Icon,
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
-import { api } from "./api";
+import { type Song, api } from "./api";
 import { live, useFriends, useWaiting } from "./Friends";
-import { Cover, IconButton, LikeButton, Marquee, attempt, newPlaylistWith } from "./parts";
+import { AddButton, Cover, IconButton, LikeButton, Marquee, SongMenuButton, attempt, newPlaylistWith } from "./parts";
 import { type Route, art, go, songs as count, useLibrary, usePlayer, useQueue, useUi } from "./state";
 
 type Page = "home" | "library" | "friends" | "settings";
@@ -93,6 +93,12 @@ export function LeftPanel() {
 }
 
 /** The song now, glowing in its own colours; what comes next; friends playing right now. */
+/** Download (or remove the download of) the song, ticked once it is kept. */
+function KeepButton({ song }: { song: Song }) {
+  const kept = useLibrary((l) => l.kept.has(song.id));
+  return <IconButton icon={kept ? Check : DownloadSimple} label={kept ? "Downloaded. Remove the download" : "Download"} on={kept} size={20} onClick={() => void attempt(kept ? api.letGo(song.id) : api.keep(song), kept ? undefined : `Downloaded ${song.title}`)} />;
+}
+
 export function RightPanel() {
   const song = usePlayer((p) => p.song);
   const status = usePlayer((p) => p.status);
@@ -104,7 +110,7 @@ export function RightPanel() {
   const following = overview?.following?.state === "on" ? overview.following : null;
   return (
     <aside className="panel right-panel" aria-label="Now">
-      <header className="panel-head"><b>Now</b></header>
+      <header className="panel-head"><b>Now playing</b>{status === "playing" && <span className="live-dot" aria-hidden />}</header>
       <div className="right-scroll">
         <AnimatePresence mode="wait" initial={false}>
           {song ? (
@@ -122,8 +128,14 @@ export function RightPanel() {
                 {status === "playing" && <span className="eq-bars" aria-hidden><i /><i /><i /></span>}
               </button>
               <div className="now-words">
-                <div><Marquee text={song.title} className="now-card-title" /><Marquee text={song.artist} className="now-card-artist" /></div>
+                <div><Marquee text={song.title} className="now-card-title" /><Marquee text={[song.artist, song.album].filter(Boolean).join(" · ")} className="now-card-artist" /></div>
+              </div>
+              <div className="now-actions">
                 <LikeButton song={song} />
+                <AddButton song={song} />
+                {!song.id.startsWith("local-") && <KeepButton song={song} />}
+                {!song.id.startsWith("local-") && <IconButton icon={Link} label="Copy link" size={20} onClick={() => void attempt(navigator.clipboard.writeText(`https://music.youtube.com/watch?v=${song.id}`), "Link copied")} />}
+                <SongMenuButton song={song} />
               </div>
               {following && <p className="along"><Headphones size={14} weight="fill" /> Listening along with {following.name}</p>}
             </motion.section>
@@ -138,7 +150,7 @@ export function RightPanel() {
 
         {next.length > 0 && (
           <section className="side-section">
-            <header><span>Up next</span><button className="text-link small" onClick={() => useUi.setState({ nowPlaying: true })}>All <ArrowSquareOut size={12} /></button></header>
+            <header><span>Up next{songs.length - (index ?? 0) - 1 > 6 ? ` · ${songs.length - (index ?? 0) - 1}` : ""}</span><button className="text-link small" onClick={() => useUi.setState({ nowPlaying: true })}>All <ArrowSquareOut size={12} /></button></header>
             {next.map((s, i) => (
               <button key={`${s.id}-${i}`} className="mini-row" onClick={() => void api.jumpTo(index! + 1 + i)} title={`Play ${s.title}`}>
                 <Cover url={s.thumbnailUrl} size={36} /><span><b>{s.title}</b><i>{s.artist}</i></span>
