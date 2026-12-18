@@ -10,6 +10,7 @@ mod share;
 mod social;
 mod sync;
 mod voice;
+mod watch;
 mod window;
 
 use std::{path::PathBuf, sync::{Arc, Mutex}, time::Duration};
@@ -82,6 +83,9 @@ fn saved_eq(library: &Library) -> EqSettings {
 fn extend_queue(app: &AppHandle) {
     let mero = app.state::<Mero>();
     let Some(song) = mero.player.state().song else { return };
+    if mero.library.setting("infinite").as_deref() == Some("off") {
+        return;
+    }
     // listening along, the friend's player chooses what comes next
     if mero.social.following.load(std::sync::atomic::Ordering::Relaxed) {
         return;
@@ -259,6 +263,7 @@ fn main() {
             keep_resume_point(app.handle().clone());
             sync::start(app.handle().clone());
             social::start(app.handle().clone());
+            watch::start(app.handle().clone());
             window::tray(app)?;
             Ok(())
         })

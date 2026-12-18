@@ -371,7 +371,7 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 
 .segmented { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; margin-bottom: 20px; border: 1px solid var(--hairline); border-radius: 22px; background: var(--surface-2); }
 .segmented.wide { display: flex; }
-.segmented.wide button { flex: 1 0 auto; justify-content: center; }
+.segmented.wide button { flex: 1 0 auto; justify-content: center; padding: 0 9px; }
 .segmented button { position: relative; height: 34px; display: flex; align-items: center; gap: 7px; padding: 0 16px; border-radius: 17px; font-weight: 500; color: var(--text-2); transition: background 160ms, color 160ms; }
 .segmented button:hover { color: var(--text); }
 .segmented button > :not(.seg-pill) { position: relative; }
@@ -658,3 +658,9 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .sleep[data-on] { color: var(--accent); }
 .menu-title { padding: 6px 10px 8px; font-size: 12px; color: var(--text-2); }
 .queue-tools { display: flex; justify-content: flex-end; gap: 6px; padding-bottom: 8px; }
+
+.toggle { flex: none; width: 40px; height: 22px; border-radius: 11px; background: var(--surface-4); position: relative; transition: background 160ms; }
+.toggle span { display: block; width: 16px; height: 16px; margin-left: 3px; border-radius: 50%; background: var(--text); transition: translate 160ms; }
+.toggle[data-state="checked"] { background: var(--accent); }
+.toggle[data-state="checked"] span { translate: 18px; background: var(--on-accent); }
+.toggle:disabled { opacity: 0.4; }

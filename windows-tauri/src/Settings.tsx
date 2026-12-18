@@ -1,6 +1,7 @@
 // Settings and the Equalizer. What sync carries between devices (theme, accent, name) is kept as the phone keeps it.
 import { motion } from "motion/react";
-import { AppWindow, CaretRight, Code, Copy, Drop, FileArrowUp, FolderOpen, Info, LinkSimple, MusicNotes, MusicNotesPlus, Palette, ShieldCheck, Sliders, UserCircle, type Icon } from "@phosphor-icons/react";
+import { Switch } from "radix-ui";
+import { Infinity as InfinityIcon, SpeakerHigh, Moon, AppWindow, CaretRight, Code, Copy, Drop, FileArrowUp, FolderOpen, Info, LinkSimple, MusicNotes, MusicNotesPlus, Palette, ShieldCheck, Sliders, UserCircle, type Icon } from "@phosphor-icons/react";
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "./api";
@@ -35,6 +36,10 @@ function Choice<T extends string>({ label, value, options, set }: { label: strin
       ))}
     </div>
   );
+}
+
+function Toggle({ label, on, disabled, set }: { label: string; on: boolean; disabled?: boolean; set: (on: boolean) => void }) {
+  return <Switch.Root className="toggle" aria-label={label} checked={on} disabled={disabled} onCheckedChange={set}><Switch.Thumb /></Switch.Root>;
 }
 
 const set = (key: Parameters<typeof api.setSetting>[0], value: string | number) => void attempt(api.setSetting(key, value));
@@ -83,6 +88,15 @@ export function Settings({ tab = "look" }: { tab?: SettingsTab }) {
             <div><b>Equalizer</b><i>{s.eq_on === "on" ? s.eq_preset || "Custom" : "Off"}</i></div>
             <CaretRight size={16} className="chev" />
           </button>
+          <Row icon={InfinityIcon} title="Endless play" detail="Keep adding songs when the queue runs out">
+            <Toggle label="Endless play" on={s.infinite !== "off"} set={(v) => { set("infinite", v ? "on" : "off"); if (v) set("autopause", "off"); }} />
+          </Row>
+          <Row icon={Moon} title="Pause when idle" detail={s.infinite !== "off" ? "Turn endless play off to use this" : "Stops after an hour without touching the keyboard or mouse"}>
+            <Toggle label="Pause when idle" on={s.infinite === "off" && s.autopause === "on"} disabled={s.infinite !== "off"} set={(v) => set("autopause", v ? "on" : "off")} />
+          </Row>
+          <Row icon={SpeakerHigh} title="Pause for other sound" detail="When a video or voice note plays in another app, Mero waits and then carries on">
+            <Toggle label="Pause for other sound" on={s.resumeafter === "on"} set={(v) => set("resumeafter", v ? "on" : "off")} />
+          </Row>
           <Row icon={AppWindow} title="Close button" detail="Keep playing from the tray, or quit Mero">
             <Choice label="Close button" value={s.close_to_tray === "off" ? "off" : "on"} options={[["on", "Keep in tray"], ["off", "Quit"]]} set={(v) => set("close_to_tray", v)} />
           </Row>

@@ -115,7 +115,7 @@ export interface TasteNow {
 
 export type Linked = { kind: "song"; song: Song } | { kind: "playlist"; id: string };
 
-export type Settings = Partial<Record<"theme_mode" | "accent" | "close_to_tray" | "display_name" | "glass" | "eq_on" | "eq_gains" | "eq_preamp" | "eq_preset", string> & { lyrics_scale: number }>;
+export type Settings = Partial<Record<"theme_mode" | "accent" | "close_to_tray" | "display_name" | "glass" | "eq_on" | "eq_gains" | "eq_preamp" | "eq_preset" | "infinite" | "autopause" | "resumeafter", string> & { lyrics_scale: number }>;
 
 const call = <T>(command: string, args?: Record<string, unknown>) => invoke<T>(command, args);
 
