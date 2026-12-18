@@ -1,0 +1,45 @@
+{
+  "name": "nope",
+  "cases": [
+    {
+      "note": "each song marked not interested lowers its artist by 1.0",
+      "in": {
+        "affinity": {
+          "a": 3.0,
+          "b": 1.0
+        },
+        "nopes": [
+          {
+            "id": "x",
+            "artist": "a"
+          },
+          {
+            "id": "y",
+            "artist": "a"
+          },
+          {
+            "id": "z",
+            "artist": "c"
+          }
+        ]
+      },
+      "out": {
+        "a": 1.0,
+        "b": 1.0,
+        "c": -1.0
+      }
+    },
+    {
+      "note": "nothing marked",
+      "in": {
+        "affinity": {
+          "a": 3.0
+        },
+        "nopes": []
+      },
+      "out": {
+        "a": 3.0
+      }
+    }
+  ]
+}

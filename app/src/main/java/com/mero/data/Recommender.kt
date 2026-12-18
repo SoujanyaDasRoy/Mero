@@ -179,6 +179,13 @@ fun dailyMixArtists(group: List<Song>): List<String> {
     return counts.entries.sortedByDescending { it.value }.take(2).map { it.key }
 }
 
+/** Each song marked "not interested" lowers its artist's affinity by 1.0 (spec v2). Nopes are (song id, artist key). */
+fun nopeAffinity(affinity: Map<String, Double>, nopes: List<Pair<String, String>>): Map<String, Double> {
+    val out = HashMap(affinity)
+    for ((_, artist) in nopes) out.merge(artist, -1.0, Double::plus)
+    return out
+}
+
 const val SESSION_SEEDS = 3
 const val TASTE_SEEDS = 6
 const val REDISCOVER_SEEDS = 3
@@ -299,7 +306,7 @@ fun blendRadios(
             mass.merge(song.id, weight * rankCredit(index), Double::plus)
         }
     }
-    val scored = songs.values.filter { it.id !in exclude }.mapNotNull { song ->
+    val scored = songs.values.filter { it.id !in exclude && it.id !in taste.nope }.mapNotNull { song ->
         val liked = song.id in taste.likedIds
         val skips = taste.skips[song.id] ?: 0
         val rate = skipRate(skips, taste.plays[song.id] ?: 0)

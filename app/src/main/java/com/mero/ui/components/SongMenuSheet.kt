@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -69,6 +70,8 @@ fun SongMenuSheet(
     onClose: () -> Unit,
     /** Set only when the menu was opened from inside a playlist; adds a row that takes the song out of it. */
     onRemoveFromPlaylist: (() -> Unit)? = null,
+    /** Set only for a song Mero chose (autoplay, a mix): "Not interested" (spec v2). A song the person picked is theirs. */
+    onNotInterested: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     HideKeyboardWhen()
@@ -138,6 +141,9 @@ fun SongMenuSheet(
         MenuRow(Icons.Rounded.PlaylistAdd, "Add to playlist") { onAddToPlaylist() }
         onRemoveFromPlaylist?.let { remove ->
             MenuRow(Icons.Rounded.RemoveCircleOutline, "Remove from this playlist") { onClose(); remove() }
+        }
+        onNotInterested?.let { nope ->
+            MenuRow(Icons.Rounded.ThumbDown, "Not interested") { onClose(); nope() }
         }
         MenuRow(
             if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,

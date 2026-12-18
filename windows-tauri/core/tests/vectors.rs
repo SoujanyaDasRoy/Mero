@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use mero_core::{
     data::library::Play,
-    music::{models::Song, radio::clusters, recommender::{Taste, artists_missing, pick_seeds, rerank, play_weight, seeds_by_weight, weigh}, versions::version_key},
+    music::{models::Song, radio::clusters, recommender::{Taste, artists_missing, nope_affinity, pick_seeds, rerank, play_weight, seeds_by_weight, weigh}, versions::version_key},
 };
 use serde_json::Value;
 
@@ -98,6 +98,13 @@ fn check(name: &str, case: &Value) -> Result<(), String> {
             let got: Vec<Vec<String>> = clusters(&radios).into_iter().map(|g| g.into_iter().map(|s| s.id).collect()).collect();
             let want: Vec<Vec<String>> = out.as_array().unwrap().iter().map(|g| g.as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect()).collect();
             if got == want { Ok(()) } else { Err(format!("got {got:?}")) }
+        }
+        "nope" => {
+            let mut affinity: HashMap<String, f64> = i["affinity"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_f64().unwrap())).collect();
+            let nopes: Vec<(String, String)> = i["nopes"].as_array().unwrap().iter().map(|n| (n["id"].as_str().unwrap().into(), n["artist"].as_str().unwrap().into())).collect();
+            nope_affinity(&mut affinity, &nopes);
+            let want = out.as_object().unwrap();
+            if want.len() == affinity.len() && want.iter().all(|(k, v)| affinity.get(k).is_some_and(|a| close(*a, v.as_f64().unwrap()))) { Ok(()) } else { Err(format!("got {affinity:?}")) }
         }
         other => Err(format!("no checker for {other}")),
     }

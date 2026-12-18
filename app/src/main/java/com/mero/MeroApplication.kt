@@ -108,7 +108,7 @@ class AppContainer(private val context: Context) {
 
     val sleepTimer: SleepTimer by lazy { SleepTimer() }
     val libraryRepository: LibraryRepository by lazy {
-        LibraryRepository(database.dao(), settings::recommenderV2).also { it.onGroupEdit = ::requestGroupSync }
+        LibraryRepository(database.dao(), settings::recommenderV2) { com.mero.data.Nopes.all(settings) }.also { it.onGroupEdit = ::requestGroupSync }
     }
 
     /** Work that outlives a screen: group syncs started by an edit or by Mero coming to the front. */

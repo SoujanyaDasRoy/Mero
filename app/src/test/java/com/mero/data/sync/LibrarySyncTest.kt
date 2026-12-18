@@ -231,6 +231,17 @@ class LibrarySyncTest {
         assertEquals("b's own snapshot has no plays of a's", 0, b.state.snapshot().count { it.kind == "plays" })
     }
 
+    @Test fun `not interested travels to the other phone`() = runBlocking {
+        val a = phone("a")
+        a.id.ensureAndSync().getOrThrow()
+        val b = phone("b")
+        b.id.logInWithRecoveryCode(a.id.recoveryCode()!!).getOrThrow()
+        com.mero.data.Nopes.mark(a.settings, "dQw4w9WgXcQ", "rick astley", 1_000L)
+        a.sync.sync().getOrThrow()
+        b.sync.sync().getOrThrow()
+        assertEquals(mapOf("dQw4w9WgXcQ" to (1_000L to "rick astley")), com.mero.data.Nopes.all(b.settings))
+    }
+
     @Test fun `preferences of the account win when a phone joins`() = runBlocking {
         val a = phone("a"); val b = phone("b")
         a.settings.putString(SettingsStore.ACCENT, "peach")

@@ -52,6 +52,12 @@ class RecommenderTest {
     }
 
     @Test
+    fun `a song marked not interested never appears`() {
+        val list = listOf(song("x"), song("y"), song("z"))
+        assertEquals(listOf("x", "z"), blendRadios(listOf(1.0 to list), Taste(nope = setOf("y")), nowMs = now).map { it.id })
+    }
+
+    @Test
     fun `blend keeps one version of a song`() {
         fun titled(id: String, title: String) = Song(id = id, title = title, artist = "Arijit Singh")
         val list = listOf(titled("1", "Kesariya"), titled("2", "Kesariya (Lyrics)"), titled("3", "Tum Hi Ho"), titled("4", "Kesariya (Slowed + Reverb)"))

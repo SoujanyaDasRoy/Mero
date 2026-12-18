@@ -7,7 +7,7 @@ export const usePlayer = create<PlayerState>(() => ({
   status: "idle", song: null, positionMs: 0, atMs: 0, durationMs: 0, error: null, shuffle: false, repeat: "off", volume: 1,
 }));
 
-export const useQueue = create<QueueState>(() => ({ songs: [], index: null }));
+export const useQueue = create<QueueState>(() => ({ songs: [], index: null, suggested: [] }));
 
 export const useLibrary = create<Overview & { liked: Set<string>; kept: Set<string> }>(() => ({
   likedIds: [], keptIds: [], playlists: [], counts: [0, 0, 0, 0, 0, 0], liked: new Set(), kept: new Set(),

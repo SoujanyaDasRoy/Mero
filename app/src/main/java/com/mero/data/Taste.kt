@@ -18,6 +18,8 @@ data class Taste(
     val knownSongs: Map<String, Song> = emptyMap(),
     /** Songs played in the last hour, newest first: what this session is about. */
     val session: List<Song> = emptyList(),
+    /** Songs marked "not interested": never suggested again. */
+    val nope: Set<String> = emptySet(),
     /** Heard lately; worth hearing again, just not straight away. */
     val recentIds: Set<String> = emptySet(),
     /** Song id to times skipped in its first seconds. */

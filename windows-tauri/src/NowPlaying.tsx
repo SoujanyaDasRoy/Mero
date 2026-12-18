@@ -1,4 +1,5 @@
-import { CaretDown, DotsSixVertical, MusicNotes, X } from "@phosphor-icons/react";
+import { CaretDown, DotsSixVertical, MusicNotes, ThumbsDown, X } from "@phosphor-icons/react";
+import { toast } from "sonner";
 import { type FormEvent, type UIEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Lyrics, type Song, api } from "./api";
 import { Timeline, Transport } from "./Frame";
@@ -124,7 +125,7 @@ function LyricsTab({ song }: { song: Song }) {
 }
 
 function QueueTab() {
-  const { songs, index } = useQueue();
+  const { songs, index, suggested } = useQueue();
   const list = useRef<HTMLDivElement>(null);
   const [dragged, setDragged] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
@@ -148,7 +149,10 @@ function QueueTab() {
           }}
         >
           <DotsSixVertical size={18} className="grip" aria-hidden />
-          <SongRow song={song} current={i === index} onPlay={() => void api.jumpTo(i)} actions={<IconButton icon={X} label="Remove from Up next" size={16} onClick={() => void api.removeFromQueue(i)} />} />
+          <SongRow song={song} current={i === index} onPlay={() => void api.jumpTo(i)} actions={<>
+            {suggested.includes(song.id) && <IconButton icon={ThumbsDown} label="Not interested" size={16} onClick={() => void api.notInterested(song).then(() => toast("Mero won't suggest this again"))} />}
+            <IconButton icon={X} label="Remove from Up next" size={16} onClick={() => void api.removeFromQueue(i)} />
+          </>} />
         </div>
       ))}
     </div>

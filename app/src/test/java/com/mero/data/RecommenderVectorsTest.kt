@@ -90,6 +90,13 @@ class RecommenderVectorsTest {
             val want = out.jsonArray.map { g -> g.jsonArray.map { it.jsonPrimitive.content } }
             if (got == want) null else "got $got"
         }
+        "nope" -> {
+            val affinity = i.getValue("affinity").jsonObject.mapValues { it.value.jsonPrimitive.double }
+            val nopes = i.getValue("nopes").jsonArray.map { it.jsonObject }.map { it.str("id") to it.str("artist") }
+            val got = nopeAffinity(affinity, nopes)
+            val want = out.jsonObject.mapValues { it.value.jsonPrimitive.double }
+            if (got.size == want.size && want.all { (k, v) -> got[k]?.let { close(it, v) } == true }) null else "got $got"
+        }
         else -> "no checker for $name"
     }
 

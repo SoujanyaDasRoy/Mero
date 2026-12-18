@@ -42,7 +42,12 @@ private fun Song.toEntity() = SongEntity(
  * process death. Everything the UI reads is a Flow so the DB is the single
  * source of truth rather than in-memory Compose state.
  */
-class LibraryRepository(private val dao: MeroDao, private val useV2: () -> Boolean = { true }) {
+class LibraryRepository(
+    private val dao: MeroDao,
+    private val useV2: () -> Boolean = { true },
+    /** Songs marked "not interested": video id to (when, artist key). */
+    private val nopes: () -> Map<String, Pair<Long, String>> = { emptyMap() },
+) {
 
     /** Called after a change to a group playlist, so it can be sent soon (set by AppContainer). */
     var onGroupEdit: (playlistId: String) -> Unit = {}
@@ -114,7 +119,9 @@ class LibraryRepository(private val dao: MeroDao, private val useV2: () -> Boole
         val plays = dao.playEventsSince(now - 180 * 86_400_000L).map {
             PlayRow(it.trackId, it.artistKey, it.startedAtMs, it.listenedMs, it.durationMs, it.origin, it.restarted)
         }
-        val (songWeight, affinity) = weigh(plays, liked.map { it.id to primaryArtist(it) }, now)
+        val (songWeight, weighed) = weigh(plays, liked.map { it.id to primaryArtist(it) }, now)
+        val marked = nopes()
+        val affinity = nopeAffinity(weighed, marked.map { (id, n) -> id to n.second })
         val known = dao.tasteSongs().associate { it.id to it.toDomain() }
         val session = plays.filter { now - it.startedAtMs <= 3_600_000L }.sortedByDescending { it.startedAtMs }
             .map { it.trackId }.distinct().mapNotNull { known[it] }
@@ -127,6 +134,7 @@ class LibraryRepository(private val dao: MeroDao, private val useV2: () -> Boole
             songWeight = songWeight,
             knownSongs = known,
             session = session,
+            nope = marked.keys,
             recentIds = recentlyPlayed.first().take(RECENT_WINDOW).mapTo(HashSet()) { it.id },
             skips = skipped.associate { it.id to it.skipCount },
             artistSkips = artistSkips,

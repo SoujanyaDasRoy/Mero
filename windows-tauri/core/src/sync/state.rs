@@ -104,6 +104,9 @@ impl LibraryState {
             let rows: Vec<Value> = plays.iter().map(|p| json!([p.track_id, p.artist_key, p.started_at_ms, p.listened_ms, p.duration_ms, p.origin, p.restarted])).collect();
             items.push(SyncItem::new("plays", format!("{device}\n{day}"), Some(&Value::Array(rows))));
         }
+        for (id, at, artist) in l.nopes() {
+            items.push(SyncItem::new("nope", id, Some(&json!({ "at": at, "a": artist }))));
+        }
         for k in SYNCED_PREFS {
             if let Ok(Some(v)) = l.pref(k) {
                 items.push(SyncItem::new("pref", k, Some(&v)));
@@ -181,6 +184,8 @@ impl LibraryState {
             }),
             ("plays", _) => self.apply_plays(item, v.as_ref(), device),
             ("pref", _) => l.put_pref(&item.key, v.as_ref()),
+            ("nope", None) => l.set_nope(&item.key, None),
+            ("nope", Some(o)) => l.set_nope(&item.key, Some((o["a"].as_str().unwrap_or_default(), o["at"].as_i64().unwrap_or_else(now_ms)))),
             _ => Ok(()), // "dl": a download chosen on another device is fetched only by an explicit click
         };
     }
@@ -225,5 +230,24 @@ impl LibraryState {
         if let Some(old) = self.library.playlist(playlist).ok().flatten().and_then(|p| p.cover_path) {
             let _ = std::fs::remove_file(old);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn not_interested_travels_as_a_nope_item() {
+        let a = LibraryState { library: Arc::new(Library::in_memory().unwrap()), covers: std::env::temp_dir() };
+        a.library.set_nope("dQw4w9WgXcQ", Some(("rick astley", 1_000))).unwrap();
+        let item = a.snapshot("pc", 2_000).into_iter().find(|i| i.kind == "nope").expect("a nope item");
+        assert_eq!((item.key.as_str(), item.value.as_deref()), ("dQw4w9WgXcQ", Some(r#"{"at":1000,"a":"rick astley"}"#)));
+
+        let b = LibraryState { library: Arc::new(Library::in_memory().unwrap()), covers: std::env::temp_dir() };
+        b.apply(&item, "phone");
+        assert_eq!(b.library.nopes(), vec![("dQw4w9WgXcQ".to_owned(), 1_000, "rick astley".to_owned())]);
+        b.apply(&SyncItem { value: None, ..item }, "phone");
+        assert!(b.library.nopes().is_empty());
     }
 }

@@ -3152,6 +3152,15 @@ private fun MeroContent(
                     scope.launch { com.mero.ui.components.shareSong(context, song) }
                 },
                 onClose = { menuSong = null },
+                onNotInterested = if (song.origin == com.mero.domain.Origin.AUTO_QUEUE || song.origin == com.mero.domain.Origin.MIX) {
+                    {
+                        com.mero.data.Nopes.mark(container.settings, song.id, com.mero.data.primaryArtist(song), System.currentTimeMillis())
+                        if (current?.id == song.id) connection.controller?.seekToNext()
+                        say("Mero won't suggest this again")
+                    }
+                } else {
+                    null
+                },
                 onRemoveFromPlaylist = menuFrom?.let { playlistId ->
                     {
                         val name = playlistName(playlistId)

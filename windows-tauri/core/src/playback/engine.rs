@@ -46,6 +46,8 @@ pub struct PlayerState {
 pub struct QueueState {
     pub songs: Vec<Song>,
     pub index: Option<usize>,
+    /// The songs Mero added (autoplay or a mix), which can be marked "not interested".
+    pub suggested: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,7 +150,8 @@ impl<S: AudioSource + 'static> Engine<S> {
 
     pub fn queue(&self) -> QueueState {
         let i = self.lock();
-        QueueState { songs: i.queue.items().to_vec(), index: i.queue.index() }
+        let suggested = i.origins.iter().filter(|(_, o)| matches!(o, Origin::AutoQueue | Origin::Mix)).map(|(id, _)| id.clone()).collect();
+        QueueState { songs: i.queue.items().to_vec(), index: i.queue.index(), suggested }
     }
 
     /// True when the last song of the queue is playing and nothing will follow it: time to find more like it.

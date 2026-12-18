@@ -67,6 +67,8 @@ export interface PlayerState {
 export interface QueueState {
   songs: Song[];
   index: number | null;
+  /** Songs Mero added (autoplay, a mix): these can be marked "not interested". */
+  suggested: string[];
 }
 
 export interface PlaylistCard {
@@ -145,6 +147,7 @@ export const api = {
   library: () => call<Overview>("library"),
   songs: (source: Source) => call<Song[]>("songs", { source }),
   toggleLike: (song: Song) => call<boolean>("toggle_like", { song }),
+  notInterested: (song: Song) => call<void>("not_interested", { song }),
   createPlaylist: (name: string, songs: Song[] = []) => call<string>("create_playlist", { name, songs }),
   renamePlaylist: (id: string, name: string) => call<void>("rename_playlist", { id, name }),
   describePlaylist: (id: string, text: string) => call<void>("describe_playlist", { id, text }),

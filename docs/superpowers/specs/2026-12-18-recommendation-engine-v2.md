@@ -38,6 +38,8 @@ listener. Both apps (Android and the Rust Windows app) must recommend the same w
   is lowered by its similarity to songs already picked (same artist 1.0, a shared credited artist 0.5).
 - **Some exploration.** 15% of a mix's slots (every 7th, from slot 4) go to the best-ranked songs by artists the person
   has never played. No randomness: the same candidates give the same mix, and the daily seeds already change it each day.
+- **Not interested.** On a song Mero chose (autoplay or a mix), "Not interested" removes it from every future suggestion
+  and lowers its artist by 1.0. It syncs as a `nope` item (docs/sync-format.md).
 - **Mixes by taste cluster.** Seeds are grouped by how much their radios overlap (two seeds whose radios share 3+ songs are
   in one group). The four biggest groups become "Daily Mix 1..4", each named by its two top artists; then "Discover"
   (new to the person, close to their taste) as today.
@@ -64,3 +66,8 @@ Replay: `cd windows-tauri/core && cargo run --example replay -- <copy of library
   plays; 6 likes. The phone holds the real history. It reaches this PC's library once the PC is signed in to the phone's
   Mero ID (sync carries `plays`), and the replay can then score it. Until then each change is held by the shared vectors
   and unit tests, not by the replay.
+- **2026-12-18, v2 complete (Tasks 1-7) on the same library copy:** `days 28  chosen 0  hits 0  hit rate@50 0.000  auto-queue skip share 0.000  pool 6 radios`. Still nothing to score, for the
+  same reason. What holds v2 to the spec today: 7 shared vector files (play weights, taste, versions, seeds, missing
+  artists, re-ranking, clusters, not interested) passed by both apps, plus unit tests. Run the replay again once this PC
+  is signed in to the phone's Mero ID and its play history has synced.
+

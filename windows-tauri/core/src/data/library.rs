@@ -106,6 +106,8 @@ const SONG: &str = "s.id, s.title, s.artist, s.album, s.duration_sec, s.thumbnai
 const PLAYLIST: &str = "id, name, description, created_at, cover_path, group_code, group_seq";
 const PLAY: &str = "track_id, artist_key, started_at_ms, listened_ms, duration_ms, origin, restarted, device";
 pub const UNAVAILABLE: &str = "Unavailable song";
+/// The settings key holding songs marked "not interested".
+const NOPE: &str = "nope";
 
 fn song(r: &Row) -> Result<Song> {
     Ok(Song { id: r.get(0)?, title: r.get(1)?, artist: r.get(2)?, album: r.get(3)?, duration_sec: r.get(4)?, thumbnail_url: r.get(5)? })
@@ -522,6 +524,27 @@ impl Library {
             None => c.execute("DELETE FROM settings WHERE key = ?1", [key]),
         }
         .map(drop)
+    }
+
+    /// Songs marked "not interested" (spec v2): (video id, when, artist key), by id.
+    pub fn nopes(&self) -> Vec<(String, i64, String)> {
+        let Ok(Some(Value::Object(map))) = self.pref(NOPE) else { return Vec::new() };
+        let mut out: Vec<(String, i64, String)> = map.iter().map(|(id, v)| (id.clone(), v["at"].as_i64().unwrap_or(0), v["a"].as_str().unwrap_or_default().to_owned())).collect();
+        out.sort();
+        out
+    }
+
+    /// Marks a song not interested, as (artist key, when), or clears the mark with None.
+    pub fn set_nope(&self, id: &str, mark: Option<(&str, i64)>) -> Result<()> {
+        let mut map = match self.pref(NOPE)? {
+            Some(Value::Object(m)) => m,
+            _ => serde_json::Map::new(),
+        };
+        match mark {
+            Some((artist, at)) => map.insert(id.to_owned(), json!({ "at": at, "a": artist })),
+            None => map.remove(id),
+        };
+        self.put_pref(NOPE, Some(&Value::Object(map)))
     }
 
     pub fn setting(&self, key: &str) -> Option<String> {

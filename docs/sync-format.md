@@ -43,6 +43,7 @@ Plain JSON before sealing: `{"k":kind,"key":key,"v":value|null,"at":epochMillis}
 | `smart` | smartPlaylistId | `{"name","rule","min","artist","created"}` |
 | `plays` | `deviceId + "\n" + dayNumber` (dayNumber = floor(startedAtMs / 86400000)) | array of `[videoId, artistKey, startedAtMs, listenedMs, durationMs, origin, restarted(bool)]`, sorted by start; only the writing device writes its own keys |
 | `pref` | `accent` \| `theme_mode` \| `display_name` \| `lyrics_scale` | `{"t":"b"\|"i"\|"l"\|"f"\|"s","v":…}` |
+| `nope` | videoId | `{"at", "a"}`: when it was marked "not interested", and its artist key (spec v2: never suggested again; the artist counts 1.0 less) |
 
 Playlist ids are `"pl-" + millis(base36) + "-" + 6 random chars`. A group playlist (`group` set) syncs only its
 `pl.meta`; its songs belong to the group's own log. Phone files and podcast episodes are never items.

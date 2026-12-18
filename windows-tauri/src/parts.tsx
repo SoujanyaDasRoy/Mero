@@ -1,6 +1,6 @@
 // The pieces every screen is built from: buttons, covers, cards, shelves, song rows and their menu, the dialog that asks for a name.
 import {
-  CaretLeft, CaretRight, Check, DotsThree, DownloadSimple, Heart, Link, ListPlus, MusicNotes, Play, Plus, Queue, Trash, type Icon,
+  CaretLeft, CaretRight, Check, DotsThree, DownloadSimple, Heart, Link, ListPlus, MusicNotes, Play, Plus, Queue, ThumbsDown, Trash, type Icon,
 } from "@phosphor-icons/react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ContextMenu, DropdownMenu } from "radix-ui";
@@ -8,7 +8,7 @@ import { Component, type CSSProperties, type FormEvent, type ReactNode, createCo
 import { toast } from "sonner";
 import { create } from "zustand";
 import { type Song, api, why } from "./api";
-import { art, clock, useLibrary, usePlayer } from "./state";
+import { art, clock, useLibrary, usePlayer, useQueue } from "./state";
 
 interface IconButtonProps {
   icon: Icon;
@@ -159,7 +159,9 @@ function useSongActions({ song, remove }: MenuProps) {
   const { liked, kept, playlists } = useLibrary();
   const local = song.id.startsWith("local-");
   const own = playlists.filter((p) => p.kind === "playlist" && !p.group);
-  return { liked: liked.has(song.id), kept: kept.has(song.id), local, own, remove };
+  // only songs Mero chose (autoplay, a mix) can be turned down; a song the person picked is theirs
+  const suggested = useQueue((q) => q.suggested.includes(song.id));
+  return { liked: liked.has(song.id), kept: kept.has(song.id), local, own, remove, suggested };
 }
 
 type Parts = typeof DropdownMenu | typeof ContextMenu;
@@ -188,6 +190,7 @@ function MenuItems({ song, remove, of: M }: MenuProps & { of: Parts }) {
         {!a.local && item(a.kept ? Check : DownloadSimple, a.kept ? "Remove download" : "Download", () => void attempt(a.kept ? api.letGo(song.id) : api.keep(song), a.kept ? undefined : `Downloaded ${song.title}`))}
         <M.Separator className="menu-line" />
         {!a.local && item(Link, "Copy link", () => void attempt(navigator.clipboard.writeText(`https://music.youtube.com/watch?v=${song.id}`), "Link copied"))}
+        {a.suggested && item(ThumbsDown, "Not interested", () => void attempt(api.notInterested(song), "Mero won't suggest this again"))}
         {a.remove && item(Trash, a.remove.label, a.remove.run, true)}
       </M.Content>
     </M.Portal>

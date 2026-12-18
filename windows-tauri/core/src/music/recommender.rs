@@ -44,6 +44,8 @@ pub struct Taste {
     pub known: HashMap<String, Song>,
     /// Songs played in the hour before this taste was taken, newest first: what this session is about.
     pub session: Vec<Song>,
+    /// Songs marked "not interested": never suggested again.
+    pub nope: HashSet<String>,
     pub recent: HashSet<String>,
     pub skips: HashMap<String, u32>,
     pub artist_skips: HashMap<String, u32>,
@@ -195,6 +197,13 @@ pub fn rerank(scored: &[(Song, f64)], known_artists: &HashSet<String>, len: usiz
     out
 }
 
+/// Each song marked "not interested" lowers its artist's affinity by 1.0 (spec v2). Nopes are (song id, artist key).
+pub fn nope_affinity(affinity: &mut HashMap<String, f64>, nopes: &[(String, String)]) {
+    for (_, artist) in nopes {
+        *affinity.entry(artist.clone()).or_default() -= 1.;
+    }
+}
+
 pub fn skip_rate(skips: u32, plays: u32) -> f64 {
     (skips as f64 / (plays as f64 + 3.)).clamp(0., 1.)
 }
@@ -266,7 +275,7 @@ pub fn blend_radios(radios: &[(f64, Vec<Song>)], taste: &Taste, o: Blend) -> Vec
     }
     let mut scored: Vec<(&Song, f64)> = Vec::new();
     for s in order {
-        if o.exclude.is_some_and(|x| x.contains(&s.id)) {
+        if o.exclude.is_some_and(|x| x.contains(&s.id)) || taste.nope.contains(&s.id) {
             continue;
         }
         let liked = taste.liked.contains(&s.id);
@@ -341,6 +350,9 @@ pub fn taste_at(library: &Library, now: i64, _tau_days: f64, seeds: usize) -> Ta
     let plays: Vec<Play> = library.plays_since(now - 180 * DAY_MS as i64).unwrap_or_default().into_iter().filter(|p| p.started_at_ms < now).collect();
     let likes: Vec<(String, String)> = stats.iter().filter(|s| s.liked).map(|s| (s.song.id.clone(), s.song.artist_key())).collect();
     (t.song_weight, t.artist_affinity) = weigh(&plays, &likes, now);
+    let nopes: Vec<(String, String)> = library.nopes().into_iter().filter(|n| n.1 < now).map(|(id, _, a)| (id, a)).collect();
+    nope_affinity(&mut t.artist_affinity, &nopes);
+    t.nope = nopes.into_iter().map(|n| n.0).collect();
     for s in &stats {
         if s.liked {
             t.liked.insert(s.song.id.clone());
@@ -498,6 +510,12 @@ mod tests {
     fn where_a_song_sits_does_not_depend_on_how_long_the_list_is() {
         let long: Vec<Song> = songs("x y").into_iter().chain((1..=48).map(|i| s(&format!("f{i}")))).collect();
         assert_eq!(blend(&[(1., songs("x y z"))], &Taste::default())[..2], blend(&[(1., long)], &Taste::default())[..2]);
+    }
+
+    #[test]
+    fn a_song_marked_not_interested_never_appears() {
+        let t = Taste { nope: ["y".to_owned()].into(), ..Default::default() };
+        assert_eq!(blend(&[(1., songs("x y z"))], &t), ["x", "z"]);
     }
 
     #[test]

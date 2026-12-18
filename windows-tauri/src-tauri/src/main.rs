@@ -146,6 +146,7 @@ fn main() {
             library::library,
             library::songs,
             library::toggle_like,
+            library::not_interested,
             library::create_playlist,
             library::rename_playlist,
             library::describe_playlist,
