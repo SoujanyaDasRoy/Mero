@@ -1,9 +1,17 @@
-import { ArrowClockwise, MagnifyingGlass, Play } from "@phosphor-icons/react";
+import { ArrowClockwise, MagnifyingGlass, Microphone, Play } from "@phosphor-icons/react";
+import * as events from "@tauri-apps/api/event";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { type SearchItem, api } from "./api";
 import { openPasted } from "./Library";
 import { Cover, attempt } from "./parts";
 import { go, refreshLibrary, useUi } from "./state";
+
+// what Windows' speech recognition reports, as advice (see voice.rs)
+const VOICE_TROUBLE: Record<string, string> = {
+  silence: "Didn't hear anything. Tap the microphone and say the song or artist.",
+  mic: "Mero can't use the microphone. In Windows Settings, Privacy & security, Microphone, let desktop apps use it.",
+};
 
 type Entry = { kind: "words"; text: string } | { kind: "song"; item: SearchItem };
 
@@ -19,6 +27,7 @@ export function SearchBox({ title }: { title: string }) {
   const [songs, setSongs] = useState<SearchItem[]>([]);
   const [at, setAt] = useState(-1);
   const input = useRef<HTMLInputElement>(null);
+  const [listening, setListening] = useState(false);
   const text = words.trim();
 
   // Ctrl+K and the page's own go() turn `searching` on and off; the field follows
@@ -41,8 +50,25 @@ export function SearchBox({ title }: { title: string }) {
   const show = (what: string) => { finish(); go({ page: "search", query: what }); };
   const play = (item: SearchItem) => { finish(); if (item.song) void attempt(api.play([item.song], 0)); };
 
+  /** Tap to speak, tap again (or stop talking) to search for what was heard. */
+  const listen = async () => {
+    if (listening) return void api.stopListening();
+    setListening(true); setWords(""); useUi.setState({ searching: true });
+    const heard = await events.listen<string>("voice-heard", (e) => setWords(e.payload));
+    try {
+      show(await api.listen());
+    } catch (e) {
+      const why = String(e);
+      finish();
+      if (why === "privacy") toast.error("Turn on Online speech recognition in Windows to search by voice.", { action: { label: "Open settings", onClick: () => void api.openSpeechSettings() } });
+      else toast.error(VOICE_TROUBLE[why] ?? why);
+    } finally {
+      heard(); setListening(false);
+    }
+  };
+
   const keys = (e: KeyboardEvent) => {
-    if (e.key === "Escape") { e.stopPropagation(); return finish(); }
+    if (e.key === "Escape") { e.stopPropagation(); if (listening) void api.stopListening(); return finish(); }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       return setAt((a) => Math.min(entries.length - 1, Math.max(-1, a + (e.key === "ArrowDown" ? 1 : -1))));
@@ -57,12 +83,16 @@ export function SearchBox({ title }: { title: string }) {
 
   const open = searching && text.length > 0;
   return (
-    <div className="search-field" data-open={open || undefined} data-on={searching || undefined} onKeyDown={keys}>
+    <div className="search-field" data-open={open || undefined} data-on={searching || undefined} data-listening={listening || undefined} onKeyDown={keys}>
       <MagnifyingGlass size={17} className="mag" />
       {!searching && <span className="here">{title}</span>}
-      <input ref={input} aria-label="Search songs, artists, albums" placeholder={searching ? "Search songs, artists, albums, or paste a YouTube link" : ""}
+      <input ref={input} aria-label="Search songs, artists, albums" placeholder={listening ? "Listening…" : searching ? "Search songs, artists, albums, or paste a YouTube link" : ""}
         value={words} onChange={(e) => setWords(e.currentTarget.value)} onFocus={() => useUi.setState({ searching: true })}
         onBlur={() => useUi.setState({ searching: false })} spellCheck={false} autoComplete="off" />
+      <button className="mic" aria-label={listening ? "Stop listening" : "Search by voice"} title={listening ? "Stop listening" : "Search by voice"}
+        onMouseDown={(e) => e.preventDefault()} onClick={() => void listen()}>
+        <Microphone size={17} weight={listening ? "fill" : "regular"} />
+      </button>
       {!searching && (
         <button className="reload" aria-label="Reload this page" title="Reload this page" onClick={() => { void refreshLibrary(); useUi.setState((u) => ({ reload: u.reload + 1 })); }}>
           <ArrowClockwise size={17} />

@@ -7,6 +7,7 @@ mod library;
 mod media_keys;
 mod social;
 mod sync;
+mod voice;
 mod window;
 
 use std::{path::PathBuf, sync::{Arc, Mutex}, time::Duration};
@@ -138,6 +139,9 @@ fn main() {
             commands::auto_preamp,
             commands::search,
             commands::search_page,
+            voice::listen,
+            voice::stop_listening,
+            voice::open_speech_settings,
             commands::suggest,
             commands::radio,
             commands::artist,

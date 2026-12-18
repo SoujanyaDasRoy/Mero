@@ -138,6 +138,9 @@ export const api = {
   setEq: (on: boolean, gains: number[], preamp: number, preset: string) => call<void>("set_eq", { on, gains, preamp, preset }),
 
   search: (query: string, kind: ItemKind) => call<SearchItem[]>("search", { query, kind }),
+  listen: () => call<string>("listen"),
+  stopListening: () => call<void>("stop_listening"),
+  openSpeechSettings: () => call<void>("open_speech_settings"),
   searchPage: (query: string, kind: ItemKind, continuation: string | null) => call<SearchPage>("search_page", { query, kind, continuation }),
   suggest: (input: string) => call<string[]>("suggest", { input }),
   radio: (videoId: string) => call<Song[]>("radio", { videoId }),

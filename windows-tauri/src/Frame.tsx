@@ -105,13 +105,13 @@ export function Transport({ large }: { large?: boolean }) {
   const Main = status === "loading" ? SpinnerGap : playing ? Pause : Play;
   return (
     <div className={`transport ${large ? "large" : ""}`}>
-      <IconButton icon={Shuffle} label={shuffle ? "Shuffle is on" : "Shuffle is off"} on={shuffle} onClick={() => void api.setShuffle(!shuffle)} />
+      <IconButton icon={Shuffle} size={large ? 20 : 18} label={shuffle ? "Shuffle is on" : "Shuffle is off"} on={shuffle} onClick={() => void api.setShuffle(!shuffle)} />
       <IconButton icon={SkipBack} label="Previous (Ctrl+←)" filled size={24} className="strong" onClick={() => void api.previous()} />
       <button className="play" aria-label={playing ? "Pause" : "Play"} title={`${playing ? "Pause" : "Play"} (Space)`} onClick={() => void api.toggle()}>
         <Main size={large ? 32 : 26} weight={status === "loading" ? "regular" : "fill"} className={status === "loading" ? "spin" : ""} />
       </button>
       <IconButton icon={SkipForward} label="Next (Ctrl+→)" filled size={24} className="strong" onClick={() => void api.next()} />
-      <IconButton icon={repeat === "one" ? RepeatOnce : Repeat} label={repeatLabel} on={repeat !== "off"} onClick={() => void api.setRepeat(after[repeat])} />
+      <IconButton icon={repeat === "one" ? RepeatOnce : Repeat} size={large ? 20 : 18} label={repeatLabel} on={repeat !== "off"} onClick={() => void api.setRepeat(after[repeat])} />
     </div>
   );
 }
@@ -167,11 +167,13 @@ export function PlayerBar({ showQueue }: { showQueue: () => void }) {
           </span>
         </button>
         {status === "failed" && <IconButton icon={ArrowClockwise} label="Try again" onClick={() => void api.retry()} />}
-        {song && status !== "failed" && <><AddButton song={song} /><LikeButton song={song} /></>}
+        {song && status !== "failed" && <span className="bar-actions"><LikeButton song={song} /><AddButton song={song} /></span>}
         <AlongPill />
       </div>
-      <Transport />
-      <Timeline />
+      <div className="bar-center">
+        <Transport />
+        <Timeline />
+      </div>
       <div className="bar-right">
         <IconButton icon={Queue} label="Up next" onClick={showQueue} disabled={!song} />
         <Volume />
