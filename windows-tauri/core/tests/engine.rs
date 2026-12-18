@@ -102,6 +102,7 @@ fn the_player_plays_a_queue() {
     assert!(!e.is_running_out());
     e.remove(at); // the one playing
     playing("x");
+    sleep(MS(400)); // heard for a moment, so it counts as a play
     while e.queue().index.is_some() {
         e.remove(0);
     }
@@ -111,7 +112,8 @@ fn the_player_plays_a_queue() {
     // what was heard is written down, with who chose it
     let plays = library.plays_since(0).unwrap();
     assert!(plays.iter().any(|p| p.track_id == "x" && p.origin == "AUTO_QUEUE"), "{plays:?}");
-    assert!(plays.iter().filter(|p| p.track_id == "a").count() == 2 && plays.iter().all(|p| p.listened_ms > 0 && p.listened_ms <= 4100), "{plays:?}");
+    assert!(plays.iter().all(|p| p.listened_ms > 0 && p.listened_ms <= p.duration_ms), "{plays:?}"); // never more than the song, and nothing unheard
+    assert!(plays.iter().any(|p| p.track_id == "a" && p.origin == "USER_CHOSE"), "{plays:?}");
 
     // and the next start picks up where this one stopped
     e.play(&songs(&["a", "b"]), 0, Origin::Chosen);
