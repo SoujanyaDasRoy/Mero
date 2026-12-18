@@ -298,6 +298,13 @@ impl Library {
 
     // --- playlists ---
 
+    /// `wanted`, or "wanted (2)", "(3)"… when a playlist already has that name.
+    pub fn free_name(&self, wanted: &str) -> Result<String> {
+        let taken: Vec<String> = self.playlists()?.into_iter().map(|p| p.name).collect();
+        let numbered = (2..).map(|n| format!("{wanted} ({n})"));
+        Ok(std::iter::once(wanted.to_owned()).chain(numbered).find(|n| !taken.contains(n)).expect("endless"))
+    }
+
     pub fn create_playlist(&self, name: &str, songs: &[Song]) -> Result<String> {
         // Random as well as timed: two devices making a playlist in the same millisecond must not clash.
         let now = now_ms();
@@ -687,5 +694,14 @@ pub(crate) mod tests {
         for s in l.local().unwrap() {
             assert_eq!(s.id, local_songs::id_for(Path::new(&l.source_path(&s.id).unwrap().unwrap())));
         }
+    }
+
+    #[test]
+    fn a_taken_playlist_name_is_numbered() {
+        let library = Library::in_memory().unwrap();
+        assert_eq!(library.free_name("Road trip").unwrap(), "Road trip");
+        library.create_playlist("Road trip", &[]).unwrap();
+        library.create_playlist("Road trip (2)", &[]).unwrap();
+        assert_eq!(library.free_name("Road trip").unwrap(), "Road trip (3)");
     }
 }
