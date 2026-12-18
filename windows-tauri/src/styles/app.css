@@ -383,6 +383,41 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .devices span { flex: 1; display: grid; }
 .devices i { color: var(--text-2); font-size: 13px; }
 
+/* --- Friends --- */
+
+.badge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; display: grid; place-items: center; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 700; }
+.avatar { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--accent) 22%, var(--surface-3)); color: var(--text); font-weight: 700; position: relative; }
+.avatar[data-live]::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border-radius: 50%; background: #3fb950; box-shadow: 0 0 0 2px var(--surface-2); }
+.listen-banner { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 16px; margin-bottom: 16px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 20%, var(--surface-2)); }
+.listen-banner > svg { color: var(--accent); flex: none; }
+.listen-banner > span { flex: 1; min-width: 0; }
+.listen-banner i { color: var(--text-2); }
+.listen-banner.hosting { background: var(--surface-2); flex-wrap: wrap; }
+.requests { display: grid; gap: 6px; margin-bottom: 8px; }
+.request { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); background: var(--surface-2); }
+.request > span:not(.avatar) { flex: 1; min-width: 0; }
+.request i { color: var(--text-2); }
+.live-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.live-card { display: flex; gap: 14px; padding: 12px; border-radius: 14px; background: var(--surface-2); }
+.live-card .cover { width: 96px; border-radius: 10px; }
+.live-card > div { min-width: 0; flex: 1; display: grid; align-content: start; gap: 1px; }
+.live-card .who { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); margin-bottom: 4px; }
+.live-card .who .avatar { width: 22px; height: 22px; font-size: 11px; }
+.live-card b, .live-card i { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-card i { color: var(--text-2); font-size: 13px; }
+.live-card .list-actions { margin: 8px 0 0; flex-wrap: nowrap; }
+.people { display: grid; gap: 2px; }
+.person { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 10px; }
+.person:hover { background: var(--hover); }
+.person > span:not(.avatar) { flex: 1; min-width: 0; display: grid; }
+.person i { color: var(--text-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person .icon-button { opacity: 0; }
+.person:hover .icon-button, .person .icon-button:focus-visible { opacity: 1; }
+.waiting { margin-top: 10px; color: var(--text-2); }
+.friends .setting-row { margin-bottom: 2px; }
+.field { height: 36px; padding: 0 12px; border: 1px solid var(--outline); border-radius: var(--radius); background: var(--surface-1); color: var(--text); width: 220px; }
+.along-pill { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 13px; background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--text); font-size: 12px; font-weight: 600; }
+
 /* --- narrow windows: icons only, so the page keeps its room --- */
 
 @media (width < 1000px) {

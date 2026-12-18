@@ -5,6 +5,7 @@ mod commands;
 mod home;
 mod library;
 mod media_keys;
+mod social;
 mod sync;
 mod window;
 
@@ -26,6 +27,7 @@ pub struct Mero {
     pub lyrics: LyricsClient,
     pub data: PathBuf,
     pub sync: sync::Sync,
+    pub social: social::Social,
     /// Tells the media keys' overlay what is playing.
     media: Mutex<Option<std::sync::mpsc::Sender<mero_core::playback::engine::PlayerState>>>,
     /// The last song the queue was extended for, so it happens once for each.
@@ -179,6 +181,20 @@ fn main() {
             sync::id_log_out_device,
             sync::id_log_out_others,
             sync::id_recovery_code,
+            social::friends,
+            social::friend_ask,
+            social::friend_accept,
+            social::friend_remove,
+            social::friend_profile,
+            social::listen_ask,
+            social::listen_allow,
+            social::listen_end,
+            social::group_make,
+            social::group_preview,
+            social::group_join,
+            social::group_leave,
+            social::group_sync,
+            social::group_link,
         ])
         .setup(|app| {
             let (data, handle) = (data_folder(), app.handle().clone());
@@ -206,12 +222,14 @@ fn main() {
             }
             let state = mero_core::sync::state::LibraryState { library: library.clone(), covers: data.join("covers") };
             let sync = sync::Sync::new(mero_id_file(&data), state);
-            app.manage(Mero { player, library, sync, yt: InnerTube::new(region()), radio: Radio::default(), lyrics: LyricsClient::default(), data, media: Mutex::new(None), extended_for: Mutex::new(None) });
+            let social = social::Social::new(sync.id.api.site.clone(), library.clone());
+            app.manage(Mero { player, library, sync, social, yt: InnerTube::new(region()), radio: Radio::default(), lyrics: LyricsClient::default(), data, media: Mutex::new(None), extended_for: Mutex::new(None) });
             if let Some(window) = app.get_webview_window("main") {
                 *app.state::<Mero>().media.lock().unwrap() = media_keys::start(app.handle(), &window);
             }
             keep_resume_point(app.handle().clone());
             sync::start(app.handle().clone());
+            social::start(app.handle().clone());
             window::tray(app)?;
             Ok(())
         })

@@ -55,8 +55,9 @@ async fn run(app: &AppHandle) {
     let made = sync.id.store.state() == SyncState::Never;
     let result = if made || sync.id.account().is_some() { sync.id.ensure_and_sync().await } else { Ok(()) };
     sync.running.store(false, std::sync::atomic::Ordering::SeqCst);
-    // ponytail: groups catch up here once group playlists move over
     let _ = result;
+    // group playlists (also those another device of this Mero ID just brought along) catch up with their friends
+    crate::social::sync_groups(app).await;
     let _ = app.emit("sync", ());
     let _ = app.emit("library", ());
 }

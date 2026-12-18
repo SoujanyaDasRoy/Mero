@@ -25,6 +25,8 @@ pub enum Origin {
     AutoQueue,
     /// From a mix Mero made.
     Mix,
+    /// Following a friend's player: their choice, not this listener's.
+    ListenAlong,
 }
 
 impl Origin {
@@ -34,6 +36,7 @@ impl Origin {
             Self::Chosen => "USER_CHOSE",
             Self::AutoQueue => "AUTO_QUEUE",
             Self::Mix => "MIX",
+            Self::ListenAlong => "LISTEN_ALONG",
         }
     }
 }

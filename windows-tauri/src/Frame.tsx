@@ -1,6 +1,6 @@
 // The parts that are always there: the top bar (which is also the window's title bar), the sidebar and the player bar.
 import {
-  ArrowClockwise, ArrowLeft, Books, Plus, CaretUp, GearSix, House, MagnifyingGlass, Minus, Pause, Play, Queue, Repeat, RepeatOnce, Shuffle, SkipBack, SkipForward, SpeakerHigh, SpeakerSlash,
+  ArrowClockwise, ArrowLeft, Books, Headphones, Plus, CaretUp, GearSix, House, MagnifyingGlass, Minus, Pause, Play, Queue, Repeat, RepeatOnce, Shuffle, SkipBack, SkipForward, SpeakerHigh, SpeakerSlash,
   SpinnerGap, Square, UsersThree, X, type Icon,
 } from "@phosphor-icons/react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -8,6 +8,7 @@ import { useRef, useState } from "react";
 import { api } from "./api";
 import markDark from "./assets/mero_mark_dark.png";
 import { Cover, IconButton, LikeButton, Marquee, Slider, newPlaylistWith } from "./parts";
+import { useFriends, useWaiting } from "./Friends";
 import { type Route, back, clock, go, useLibrary, usePlayer, usePosition, useUi } from "./state";
 
 type Page = "home" | "library" | "friends" | "settings";
@@ -47,9 +48,11 @@ const PAGES: [Page, string, Icon][] = [["home", "Home", House], ["library", "Lib
 
 function NavRow({ page, label, icon: Glyph }: { page: Page; label: string; icon: Icon }) {
   const active = useUi((u) => u.history[0].page === page);
+  const waiting = useWaiting();
+  const badge = page === "friends" && waiting > 0;
   return (
     <button className="nav-row" aria-current={active ? "page" : undefined} title={label} onClick={() => go({ page } as Route)}>
-      <span className="nav-icon"><Glyph size={24} /><Glyph size={24} weight="fill" /></span><span className="nav-label">{label}</span>
+      <span className="nav-icon"><Glyph size={24} /><Glyph size={24} weight="fill" /></span><span className="nav-label">{label}</span>{badge && <span className="badge" aria-label={`${waiting} waiting`}>{waiting}</span>}
     </button>
   );
 }
@@ -132,6 +135,13 @@ function Volume() {
   );
 }
 
+/** While listening along, a small reminder of with whom, which opens Friends. */
+function AlongPill() {
+  const f = useFriends((s) => s.overview?.following);
+  if (f?.state !== "on") return null;
+  return <button className="along-pill" onClick={() => go({ page: "friends" })} title="Listening along"><Headphones size={14} weight="fill" />{f.name}</button>;
+}
+
 export function PlayerBar({ showQueue }: { showQueue: () => void }) {
   const { song, status, error } = usePlayer();
   const expand = () => useUi.setState({ nowPlaying: true });
@@ -148,6 +158,7 @@ export function PlayerBar({ showQueue }: { showQueue: () => void }) {
         </button>
         {status === "failed" && <IconButton icon={ArrowClockwise} label="Try again" onClick={() => void api.retry()} />}
         {song && status !== "failed" && <LikeButton song={song} />}
+        <AlongPill />
       </div>
       <Transport />
       <Timeline />

@@ -1,4 +1,3 @@
-import { UsersThree } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { Toaster } from "sonner";
 import { api } from "./api";
@@ -7,9 +6,10 @@ import { PlayerBar, Sidebar, TopBar, WindowButtons } from "./Frame";
 import { Home } from "./Home";
 import { Collection, Library, openPasted } from "./Library";
 import { NowPlaying, type Tab } from "./NowPlaying";
-import { Empty, Guard, QuestionDialog, ScrollRoot } from "./parts";
+import { Guard, QuestionDialog, ScrollRoot } from "./parts";
 import { QuickSearch } from "./QuickSearch";
 import { Equalizer, Settings } from "./Settings";
+import { Friends } from "./Friends";
 import { type Route, back, usePlayer, useSettings, useUi } from "./state";
 
 /** Space plays and pauses (unless typing); Ctrl+arrows skip; Ctrl+K or Ctrl+F searches; Alt+Left goes back; Escape closes what is on top. */
@@ -31,7 +31,7 @@ function useShortcuts() {
     // a YouTube address pasted anywhere but a text field opens it
     const paste = (e: ClipboardEvent) => {
       const text = e.clipboardData?.getData("text") ?? "";
-      if (!(e.target as HTMLElement).matches("input, textarea") && /youtu\.?be/.test(text)) void openPasted(text);
+      if (!(e.target as HTMLElement).matches("input, textarea") && /youtu\.?be|\/[gf]\/[A-Za-z0-9]{8}/.test(text)) void openPasted(text);
     };
     // the mouse's back button
     const mouse = (e: MouseEvent) => { if (e.button === 3) { e.preventDefault(); back(); } };
@@ -63,7 +63,7 @@ function Page({ route }: { route: Route }) {
     case "search": return <Search query={route.query} kind={route.kind} />;
     case "settings": return <Settings />;
     case "equalizer": return <Equalizer />;
-    case "friends": return <><header className="page-head"><h1>Friends</h1></header><Empty icon={UsersThree} title="Friends are on their way to Windows"><p>Sign in with your Mero ID to listen along with friends. This page arrives with sync.</p></Empty></>;
+    case "friends": return <Friends />;
   }
 }
 

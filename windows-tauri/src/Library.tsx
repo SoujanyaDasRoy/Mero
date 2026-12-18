@@ -1,6 +1,6 @@
 // The Library (what the person has kept) and the Collection page (any list of songs: an album, a playlist, Liked songs).
 import {
-  BookmarkSimple, DotsThree, DownloadSimple, FolderOpen, Heart, Image, LinkSimple, ListPlus, MusicNotesPlus, PencilSimple, Play, Plus, Queue, Shuffle, Sparkle, Trash,
+  ArrowsClockwise, BookmarkSimple, DotsThree, SignOut, UsersThree, DownloadSimple, FolderOpen, Heart, Image, LinkSimple, ListPlus, MusicNotesPlus, PencilSimple, Play, Plus, Queue, Shuffle, Sparkle, Trash,
 } from "@phosphor-icons/react";
 import { DropdownMenu } from "radix-ui";
 import { useState } from "react";
@@ -12,9 +12,20 @@ import { toast } from "sonner";
 const TABS: [LibraryTab, string][] = [["playlists", "Playlists"], ["all", "Songs"], ["liked", "Liked"], ["recent", "Recent"], ["most", "Most played"], ["downloads", "Downloads"], ["local", "On this PC"]];
 const COUNT_OF: Partial<Record<LibraryTab, number>> = { all: 0, liked: 1, recent: 2, most: 3, downloads: 4, local: 5 };
 
-/** Opens whatever a pasted YouTube or YouTube Music address leads to. */
+/** Opens whatever a pasted address leads to: a YouTube song or playlist, a friend's group playlist, or a friend link. */
 export async function openPasted(text: string) {
   try {
+    if (/\/f\/[A-Za-z0-9]{8}/.test(text)) {
+      const made = await api.friendAsk(text.trim());
+      return void toast(made ? "You're friends now" : "Friend request sent");
+    }
+    const group = /\/g\/[A-Za-z0-9]{8}/.test(text) ? await api.groupPreview(text.trim()) : null;
+    if (group) {
+      if (!confirm(`Join "${group.name}", a group playlist with ${count(group.count)}? Everyone in it can add and remove songs.`)) return;
+      const id = await api.groupJoin(group.code);
+      toast(`Joined ${group.name}`);
+      return go({ page: "collection", source: { kind: "playlist", id } });
+    }
     const found = await api.openLink(text);
     if (!found) return toast.error("That isn't a YouTube or YouTube Music address.");
     if (found.kind === "song") return void (await api.play([found.song]));
@@ -211,6 +222,13 @@ function CollectionMenu({ songs, own, smart, title }: { songs: Song[]; own?: Pla
           {item(DownloadSimple, busy ? "Downloading…" : "Download all", () => void downloadAll())}
           {own && <>
             <DropdownMenu.Separator className="menu-line" />
+            {own.group
+              ? <>
+                {item(UsersThree, "Copy group link", () => void attempt(api.groupLink(own.id).then(async (l) => { if (l) await navigator.clipboard.writeText(l); }), "Group link copied"))}
+                {item(ArrowsClockwise, "Get friends' changes", () => void attempt(api.groupSync(own.id).then((n) => toast(n ? `${count(n)} arrived` : "Up to date"))))}
+                {item(SignOut, "Leave group", () => { if (confirm(`Leave the group? ${own.name} stays here as your own playlist.`)) void attempt(api.groupLeave(own.id), "Left the group"); })}
+              </>
+              : item(UsersThree, "Share as a group playlist", () => void attempt(api.groupMake(own.id).then((l) => navigator.clipboard.writeText(l)), "Group link copied. Friends who open it can add songs too."))}
             {item(PencilSimple, "Rename", () => void ask("Rename playlist", "Name", own.name).then((n) => { if (n) void attempt(api.renamePlaylist(own.id, n)); }))}
             {item(PencilSimple, "Edit description", () => void ask("Description", "Description", own.description ?? "").then((d) => { if (d !== null) void attempt(api.describePlaylist(own.id, d)); }))}
             {item(Image, "Choose a cover…", () => void attempt(api.chooseCover(own.id)))}
