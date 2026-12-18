@@ -163,6 +163,13 @@ impl Queue {
         self.order.extend(self.order.len()..self.items.len());
     }
 
+    /// Drops everything still to come; what plays and what was heard stay.
+    pub fn clear_upcoming(&mut self) {
+        while let Some(&item) = self.order.get(self.pos + 1) {
+            self.remove(item);
+        }
+    }
+
     /// Removes one; true when it was the current song (whatever is now current should play).
     pub fn remove(&mut self, item: usize) -> bool {
         let Some(place) = self.order.iter().position(|&i| i == item) else { return false };
@@ -364,6 +371,20 @@ mod tests {
         assert!(q.remove(0));
         assert_eq!(q.current(), None);
         assert!(!q.remove(0));
+    }
+
+    #[test]
+    fn clearing_keeps_the_song_playing_and_the_past() {
+        for shuffled in [false, true] {
+            let mut q = playing("a b c d", 0);
+            q.advance(false);
+            q.set_shuffle(shuffled);
+            let current = now(&q).to_owned();
+            q.clear_upcoming();
+            assert_eq!(now(&q), current);
+            assert_eq!(q.peek_next(), None);
+            assert_eq!(q.items().len(), if shuffled { 1 } else { 2 });
+        }
     }
 
     #[test]

@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { type ItemKind, type Lyrics, type Overview, type PlayerState, type QueueState, type Settings, type Source, api } from "./api";
 
 export const usePlayer = create<PlayerState>(() => ({
-  status: "idle", song: null, positionMs: 0, atMs: 0, durationMs: 0, error: null, shuffle: false, repeat: "off", volume: 1,
+  status: "idle", song: null, positionMs: 0, atMs: 0, durationMs: 0, error: null, shuffle: false, repeat: "off", volume: 1, sleepUntilMs: null, sleepAfterTrack: false,
 }));
 
 export const useQueue = create<QueueState>(() => ({ songs: [], index: null, suggested: [] }));

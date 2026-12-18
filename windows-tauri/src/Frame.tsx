@@ -10,6 +10,7 @@ import tile from "./assets/mero_tile.png";
 import { DropdownMenu } from "radix-ui";
 import { toast } from "sonner";
 import { AddButton, Cover, IconButton, LikeButton, Marquee, Slider, SongMenuButton, attempt, goToArtist, newPlaylistWith } from "./parts";
+import { SleepButton } from "./SleepButton";
 import { SearchBox } from "./SearchBox";
 import { useFriends } from "./Friends";
 import { toggleLeft, toggleRight } from "./Panels";
@@ -178,6 +179,7 @@ export function PlayerBar({ showQueue }: { showQueue: () => void }) {
       </div>
       <div className="bar-right">
         <IconButton icon={Queue} label="Up next" onClick={showQueue} disabled={!song} />
+        <SleepButton />
         <Volume />
         <IconButton icon={CaretUp} label="Now Playing" className="bar-expand" onClick={expand} disabled={!song} />
       </div>

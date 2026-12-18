@@ -133,6 +133,8 @@ fn main() {
             commands::play_next,
             commands::add_to_queue,
             commands::jump_to,
+            commands::set_sleep,
+            commands::clear_upcoming,
             commands::remove_from_queue,
             commands::move_in_queue,
             commands::toggle,

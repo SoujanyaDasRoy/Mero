@@ -3,7 +3,8 @@ import { toast } from "sonner";
 import { type FormEvent, type UIEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Lyrics, type Song, api } from "./api";
 import { Timeline, Transport } from "./Frame";
-import { goToArtist, AddButton, Cover, Failed, Guard, IconButton, LikeButton, Marquee, SongMenuButton, SongRow } from "./parts";
+import { attempt, newPlaylistWith, goToArtist, AddButton, Cover, Failed, Guard, IconButton, LikeButton, Marquee, SongMenuButton, SongRow } from "./parts";
+import { SleepButton } from "./SleepButton";
 import { art, currentLine, usePlayer, usePosition, useQueue, useUi } from "./state";
 
 export type Tab = "lyrics" | "queue" | "related";
@@ -137,6 +138,12 @@ function QueueTab() {
   };
   return (
     <div className="list" ref={list}>
+      {songs.length > 0 && (
+        <div className="queue-tools">
+          <button className="text-button" onClick={() => void newPlaylistWith(songs, "")}>Save as playlist</button>
+          <button className="text-button" disabled={index === null || index >= songs.length - 1} onClick={() => void attempt(api.clearUpcoming(), "Cleared what was up next")}>Clear</button>
+        </div>
+      )}
       {songs.map((song, i) => (
         <div
           key={`${song.id}-${i}`} className="queue-row" draggable data-dragged={dragged === i || undefined}
@@ -197,6 +204,7 @@ export function NowPlaying({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void
           <AddButton song={song} size={24} />
           <LikeButton song={song} size={24} />
           <SongMenuButton song={song} />
+          <SleepButton />
         </div>
         <Timeline stacked />
         <Transport large />

@@ -11,7 +11,7 @@ use std::{
 use serde::Serialize;
 use tokio::{runtime::Handle, task::{JoinHandle, spawn_blocking}};
 
-use super::{decode::{DecodeError, Decoder}, equalizer::EqSettings, output::{Output, OutputEvent}, queue::{Queue, Repeat, Step}, recorder::{Origin, Recorder}, resume::Resume};
+use super::{decode::{DecodeError, Decoder}, equalizer::EqSettings, output::{Output, OutputEvent}, queue::{Queue, Repeat, Step}, recorder::{Origin, Recorder}, resume::Resume, sleep::SleepTimer};
 use crate::data::{library::Library, local_songs};
 use crate::music::{audio_cache::AudioCache, fetch::{AudioSource, FetchError}, models::Song};
 
@@ -40,6 +40,9 @@ pub struct PlayerState {
     pub shuffle: bool,
     pub repeat: Repeat,
     pub volume: f32,
+    /// The sleep timer: the wall-clock time it pauses at, or that it stops when this song ends.
+    pub sleep_until_ms: Option<u64>,
+    pub sleep_after_track: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -73,6 +76,13 @@ struct Inner {
     loading: Option<JoinHandle<()>>,
     /// A head start on the next song, and which.
     warming: Option<(String, JoinHandle<()>)>,
+    sleep: SleepTimer,
+    /// Watches the clock while the sleep timer counts down.
+    watching: Option<JoinHandle<()>>,
+}
+
+fn wall_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
 }
 
 /// Cheap to clone: every clone is the same player.
@@ -118,7 +128,7 @@ impl<S> Clone for Engine<S> {
 impl<S: AudioSource + 'static> Engine<S> {
     /// `on_change` is called after every change, on whatever thread made it and never while the player is held.
     pub fn new(cache: AudioCache<S>, library: Arc<Library>, runtime: Handle, on_change: impl Fn(Change) + Send + Sync + 'static) -> Self {
-        let inner = Inner { queue: Queue::default(), status: Status::Idle, error: None, output: None, eq: EqSettings::default(), volume: 1., recorder: Recorder::new(library.clone()), origins: HashMap::new(), resume: None, turn: 0, loading: None, warming: None };
+        let inner = Inner { queue: Queue::default(), status: Status::Idle, error: None, output: None, eq: EqSettings::default(), volume: 1., recorder: Recorder::new(library.clone()), origins: HashMap::new(), resume: None, turn: 0, loading: None, warming: None, sleep: SleepTimer::default(), watching: None };
         Self(Arc::new(Shared { inner: Mutex::new(inner), library, cache, runtime, on_change: Box::new(on_change) }))
     }
 
@@ -137,7 +147,7 @@ impl<S: AudioSource + 'static> Engine<S> {
         PlayerState {
             status: i.status,
             position_ms: ms(i.position()),
-            at_ms: ms(SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default()),
+            at_ms: wall_ms(),
             // what the file says, or until it is open what the list said
             duration_ms: i.output.as_ref().map(|o| ms(o.duration())).filter(|d| *d > 0).or(song.as_ref().map(|s| s.duration_sec as u64 * 1000)).unwrap_or(0),
             song,
@@ -145,6 +155,8 @@ impl<S: AudioSource + 'static> Engine<S> {
             shuffle: i.queue.shuffle(),
             repeat: i.queue.repeat,
             volume: i.volume,
+            sleep_until_ms: i.sleep.until_ms(),
+            sleep_after_track: i.sleep.after_track(),
         }
     }
 
@@ -252,6 +264,12 @@ impl<S: AudioSource + 'static> Engine<S> {
         self.warm_next();
     }
 
+    /// Drops what is still to come.
+    pub fn clear_upcoming(&self) {
+        self.lock().queue.clear_upcoming();
+        self.tell(&[Change::Queue]);
+    }
+
     pub fn set_repeat(&self, repeat: Repeat) {
         self.lock().queue.repeat = repeat;
         self.tell(&[Change::Player]);
@@ -342,6 +360,14 @@ impl<S: AudioSource + 'static> Engine<S> {
             return;
         }
         match event {
+            OutputEvent::Ended if i.sleep.track_ended() => {
+                // asleep: the next song waits, not playing, for Play
+                i.close_song();
+                i.queue.advance(true);
+                i.status = Status::Idle;
+                drop(i);
+                self.tell(&[Change::Queue, Change::Player]);
+            }
             OutputEvent::Ended => {
                 drop(i);
                 self.advance(true);
@@ -458,6 +484,37 @@ impl<S: AudioSource + 'static> Engine<S> {
     /// Mero is closing: the play under way is written down.
     pub fn close(&self) {
         self.lock().close_song();
+    }
+
+    /// Pause after `minutes`, or at the end of this song; neither cancels the timer.
+    pub fn set_sleep(&self, minutes: Option<u32>, after_track: bool) {
+        let mut i = self.lock();
+        if let Some(old) = i.watching.take() {
+            old.abort();
+        }
+        match minutes {
+            Some(m) => {
+                i.sleep.start(m, wall_ms());
+                let this = self.clone();
+                // the wall clock, looked at each second: a PC that slept through the deadline pauses on waking
+                i.watching = Some(self.0.runtime.spawn(async move {
+                    loop {
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                        let mut i = this.lock();
+                        // a song still loading would start after the pause, so wait for it
+                        if i.status != Status::Loading && i.sleep.tick(wall_ms()) {
+                            drop(i);
+                            this.pause();
+                            return this.tell(&[Change::Player]);
+                        }
+                    }
+                }));
+            }
+            None if after_track => i.sleep.stop_after_track(),
+            None => i.sleep.cancel(),
+        }
+        drop(i);
+        self.tell(&[Change::Player]);
     }
 
     pub fn set_volume(&self, volume: f32) {

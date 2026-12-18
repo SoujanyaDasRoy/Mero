@@ -65,6 +65,8 @@ export interface PlayerState {
   shuffle: boolean;
   repeat: Repeat;
   volume: number;
+  sleepUntilMs: number | null;
+  sleepAfterTrack: boolean;
 }
 
 export interface QueueState {
@@ -137,6 +139,8 @@ export const api = {
   setVolume: (volume: number) => call<void>("set_volume", { volume }),
   setShuffle: (on: boolean) => call<void>("set_shuffle", { on }),
   setRepeat: (repeat: Repeat) => call<void>("set_repeat", { repeat }),
+  setSleep: (minutes: number | null, afterTrack: boolean) => call<void>("set_sleep", { minutes, afterTrack }),
+  clearUpcoming: () => call<void>("clear_upcoming"),
   autoPreamp: (gains: number[]) => call<number>("auto_preamp", { gains }),
   setEq: (on: boolean, gains: number[], preamp: number, preset: string) => call<void>("set_eq", { on, gains, preamp, preset }),
 

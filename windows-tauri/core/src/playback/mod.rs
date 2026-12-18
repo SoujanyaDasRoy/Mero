@@ -6,3 +6,4 @@ pub mod output;
 pub mod queue;
 pub mod recorder;
 pub mod resume;
+pub mod sleep;

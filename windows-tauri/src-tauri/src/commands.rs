@@ -116,6 +116,16 @@ pub fn set_volume(mero: App, volume: f32) {
 }
 
 #[tauri::command]
+pub fn set_sleep(mero: App, minutes: Option<u32>, after_track: bool) {
+    mero.player.set_sleep(minutes.filter(|m| (1..=24 * 60).contains(m)), after_track);
+}
+
+#[tauri::command]
+pub fn clear_upcoming(mero: App) {
+    mero.player.clear_upcoming();
+}
+
+#[tauri::command]
 pub fn set_shuffle(mero: App, on: bool) {
     mero.player.set_shuffle(on);
 }
