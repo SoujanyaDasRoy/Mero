@@ -67,7 +67,7 @@ Replay: `cd windows-tauri/core && cargo run --example replay -- <copy of library
   Mero ID (sync carries `plays`), and the replay can then score it. Until then each change is held by the shared vectors
   and unit tests, not by the replay.
 - **2026-12-18, v2 complete (Tasks 1-7) on the same library copy:** `days 28  chosen 0  hits 0  hit rate@50 0.000  auto-queue skip share 0.000  pool 6 radios`. Still nothing to score, for the
-  same reason. What holds v2 to the spec today: 7 shared vector files (play weights, taste, versions, seeds, missing
+  same reason. What holds v2 to the spec today: 8 shared vector files (play weights, taste, versions, seeds, missing
   artists, re-ranking, clusters, not interested) passed by both apps, plus unit tests. Run the replay again once this PC
   is signed in to the phone's Mero ID and its play history has synced.
 

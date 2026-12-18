@@ -52,6 +52,17 @@ class RecommenderTest {
     }
 
     @Test
+    fun `reranking a full pool is quick`() {
+        // twelve radios of fifty: the most a mix asks it to order
+        val scored = (0 until 600).map { i -> Song(id = "$i", title = "T$i", artist = "Artist ${i % 90}, Guest ${i % 7}") to 1.0 - i / 600.0 }
+        rerank(scored, emptySet(), 40) // warm the JIT
+        val started = System.nanoTime()
+        assertEquals(40, rerank(scored, emptySet(), 40).size)
+        val ms = (System.nanoTime() - started) / 1_000_000
+        assertTrue("took $ms ms", ms < 50)
+    }
+
+    @Test
     fun `a song marked not interested never appears`() {
         val list = listOf(song("x"), song("y"), song("z"))
         assertEquals(listOf("x", "z"), blendRadios(listOf(1.0 to list), Taste(nope = setOf("y")), nowMs = now).map { it.id })

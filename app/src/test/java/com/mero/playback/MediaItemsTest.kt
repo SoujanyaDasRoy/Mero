@@ -30,6 +30,14 @@ class MediaItemsTest {
     }
 
     @Test
+    fun `a queued suggestion keeps its origin when the library already knows the song`() {
+        val item = mediaItemFor(song.copy(origin = com.mero.domain.Origin.AUTO_QUEUE))
+        val known = mapOf(song.id to song) // the library's copy: no origin of its own
+        assertEquals(com.mero.domain.Origin.AUTO_QUEUE, queuedSong(item, known).origin)
+        assertEquals("Kesariya", queuedSong(item, known).title)
+    }
+
+    @Test
     fun `rejects a uri that is not a mero uri`() {
         assertThrows(IllegalArgumentException::class.java) {
             videoIdFrom(Uri.parse("https://example.com/abc123"))

@@ -161,41 +161,62 @@ fn credits(s: &Song) -> Vec<String> {
     parts.into_iter().map(|p| p.trim().trim_start_matches('.').trim().to_owned()).filter(|p| !p.is_empty()).collect()
 }
 
-/// 1.0 for the same artist, 0.5 for a shared credited artist, else 0.
-fn similarity(a: &Song, b: &Song) -> f64 {
-    if a.artist_key() == b.artist_key() {
-        1.
-    } else if credits(a).iter().any(|c| credits(b).contains(c)) {
-        0.5
-    } else {
-        0.
+/// A candidate's artist key and credits, worked out once.
+struct Who {
+    key: String,
+    credits: Vec<String>,
+}
+
+impl Who {
+    fn of(s: &Song) -> Self {
+        Self { key: s.artist_key(), credits: credits(s) }
+    }
+
+    /// 1.0 for the same artist, 0.5 for a shared credited artist, else 0.
+    fn similarity(&self, other: &Who) -> f64 {
+        if self.key == other.key {
+            1.
+        } else if self.credits.iter().any(|c| other.credits.contains(c)) {
+            0.5
+        } else {
+            0.
+        }
     }
 }
 
 /// The final order (spec v2): maximal marginal relevance, λ = 0.75, so a song close to those already picked waits; and every
 /// 7th slot from the 4th goes to the best-ranked song by an artist not in `known_artists` (exploration). `scored` is in score
-/// order; ties keep it.
+/// order; ties keep it. Each candidate's closeness to the picked songs is kept up to date as songs are picked, so the cost is
+/// one comparison per candidate per pick.
 pub fn rerank(scored: &[(Song, f64)], known_artists: &HashSet<String>, len: usize) -> Vec<Song> {
-    let mut left: Vec<&(Song, f64)> = scored.iter().collect();
+    let who: Vec<Who> = scored.iter().map(|(s, _)| Who::of(s)).collect();
+    let mut left: Vec<usize> = (0..scored.len()).collect();
+    let mut closest = vec![0f64; scored.len()];
     let mut out: Vec<Song> = Vec::new();
     while out.len() < len && !left.is_empty() {
         let slot = out.len() + 1;
         let explore = slot >= 4 && (slot - 4).is_multiple_of(7);
-        let new_artist = explore.then(|| left.iter().position(|(s, _)| !known_artists.contains(&s.artist_key()))).flatten();
+        let new_artist = explore.then(|| left.iter().position(|&i| !known_artists.contains(&who[i].key))).flatten();
         let pick = new_artist.unwrap_or_else(|| {
-            let value = |(s, score): &(Song, f64)| MMR_LAMBDA * score - (1. - MMR_LAMBDA) * out.iter().map(|o| similarity(s, o)).fold(0., f64::max);
+            let value = |i: usize| MMR_LAMBDA * scored[i].1 - (1. - MMR_LAMBDA) * closest[i];
             let mut best = 0;
-            for i in 1..left.len() {
-                if value(left[i]) > value(left[best]) {
-                    best = i;
+            for p in 1..left.len() {
+                if value(left[p]) > value(left[best]) {
+                    best = p;
                 }
             }
             best
         });
-        out.push(left.remove(pick).0.clone());
+        let chosen = left.remove(pick);
+        for &i in &left {
+            closest[i] = closest[i].max(who[i].similarity(&who[chosen]));
+        }
+        out.push(scored[chosen].0.clone());
     }
     out
 }
+
+
 
 /// Each song marked "not interested" lowers its artist's affinity by 1.0 (spec v2). Nopes are (song id, artist key).
 pub fn nope_affinity(affinity: &mut HashMap<String, f64>, nopes: &[(String, String)]) {
@@ -510,6 +531,15 @@ mod tests {
     fn where_a_song_sits_does_not_depend_on_how_long_the_list_is() {
         let long: Vec<Song> = songs("x y").into_iter().chain((1..=48).map(|i| s(&format!("f{i}")))).collect();
         assert_eq!(blend(&[(1., songs("x y z"))], &Taste::default())[..2], blend(&[(1., long)], &Taste::default())[..2]);
+    }
+
+    #[test]
+    fn reranking_a_full_pool_is_quick() {
+        // twelve radios of fifty: the most a mix asks it to order
+        let scored: Vec<(Song, f64)> = (0..600).map(|i| (with_artist(&i.to_string(), &format!("Artist {}, Guest {}", i % 90, i % 7)), 1. - i as f64 / 600.)).collect();
+        let started = std::time::Instant::now();
+        assert_eq!(rerank(&scored, &HashSet::new(), 40).len(), 40);
+        assert!(started.elapsed() < std::time::Duration::from_millis(60), "took {:?}", started.elapsed());
     }
 
     #[test]

@@ -868,7 +868,7 @@ private fun MeroContent(
                 if (item == null) return
                 markInteraction()
                 val id = item.mediaId
-                current = songsById[id] ?: com.mero.playback.songFrom(item)
+                current = com.mero.playback.queuedSong(item, songsById)
                 position.intValue = 0
                 playerDuration.intValue = 0
                 // Moving to the next track changes what is "next" without
@@ -3155,6 +3155,12 @@ private fun MeroContent(
                 onNotInterested = if (song.origin == com.mero.domain.Origin.AUTO_QUEUE || song.origin == com.mero.domain.Origin.MIX) {
                     {
                         com.mero.data.Nopes.mark(container.settings, song.id, com.mero.data.primaryArtist(song), System.currentTimeMillis())
+                        // Out of what is still to come, and skipped if it is playing.
+                        connection.controller?.let { c ->
+                            for (i in c.mediaItemCount - 1 downTo c.currentMediaItemIndex + 1) {
+                                if (c.getMediaItemAt(i).mediaId == song.id) c.removeMediaItem(i)
+                            }
+                        }
                         if (current?.id == song.id) connection.controller?.seekToNext()
                         say("Mero won't suggest this again")
                     }
@@ -3345,7 +3351,7 @@ private fun upcomingFrom(
         // songFrom keeps a podcast's or local file's address: this list is
         // saved as the queue, and a song rebuilt without it would be stored
         // as if it were a YouTube id.
-        add(known[item.mediaId] ?: com.mero.playback.songFrom(item))
+        add(com.mero.playback.queuedSong(item, known))
     }
 }
 

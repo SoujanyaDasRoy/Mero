@@ -60,6 +60,12 @@ fun songFrom(item: MediaItem): Song {
     )
 }
 
+/**
+ * A queued item as the UI shows it: the library's copy when there is one (it has the details), but always with the item's
+ * own origin, which the library does not know. "Not interested" is offered only on songs Mero queued.
+ */
+fun queuedSong(item: MediaItem, known: Map<String, Song>): Song = (known[item.mediaId] ?: songFrom(item)).copy(origin = originOf(item))
+
 /** Who queued this item; a song queued by something that predates origins was picked. */
 fun originOf(item: MediaItem): Origin = Origin.from(item.mediaMetadata.extras?.getString(EXTRA_ORIGIN))
 

@@ -105,32 +105,43 @@ private fun credits(s: Song): List<String> {
     return parts.map { it.trim().trimStart('.').trim() }.filter { it.isNotEmpty() }
 }
 
-/** 1.0 for the same artist, 0.5 for a shared credited artist, else 0. */
-private fun similarity(a: Song, b: Song): Double = when {
-    primaryArtist(a) == primaryArtist(b) -> 1.0
-    credits(a).any { it in credits(b) } -> 0.5
-    else -> 0.0
+/** A candidate's artist key and credits, worked out once. */
+private class Who(song: Song) {
+    val key = primaryArtist(song)
+    val credits = credits(song)
+
+    /** 1.0 for the same artist, 0.5 for a shared credited artist, else 0. */
+    fun similarity(other: Who): Double = when {
+        key == other.key -> 1.0
+        credits.any { it in other.credits } -> 0.5
+        else -> 0.0
+    }
 }
 
 /**
  * The final order (spec v2): maximal marginal relevance, λ = 0.75, so a song close to those already picked waits; and every
  * 7th slot from the 4th goes to the best-ranked song by an artist not in [knownArtists] (exploration). [scored] is in score
- * order; ties keep it. Same as the Windows app: rerank.json.
+ * order; ties keep it. Each candidate's closeness to the picked songs is kept up to date as songs are picked, so the cost
+ * is one comparison per candidate per pick. Same as the Windows app: rerank.json.
  */
 fun rerank(scored: List<Pair<Song, Double>>, knownArtists: Set<String>, len: Int): List<Song> {
-    val left = scored.toMutableList()
+    val who = scored.map { Who(it.first) }
+    val left = scored.indices.toMutableList()
+    val closest = DoubleArray(scored.size)
     val out = ArrayList<Song>()
     while (out.size < len && left.isNotEmpty()) {
         val slot = out.size + 1
         val explore = slot >= 4 && (slot - 4) % 7 == 0
-        val newArtist = if (explore) left.indexOfFirst { primaryArtist(it.first) !in knownArtists }.takeIf { it >= 0 } else null
+        val newArtist = if (explore) left.indexOfFirst { who[it].key !in knownArtists }.takeIf { it >= 0 } else null
         val pick = newArtist ?: run {
-            fun value(p: Pair<Song, Double>) = MMR_LAMBDA * p.second - (1 - MMR_LAMBDA) * (out.maxOfOrNull { similarity(p.first, it) } ?: 0.0)
+            fun value(i: Int) = MMR_LAMBDA * scored[i].second - (1 - MMR_LAMBDA) * closest[i]
             var best = 0
-            for (i in 1 until left.size) if (value(left[i]) > value(left[best])) best = i
+            for (p in 1 until left.size) if (value(left[p]) > value(left[best])) best = p
             best
         }
-        out += left.removeAt(pick).first
+        val chosen = left.removeAt(pick)
+        for (i in left) closest[i] = maxOf(closest[i], who[i].similarity(who[chosen]))
+        out += scored[chosen].first
     }
     return out
 }

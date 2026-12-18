@@ -121,10 +121,18 @@ pub fn toggle_like(app: AppHandle, mero: App, song: Song) -> Answer<bool> {
     Ok(liked)
 }
 
-/// "Not interested": never suggested again, and its artist a little less (spec v2). Skips it when it is playing.
+/// "Not interested": never suggested again, and its artist a little less (spec v2). Taken out of what is still to come in
+/// the queue, and skipped when it is playing.
 #[tauri::command]
 pub fn not_interested(app: AppHandle, mero: App, song: Song) -> Answer<()> {
     mero.library.set_nope(&song.id, Some((&song.artist_key(), mero_core::data::library::now_ms()))).map_err(disk)?;
+    // out of what is still to come, and skipped if it is playing
+    let q = mero.player.queue();
+    let from = q.index.map_or(0, |i| i + 1);
+    let later: Vec<usize> = (from..q.songs.len()).filter(|&i| q.songs[i].id == song.id).collect();
+    for i in later.into_iter().rev() {
+        mero.player.remove(i);
+    }
     if mero.player.state().song.is_some_and(|s| s.id == song.id) {
         mero.player.next();
     }
