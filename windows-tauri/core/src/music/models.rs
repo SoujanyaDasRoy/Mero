@@ -32,7 +32,7 @@ pub enum ItemKind {
 }
 
 /// One row of any list: a song, album, artist or playlist, with the id its page opens with.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchItem {
     pub kind: ItemKind,
@@ -43,7 +43,7 @@ pub struct SearchItem {
     pub song: Option<Song>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Shelf {
     pub title: String,
     pub items: Vec<SearchItem>,

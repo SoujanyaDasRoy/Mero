@@ -2,28 +2,41 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod home;
+mod library;
 mod window;
 
-use std::{path::PathBuf, sync::Mutex};
+use std::{path::PathBuf, sync::{Arc, Mutex}, time::Duration};
 
 use mero_core::{
-    music::{audio_cache::AudioCache, fetch::YouTube, innertube::InnerTube, lyrics::LyricsClient},
-    playback::engine::{Change, Engine},
+    data::library::Library,
+    music::{audio_cache::AudioCache, fetch::YouTube, innertube::InnerTube, lyrics::LyricsClient, radio::Radio, recommender::taste_from},
+    playback::{engine::{Change, Engine}, equalizer::{BANDS, EqSettings}, recorder::Origin, resume::{self, Resume}},
 };
 use tauri::{AppHandle, Emitter, Manager, async_runtime};
 
 /// The app's few long-lived parts, built once at start.
-struct Mero {
-    player: Engine<YouTube>,
-    yt: InnerTube,
-    lyrics: LyricsClient,
+pub struct Mero {
+    pub player: Engine<YouTube>,
+    pub library: Arc<Library>,
+    pub yt: InnerTube,
+    pub radio: Radio,
+    pub lyrics: LyricsClient,
+    pub data: PathBuf,
     /// The last song the queue was extended for, so it happens once for each.
     extended_for: Mutex<Option<String>>,
 }
 
-/// Where Mero keeps things. Until the library has moved over, only a folder of its own: never the real one.
+impl Mero {
+    /// Something in the library changed: every screen showing it reads it again.
+    pub fn changed(&self, app: &AppHandle) {
+        let _ = app.emit("library", ());
+    }
+}
+
+/// Where Mero keeps things. MERO_DATA points a development build somewhere else, so it never touches the real library.
 fn data_folder() -> PathBuf {
-    std::env::var_os("MERO_DATA").map_or_else(|| std::env::temp_dir().join("mero-dev"), PathBuf::from)
+    std::env::var_os("MERO_DATA").map_or_else(|| PathBuf::from(std::env::var_os("LOCALAPPDATA").expect("Windows sets LOCALAPPDATA")).join("Mero"), PathBuf::from)
 }
 
 /// The country Windows is set to, such as IN: YouTube Music's charts and Home depend on it.
@@ -35,21 +48,32 @@ fn region() -> String {
     if name.len() == 2 { name } else { "US".into() }
 }
 
-/// Infinite playback: when the last song of the queue starts, queue more like it, so the music does not just stop.
-/// ponytail: YouTube's own order until the recommender moves over with the library.
+/// The equalizer as it was left.
+fn saved_eq(library: &Library) -> EqSettings {
+    if library.setting("eq_on").as_deref() == Some("off") {
+        return EqSettings::default();
+    }
+    let gains: Vec<f32> = library.setting("eq_gains").unwrap_or_default().split(',').filter_map(|g| g.trim().parse().ok()).collect();
+    let preamp_db = library.setting("eq_preamp").and_then(|p| p.parse().ok()).unwrap_or(0.);
+    gains.try_into().map_or_else(|_| EqSettings::default(), |gains_db: [f32; BANDS]| EqSettings { gains_db, preamp_db })
+}
+
+/// Infinite playback: when the last song of the queue starts, queue more like it, ranked for this listener, so the music does not
+/// just stop. A friend's queue is theirs to choose, so not while listening along (once that has moved over).
 fn extend_queue(app: &AppHandle) {
     let mero = app.state::<Mero>();
     let Some(song) = mero.player.state().song else { return };
-    if !mero.player.is_running_out() || mero.extended_for.lock().unwrap().replace(song.id.clone()).as_ref() == Some(&song.id) {
+    if !mero.player.is_running_out() || mero_core::data::local_songs::is_local(&song.id) || mero.extended_for.lock().unwrap().replace(song.id.clone()).as_ref() == Some(&song.id) {
         return;
     }
     let app = app.clone();
     async_runtime::spawn(async move {
         let mero = app.state::<Mero>();
-        match mero.yt.radio(&song.id, None).await {
+        let taste = taste_from(&mero.library, 7., 6);
+        match mero.radio.after(&mero.yt, &song.id, &taste, None).await {
             Ok(more) if mero.player.state().song.as_ref() == Some(&song) => {
                 let known = mero.player.queue().songs;
-                mero.player.add(more.songs.into_iter().filter(|s| !known.iter().any(|k| k.id == s.id)).take(20).collect());
+                mero.player.add(more.into_iter().filter(|s| !known.iter().any(|k| k.id == s.id)).take(20).collect(), Origin::AutoQueue);
             }
             Ok(_) => {}
             Err(_) => *mero.extended_for.lock().unwrap() = None, // tried again at the next change
@@ -57,8 +81,22 @@ fn extend_queue(app: &AppHandle) {
     });
 }
 
+/// Keeps the queue and the spot every few seconds, so the next start picks up here even after a crash.
+fn keep_resume_point(app: AppHandle) {
+    async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            let mero = app.state::<Mero>();
+            if let Some(point) = mero.player.resume_point() {
+                let _ = mero.library.set_setting(resume::KEY, &point.to_json());
+            }
+        }
+    });
+}
+
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::player,
             commands::queue,
@@ -76,16 +114,49 @@ fn main() {
             commands::set_volume,
             commands::set_shuffle,
             commands::set_repeat,
+            commands::set_eq,
             commands::search,
             commands::suggest,
             commands::radio,
+            commands::artist,
+            commands::album,
+            commands::playlist,
+            commands::open_link,
             commands::lyrics,
             commands::search_lyrics,
+            commands::settings,
+            commands::set_setting,
+            library::library,
+            library::songs,
+            library::toggle_like,
+            library::create_playlist,
+            library::rename_playlist,
+            library::describe_playlist,
+            library::delete_playlist,
+            library::add_to_playlist,
+            library::remove_from_playlist,
+            library::order_playlist,
+            library::create_smart_playlist,
+            library::delete_smart_playlist,
+            library::keep,
+            library::let_go,
+            library::import_music,
+            library::remove_local,
+            library::choose_cover,
+            library::import_eq_profile,
+            home::taste,
+            home::more_like,
+            home::top_picks,
+            home::youtube_home,
+            home::play_your_mix,
+            home::play_artist_mix,
+            home::play_mood,
         ])
         .setup(|app| {
             let (data, handle) = (data_folder(), app.handle().clone());
+            let library = Arc::new(Library::open(&data.join("library.db"))?);
             let cache = AudioCache::new(YouTube::new(data.join("tools").join("yt-dlp.exe")), data.join("cache"), data.join("downloads"), 1 << 30);
-            let player = Engine::new(cache, async_runtime::handle().inner().clone(), move |change| {
+            let player = Engine::new(cache, library.clone(), async_runtime::handle().inner().clone(), move |change| {
                 let Some(mero) = handle.try_state::<Mero>() else { return };
                 let _ = match change {
                     Change::Player => handle.emit("player", mero.player.state()),
@@ -95,7 +166,12 @@ fn main() {
                     extend_queue(&handle);
                 }
             });
-            app.manage(Mero { player, yt: InnerTube::new(region()), lyrics: LyricsClient::default(), extended_for: Mutex::new(None) });
+            player.set_eq(saved_eq(&library));
+            if let Some(last) = library.setting(resume::KEY).as_deref().and_then(Resume::from_json) {
+                player.restore(last); // paused where it was, until play is pressed
+            }
+            app.manage(Mero { player, library, yt: InnerTube::new(region()), radio: Radio::default(), lyrics: LyricsClient::default(), data, extended_for: Mutex::new(None) });
+            keep_resume_point(app.handle().clone());
             window::tray(app)?;
             Ok(())
         })

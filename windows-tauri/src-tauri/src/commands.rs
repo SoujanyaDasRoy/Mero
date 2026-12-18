@@ -1,19 +1,30 @@
 //! What the window may ask for. Each is a line or two over `mero-core`; `src/api.ts` is the other side of this file.
 
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 use mero_core::{
-    music::{innertube::YtError, lyrics::Lyrics, models::{ItemKind, SearchItem, Song}},
-    playback::{engine::{PlayerState, QueueState}, queue::Repeat},
+    music::{
+        innertube::YtError,
+        links::parse_link,
+        lyrics::Lyrics,
+        models::{ArtistPage, CollectionPage, ItemKind, SearchItem, Song},
+    },
+    playback::{
+        engine::{PlayerState, QueueState},
+        equalizer::{BANDS, EqSettings},
+        queue::Repeat,
+        recorder::Origin,
+    },
 };
 use serde::Serialize;
-use tauri::State;
+use serde_json::{Value, json};
+use tauri::{AppHandle, State};
 
 use crate::Mero;
 
 /// Words for the person. Every screen that shows one offers to try again.
 #[derive(Serialize)]
-pub struct Failure(String);
+pub struct Failure(pub String);
 
 impl From<YtError> for Failure {
     fn from(e: YtError) -> Self {
@@ -38,18 +49,25 @@ pub fn queue(mero: App) -> QueueState {
 }
 
 #[tauri::command]
-pub fn play(mero: App, songs: Vec<Song>, start: usize) {
-    mero.player.play(&songs, start);
+pub fn play(mero: App, songs: Vec<Song>, start: usize, shuffle: Option<bool>) {
+    if let Some(on) = shuffle {
+        mero.player.set_shuffle(on);
+    }
+    mero.player.play(&songs, start, Origin::Chosen);
 }
 
+/// Before the song playing, or as the first if nothing is.
 #[tauri::command]
 pub fn play_next(mero: App, song: Song) {
-    mero.player.play_next(song);
+    if mero.player.state().song.is_none() { mero.player.play(&[song], 0, Origin::Chosen) } else { mero.player.play_next(song) }
 }
 
 #[tauri::command]
 pub fn add_to_queue(mero: App, songs: Vec<Song>) {
-    mero.player.add(songs);
+    match (mero.player.state().song, songs.is_empty()) {
+        (None, false) => mero.player.play(&songs, 0, Origin::Chosen),
+        _ => mero.player.add(songs, Origin::Chosen),
+    }
 }
 
 #[tauri::command]
@@ -107,6 +125,17 @@ pub fn set_repeat(mero: App, repeat: Repeat) {
     mero.player.set_repeat(repeat);
 }
 
+/// The equalizer, heard at once and kept. Off keeps the curve for when it comes back on.
+#[tauri::command]
+pub fn set_eq(mero: App, on: bool, gains: [f32; BANDS], preamp: f32, preset: String) {
+    mero.player.set_eq(if on { EqSettings { gains_db: gains, preamp_db: preamp } } else { EqSettings::default() });
+    let l = &mero.library;
+    let gains = gains.map(|g| g.to_string()).join(",");
+    for (key, value) in [("eq_on", if on { "on" } else { "off" }), ("eq_gains", &gains), ("eq_preamp", &preamp.to_string()), ("eq_preset", &preset)] {
+        let _ = l.set_setting(key, value);
+    }
+}
+
 #[tauri::command]
 pub async fn search(mero: App<'_>, query: String, kind: ItemKind) -> Answer<Vec<SearchItem>> {
     Ok(mero.yt.search(&query, kind).await?)
@@ -120,22 +149,68 @@ pub async fn suggest(mero: App<'_>, input: String) -> Answer<Vec<String>> {
 /// Songs like this one, without the song itself.
 #[tauri::command]
 pub async fn radio(mero: App<'_>, video_id: String) -> Answer<Vec<Song>> {
-    let mut songs = mero.yt.radio(&video_id, None).await?.songs;
-    songs.retain(|s| s.id != video_id);
-    Ok(songs)
+    Ok(mero.radio.similar(&mero.yt, &video_id).await?)
 }
 
-fn no_lyrics_service(_: impl std::error::Error) -> Failure {
-    Failure("Couldn't look for lyrics. Check your connection.".into())
+#[tauri::command]
+pub async fn artist(mero: App<'_>, id: String) -> Answer<ArtistPage> {
+    Ok(mero.yt.artist(&id).await?)
+}
+
+#[tauri::command]
+pub async fn album(mero: App<'_>, id: String) -> Answer<CollectionPage> {
+    Ok(mero.yt.album(&id).await?)
+}
+
+#[tauri::command]
+pub async fn playlist(mero: App<'_>, id: String) -> Answer<CollectionPage> {
+    Ok(mero.yt.playlist(&id).await?)
+}
+
+/// What a pasted YouTube address leads to: a song (found in YouTube Music's radio for it, which carries its details), or a playlist
+/// to open. None when it is not one.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum Linked {
+    Song { song: Song },
+    Playlist { id: String },
+}
+
+#[tauri::command]
+pub async fn open_link(mero: App<'_>, text: String) -> Answer<Option<Linked>> {
+    let Some(link) = parse_link(&text) else { return Ok(None) };
+    let Some(video) = link.video_id else { return Ok(link.playlist_id.map(|id| Linked::Playlist { id })) };
+    let found = mero.yt.radio(&video, None).await?.songs.into_iter().find(|s| s.id == video);
+    found.map(|song| Some(Linked::Song { song })).ok_or_else(|| Failure("That video can't be played here.".into()))
 }
 
 #[tauri::command]
 pub async fn lyrics(mero: App<'_>, song: Song) -> Answer<Lyrics> {
-    mero.lyrics.for_song(&song).await.map_err(no_lyrics_service)
+    mero.lyrics.for_song(&song).await.map_err(|_| Failure("Couldn't look for lyrics. Check your connection.".into()))
 }
 
 /// "Wrong lyrics?": look again with words the person typed.
 #[tauri::command]
 pub async fn search_lyrics(mero: App<'_>, song: Song, query: String) -> Answer<Lyrics> {
-    mero.lyrics.search(&song, &query).await.map_err(no_lyrics_service)
+    mero.lyrics.search(&song, &query).await.map_err(|_| Failure("Couldn't look for lyrics. Check your connection.".into()))
+}
+
+/// The settings the window uses, as plain values. Lyric size is a number, everything else words.
+const SETTINGS: [&str; 10] = ["theme_mode", "accent", "close_to_tray", "display_name", "glass", "eq_on", "eq_gains", "eq_preamp", "eq_preset", "lyrics_scale"];
+
+#[tauri::command]
+pub fn settings(mero: App) -> HashMap<&'static str, Value> {
+    SETTINGS.into_iter().filter_map(|k| Some((k, mero.library.pref(k).ok()??.get("v")?.clone()))).collect()
+}
+
+#[tauri::command]
+pub fn set_setting(app: AppHandle, mero: App, key: String, value: Value) -> Answer<()> {
+    if !SETTINGS.contains(&&*key) {
+        return Err(Failure("Mero has no such setting.".into()));
+    }
+    // the shapes the phone uses, so they sync: {"t":"f","v":1.2} for a number, {"t":"s","v":"dark"} for words
+    let typed = if value.is_number() { json!({ "t": "f", "v": value }) } else { json!({ "t": "s", "v": value.as_str().unwrap_or_default() }) };
+    mero.library.put_pref(&key, Some(&typed)).map_err(|e| Failure(e.to_string()))?;
+    mero.changed(&app);
+    Ok(())
 }

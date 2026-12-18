@@ -1,0 +1,377 @@
+//! The phone's Recommender.kt (the 1.14 ranker): same maths, same constants, same tests. Its replacement is planned in
+//! `docs/superpowers/plans/2026-12-17-windows-rust-react-migration.md`; until then both apps must agree.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+
+use crate::{
+    data::{library::{Library, now_ms}, local_songs},
+    music::models::Song,
+};
+
+const DAY_MS: f64 = 86_400_000.;
+const HOUR_MS: f64 = 3_600_000.;
+const RANK_K: f64 = 8.;
+/// Leaving this early counts as a skip, once it has actually played a second (the phone's rule).
+const SKIP_WINDOW_MS: i64 = 30_000;
+const SKIP_MIN_MS: i64 = 1_000;
+const RECENT_WINDOW: usize = 25;
+
+/// What the library knows about one song's place in this listener's life.
+#[derive(Debug, Clone)]
+pub struct SongStats {
+    pub song: Song,
+    pub liked: bool,
+    pub plays: u32,
+    pub last_played_at: Option<i64>,
+    pub skips: u32,
+}
+
+/// A song to build recommendations from, and how strongly this listener feels about it.
+#[derive(Debug, Clone)]
+pub struct Seed {
+    pub song: Song,
+    pub weight: f64,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Taste {
+    pub liked: HashSet<String>,
+    /// Artist (small letters) to how strongly they are liked and played.
+    pub artist_affinity: HashMap<String, u32>,
+    pub recent: HashSet<String>,
+    pub skips: HashMap<String, u32>,
+    pub artist_skips: HashMap<String, u32>,
+    pub seeds: Vec<Seed>,
+    pub plays: HashMap<String, u32>,
+    pub last_played_at: HashMap<String, i64>,
+}
+
+/// Skips as a rate, not a count; the +3 is a prior so one data point proves little.
+pub fn skip_rate(skips: u32, plays: u32) -> f64 {
+    (skips as f64 / (plays as f64 + 3.)).clamp(0., 1.)
+}
+
+pub fn rank_credit(index: usize) -> f64 {
+    (RANK_K + 1.) / (RANK_K + 1. + index as f64)
+}
+
+pub fn taste_seeds(stats: &[SongStats], now: i64, limit: usize, tau_days: f64) -> Vec<Seed> {
+    let mut seeds: Vec<Seed> = stats
+        .iter()
+        .filter(|s| s.liked || skip_rate(s.skips, s.plays) < 0.5)
+        .map(|s| {
+            let age_days = s.last_played_at.map_or(90., |at| ((now - at) as f64 / DAY_MS).max(0.));
+            let fresh = (-age_days / tau_days).exp().max(0.25);
+            let completed = s.plays.saturating_sub(s.skips) as f64;
+            let love = if s.liked { 3. } else { 0. } + 1.5 * (1. + completed).ln();
+            let trust = 1. - (1.5 * skip_rate(s.skips, s.plays)).min(0.9);
+            Seed { song: s.song.clone(), weight: love * fresh * trust }
+        })
+        .filter(|s| s.weight > 0.)
+        .collect();
+    seeds.sort_by(|a, b| b.weight.total_cmp(&a.weight));
+    let mut per_artist: HashMap<String, usize> = HashMap::new();
+    seeds.retain(|s| {
+        let n = per_artist.entry(s.song.artist_key()).or_default();
+        *n += 1;
+        *n <= 2
+    });
+    seeds.truncate(limit);
+    seeds
+}
+
+/// How much a song a mix showed this many days back is held back today: 0.6 today, gone after a week.
+pub fn served_penalty(days_ago: Option<i64>) -> f64 {
+    match days_ago {
+        Some(d) if (0..7).contains(&d) => 0.6 * (1. - d as f64 / 7.),
+        _ => 0.,
+    }
+}
+
+#[derive(Default)]
+pub struct Blend<'a> {
+    pub exclude: Option<&'a HashSet<String>>,
+    pub now: Option<i64>,
+    /// How long a song heard lately is held back, in hours; 12 unless said.
+    pub recent_tau_hours: Option<f64>,
+    /// Songs mixes showed lately, with the day they were shown.
+    pub served: Option<&'a HashMap<String, i64>>,
+    pub day: Option<i64>,
+}
+
+/// Several radios mixed into one list, ranked for this listener. The weight of each radio says how much it decides.
+pub fn blend_radios(radios: &[(f64, Vec<Song>)], taste: &Taste, o: Blend) -> Vec<Song> {
+    let (now, tau, today) = (o.now.unwrap_or_else(now_ms), o.recent_tau_hours.unwrap_or(12.), o.day.unwrap_or_else(crate::music::freshness::today));
+    let total = radios.iter().map(|r| r.0).sum::<f64>().max(1e-9);
+    let mut order: Vec<&Song> = Vec::new();
+    let mut mass: HashMap<&str, f64> = HashMap::new();
+    for (weight, list) in radios {
+        for (i, s) in list.iter().enumerate() {
+            let m = mass.entry(&s.id).or_insert_with(|| {
+                order.push(s);
+                0.
+            });
+            *m += weight * rank_credit(i);
+        }
+    }
+    let mut scored: Vec<(&Song, f64)> = Vec::new();
+    for s in order {
+        if o.exclude.is_some_and(|x| x.contains(&s.id)) {
+            continue;
+        }
+        let liked = taste.liked.contains(&s.id);
+        let skips = taste.skips.get(&s.id).copied().unwrap_or(0);
+        let rate = skip_rate(skips, taste.plays.get(&s.id).copied().unwrap_or(0));
+        if !liked && skips >= 2 && rate >= 0.4 {
+            continue;
+        }
+        let artist = s.artist_key();
+        let love = taste.artist_affinity.get(&artist).copied().unwrap_or(0);
+        let mut score = mass[&*s.id] / total + if liked { 0.3 } else { 0. } + 0.15 * (love as f64 / 3.).min(1.);
+        score -= match taste.last_played_at.get(&s.id) {
+            Some(&last) => 0.8 * (-((now - last).max(0) as f64 / HOUR_MS) / tau).exp(),
+            None if taste.recent.contains(&s.id) => 0.8,
+            None => 0.,
+        };
+        score -= 1.2 * rate;
+        // shown by a mix this week: held back so mixes change from day to day
+        score -= served_penalty(o.served.and_then(|m| m.get(&s.id)).map(|shown| today - shown));
+        let artist_skips = taste.artist_skips.get(&artist).copied().unwrap_or(0);
+        // an artist skipped often, for how much they are played, is held back
+        if !liked && artist_skips >= 3 && artist_skips as f64 / (artist_skips + love + 3) as f64 > 0.3 {
+            score -= 0.4;
+        }
+        scored.push((s, score));
+    }
+    scored.sort_by(|a, b| b.1.total_cmp(&a.1)); // stable: equal scores keep YouTube's order
+    spread_artists(scored.into_iter().map(|(s, _)| s.clone()).collect()).into_iter().take(40).collect()
+}
+
+/// No artist three times in a row.
+pub fn spread_artists(songs: Vec<Song>) -> Vec<Song> {
+    let mut waiting: VecDeque<Song> = songs.into();
+    let mut out: Vec<Song> = Vec::with_capacity(waiting.len());
+    while !waiting.is_empty() {
+        let run = out.len() >= 2 && out[out.len() - 1].artist_key() == out[out.len() - 2].artist_key();
+        let at = if run { waiting.iter().position(|s| s.artist_key() != out[out.len() - 1].artist_key()).unwrap_or(0) } else { 0 };
+        out.extend(waiting.remove(at));
+    }
+    out
+}
+
+/// Per-song numbers from the play log (every device's) and likes, 180 days back.
+pub fn stats_from(library: &Library, now: i64) -> Vec<SongStats> {
+    let plays = library.plays_since(now - 180 * DAY_MS as i64).unwrap_or_default();
+    let mut by_song: HashMap<String, (u32, i64, u32)> = HashMap::new();
+    for p in &plays {
+        let e = by_song.entry(p.track_id.clone()).or_default();
+        e.0 += 1;
+        e.1 = e.1.max(p.started_at_ms);
+        if (SKIP_MIN_MS..SKIP_WINDOW_MS).contains(&p.listened_ms) && p.duration_ms > SKIP_WINDOW_MS + 5_000 {
+            e.2 += 1;
+        }
+    }
+    let liked: HashMap<String, Song> = library.liked().unwrap_or_default().into_iter().map(|s| (s.id.clone(), s)).collect();
+    let ids: HashSet<&String> = by_song.keys().chain(liked.keys()).collect();
+    ids.into_iter()
+        .filter_map(|id| {
+            let song = liked.get(id).cloned().or_else(|| library.song(id).ok().flatten())?;
+            let (plays, last, skips) = by_song.get(id).copied().unwrap_or_default();
+            Some(SongStats { song, liked: liked.contains_key(id), plays, last_played_at: (plays > 0).then_some(last), skips })
+        })
+        .filter(|s| !local_songs::is_local(&s.song.id))
+        .collect()
+}
+
+/// Everything the queue needs to know about this listener's taste.
+pub fn taste_from(library: &Library, tau_days: f64, seeds: usize) -> Taste {
+    let now = now_ms();
+    let stats = stats_from(library, now);
+    let mut t = Taste::default();
+    for s in stats.iter().filter(|s| s.liked) {
+        *t.artist_affinity.entry(s.song.artist_key()).or_default() += 2;
+        t.liked.insert(s.song.id.clone());
+    }
+    // each of the 50 most-played counts once for its artist: range, not one song on repeat
+    let mut played: Vec<&SongStats> = stats.iter().filter(|s| s.plays > 0).collect();
+    played.sort_by_key(|s| std::cmp::Reverse(s.plays));
+    for s in played.iter().take(50) {
+        *t.artist_affinity.entry(s.song.artist_key()).or_default() += 1;
+    }
+    for s in &stats {
+        if s.skips > 0 {
+            *t.artist_skips.entry(s.song.artist_key()).or_default() += s.skips;
+            t.skips.insert(s.song.id.clone(), s.skips);
+        }
+        if s.plays > 0 {
+            t.plays.insert(s.song.id.clone(), s.plays);
+        }
+        if let Some(at) = s.last_played_at {
+            t.last_played_at.insert(s.song.id.clone(), at);
+        }
+    }
+    t.recent = library.plays_since(0).unwrap_or_default().into_iter().take(RECENT_WINDOW).map(|p| p.track_id).collect();
+    t.seeds = taste_seeds(&stats, now, seeds, tau_days);
+    t
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::library::Play;
+
+    const NOW: i64 = 1_000_000_000_000;
+    const HOUR: i64 = 3_600_000;
+    const DAY: i64 = 24 * HOUR;
+
+    fn s(id: &str) -> Song {
+        with_artist(id, &format!("A{id}"))
+    }
+
+    fn with_artist(id: &str, artist: &str) -> Song {
+        Song { id: id.into(), title: format!("T{id}"), artist: artist.into(), album: String::new(), duration_sec: 200, thumbnail_url: None }
+    }
+
+    fn stats(id: &str, liked: bool, plays: u32, days_ago: i64, skips: u32) -> SongStats {
+        SongStats { song: s(id), liked, plays, last_played_at: Some(NOW - days_ago * DAY), skips }
+    }
+
+    fn seed_ids(stats: &[SongStats], tau: f64) -> Vec<String> {
+        taste_seeds(stats, NOW, 6, tau).into_iter().map(|s| s.song.id).collect()
+    }
+
+    fn ids(songs: &[Song]) -> Vec<&str> {
+        songs.iter().map(|s| &*s.id).collect()
+    }
+
+    fn songs(ids: &str) -> Vec<Song> {
+        ids.split_whitespace().map(s).collect()
+    }
+
+    fn blend(radios: &[(f64, Vec<Song>)], t: &Taste) -> Vec<String> {
+        blend_radios(radios, t, Blend { now: Some(NOW), ..Default::default() }).into_iter().map(|s| s.id).collect()
+    }
+
+    #[test]
+    fn a_liked_and_replayed_song_is_the_strongest_seed() {
+        assert_eq!(seed_ids(&[stats("a", false, 3, 1, 0), stats("b", true, 6, 1, 0)], 45.)[0], "b");
+    }
+
+    #[test]
+    fn a_song_heard_long_ago_counts_for_less() {
+        assert_eq!(seed_ids(&[stats("old", false, 5, 200, 0), stats("new", false, 5, 2, 0)], 45.), ["new", "old"]);
+    }
+
+    #[test]
+    fn no_artist_fills_the_profile() {
+        let same: Vec<SongStats> = (1..=5).map(|i| SongStats { song: with_artist(&format!("s{i}"), "Same"), ..stats("x", true, i, 1, 0) }).collect();
+        assert_eq!(taste_seeds(&same, NOW, 6, 45.).len(), 2);
+    }
+
+    #[test]
+    fn skips_count_against_seeds_by_rate() {
+        assert!(seed_ids(&[stats("a", false, 1, 1, 2)], 45.).is_empty());
+        assert!(seed_ids(&[stats("nope", false, 2, 1, 2)], 45.).is_empty());
+        assert_eq!(seed_ids(&[stats("fav", false, 50, 1, 4)], 45.), ["fav"]);
+        assert_eq!(seed_ids(&[stats("loved", true, 4, 1, 3)], 45.), ["loved"]);
+        let seeds = taste_seeds(&[stats("thin", false, 6, 1, 2), stats("deep", false, 60, 1, 2)], NOW, 6, 45.);
+        assert!(seeds[0].song.id == "deep" && seeds[0].weight > seeds[1].weight);
+    }
+
+    #[test]
+    fn a_shorter_memory_ranks_this_weeks_song_above_an_old_favourite() {
+        let both = [stats("old", false, 40, 60, 0), stats("new", false, 6, 1, 0)];
+        assert_eq!(seed_ids(&both, 1000.)[0], "old");
+        assert_eq!(seed_ids(&both, 7.)[0], "new");
+    }
+
+    #[test]
+    fn one_radio_and_no_taste_keeps_youtubes_order() {
+        assert_eq!(blend(&[(3., songs("1 2 3"))], &Taste::default()), ["1", "2", "3"]);
+    }
+
+    #[test]
+    fn a_song_two_radios_agree_on_beats_one_only_a_single_radio_likes() {
+        let current = songs("x shared c1 c2 c3 c4 c5 c6 c7 c8");
+        assert_eq!(blend(&[(3., current), (1., songs("shared y"))], &Taste::default())[0], "shared");
+    }
+
+    #[test]
+    fn the_song_playing_decides_more_than_a_favourite() {
+        let order = blend(&[(3., songs("near1 near2 near3")), (1., songs("far1 far2 far3"))], &Taste::default());
+        assert!(order.iter().position(|i| i == "near1") < order.iter().position(|i| i == "far1"));
+    }
+
+    #[test]
+    fn artist_name_alone_does_not_outrank_similarity() {
+        let radio = vec![with_artist("1", "Other"), with_artist("2", "Other2"), with_artist("3", "Fav")];
+        let t = Taste { artist_affinity: [("fav".into(), 9)].into(), ..Default::default() };
+        assert_eq!(blend(&[(3., radio)], &t)[0], "1");
+    }
+
+    #[test]
+    fn heard_lately_goes_back_and_skipped_twice_is_dropped() {
+        let t = Taste { recent: ["1".into()].into(), skips: [("2".into(), 2)].into(), ..Default::default() };
+        assert_eq!(blend(&[(3., songs("1 2 3"))], &t), ["3", "1"]);
+    }
+
+    #[test]
+    fn skip_rate_has_a_prior_and_stays_between_0_and_1() {
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        assert!(close(skip_rate(0, 0), 0.) && close(skip_rate(1, 1), 0.25) && close(skip_rate(2, 2), 0.4));
+        assert!(close(skip_rate(2, 20), 2. / 23.) && close(skip_rate(9, 0), 1.));
+    }
+
+    #[test]
+    fn skips_drop_a_song_unless_it_is_liked_or_mostly_finished() {
+        let t = |liked: bool, plays: u32| Taste { liked: if liked { ["a".into()].into() } else { HashSet::new() }, skips: [("a".into(), 2)].into(), plays: [("a".into(), plays)].into(), ..Default::default() };
+        let radio = || vec![(3., songs("a b c"))];
+        assert!(!blend(&radio(), &t(false, 2)).contains(&"a".into()));
+        assert!(blend(&radio(), &t(false, 20)).contains(&"a".into()));
+        assert!(blend(&radio(), &t(true, 2)).contains(&"a".into()));
+    }
+
+    #[test]
+    fn being_held_back_for_a_recent_play_fades_over_hours() {
+        let at = |hours: i64, tau: f64| {
+            let t = Taste { last_played_at: [("a".into(), NOW - hours * HOUR)].into(), ..Default::default() };
+            let o = blend_radios(&[(3., songs("a b c"))], &t, Blend { now: Some(NOW), recent_tau_hours: Some(tau), ..Default::default() });
+            o.iter().position(|s| s.id == "a").unwrap()
+        };
+        assert_eq!((at(1, 12.), at(48, 12.)), (2, 0));
+        assert!(at(6, 24.) > at(6, 2.));
+        let flat = Taste { recent: ["a".into()].into(), ..Default::default() };
+        assert_eq!(blend(&[(3., songs("a b c"))], &flat).last().unwrap(), "a");
+    }
+
+    #[test]
+    fn rank_credit_is_1_at_the_top_and_falls_but_never_to_0() {
+        assert!((rank_credit(0) - 1.).abs() < 1e-9 && rank_credit(1) < rank_credit(0) && rank_credit(10) < rank_credit(5) && rank_credit(100) > 0.);
+    }
+
+    #[test]
+    fn where_a_song_sits_does_not_depend_on_how_long_the_list_is() {
+        let long: Vec<Song> = songs("x y").into_iter().chain((1..=48).map(|i| s(&format!("f{i}")))).collect();
+        assert_eq!(blend(&[(1., songs("x y z"))], &Taste::default())[..2], blend(&[(1., long)], &Taste::default())[..2]);
+    }
+
+    #[test]
+    fn no_artist_three_times_in_a_row() {
+        let list = vec![with_artist("1", "A"), with_artist("2", "A"), with_artist("3", "A"), with_artist("4", "B")];
+        assert_eq!(ids(&spread_artists(list)), ["1", "2", "4", "3"]);
+    }
+
+    #[test]
+    fn stats_come_from_the_play_log_and_a_short_early_leave_is_a_skip() {
+        let l = Library::in_memory().unwrap();
+        for id in ["a", "b"] {
+            l.ensure_song(&s(id)).unwrap();
+        }
+        let play = |id: &str, at: i64, heard: i64| Play { track_id: id.into(), artist_key: "aa".into(), started_at_ms: at, listened_ms: heard, duration_ms: 200_000, origin: "USER_CHOSE".into(), restarted: false, device: Some("dev".into()) };
+        l.add_plays(&[play("a", NOW - HOUR, 190_000), play("a", NOW - 2 * HOUR, 5_000), play("b", NOW - 3 * HOUR, 400)]).unwrap();
+        l.toggle_liked(&s("b")).unwrap();
+        let all: HashMap<String, SongStats> = stats_from(&l, NOW).into_iter().map(|s| (s.song.id.clone(), s)).collect();
+        assert_eq!((all["a"].plays, all["a"].skips, all["a"].last_played_at), (2, 1, Some(NOW - HOUR))); // 5 s of a 200 s song
+        assert!(all["b"].skips == 0 && all["b"].liked); // under a second: it was still loading
+    }
+}

@@ -370,6 +370,15 @@ impl<S: AudioSource + 'static> Engine<S> {
         i.warming = Some((next, job));
     }
 
+    /// Keeps a song for playing offline.
+    pub async fn keep(&self, video_id: &str) -> Result<(), FetchError> {
+        self.0.cache.keep(video_id).await
+    }
+
+    pub fn let_go(&self, video_id: &str) {
+        self.0.cache.let_go(video_id);
+    }
+
     // --- how to play it ---
 
     pub fn toggle(&self) {

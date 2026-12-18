@@ -36,6 +36,10 @@ pub fn show(app: &AppHandle) {
 
 pub fn event(window: &Window, event: &WindowEvent) {
     if let WindowEvent::CloseRequested { api, .. } = event {
+        let mero = window.app_handle().state::<Mero>();
+        if mero.library.setting("close_to_tray").as_deref() == Some("off") {
+            return quit(window.app_handle());
+        }
         api.prevent_close();
         let _ = window.hide();
         if let Some(w) = main_window(window.app_handle()) {
@@ -64,8 +68,18 @@ fn chosen(app: &AppHandle, item: MenuEvent) {
         "next" => player.next(),
         "previous" => player.previous(),
         "show" => show(app),
-        _ => app.exit(0),
+        _ => quit(app),
     }
+}
+
+/// Really leaving: the play under way and the spot are written down first.
+pub fn quit(app: &AppHandle) {
+    let mero = app.state::<Mero>();
+    if let Some(point) = mero.player.resume_point() {
+        let _ = mero.library.set_setting(mero_core::playback::resume::KEY, &point.to_json());
+    }
+    mero.player.close();
+    app.exit(0);
 }
 
 fn clicked(tray: &TrayIcon, event: TrayIconEvent) {
