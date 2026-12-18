@@ -24,6 +24,78 @@ const ARTIST_TOPS: usize = 3;
 const ARTIST_TOP_WEIGHT: f64 = 0.5;
 const KEEP_FOR: Duration = Duration::from_secs(20 * 60);
 
+/// Songs two radios must share for their seeds to be one taste (spec v2).
+pub const SHARED_FOR_CLUSTER: usize = 3;
+pub const DAILY_MIXES: usize = 4;
+
+/// The listener's favourites grouped into the few moods they listen in (spec v2): seeds whose radios share 3+ songs are one
+/// group, joined through chains. Biggest first, ties by where the group's first seed sits; at most four. Seeds keep their order.
+pub fn clusters(radios: &[(Song, Vec<Song>)]) -> Vec<Vec<Song>> {
+    let ids: Vec<HashSet<&str>> = radios.iter().map(|(_, r)| r.iter().map(|s| s.id.as_str()).collect()).collect();
+    let mut parent: Vec<usize> = (0..radios.len()).collect();
+    fn root(parent: &mut [usize], i: usize) -> usize {
+        let mut r = i;
+        while parent[r] != r {
+            r = parent[r];
+        }
+        parent[i] = r;
+        r
+    }
+    for a in 0..radios.len() {
+        for b in a + 1..radios.len() {
+            if ids[a].intersection(&ids[b]).count() >= SHARED_FOR_CLUSTER {
+                let (ra, rb) = (root(&mut parent, a), root(&mut parent, b));
+                parent[ra.max(rb)] = ra.min(rb);
+            }
+        }
+    }
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    let mut at: HashMap<usize, usize> = HashMap::new();
+    for i in 0..radios.len() {
+        let r = root(&mut parent, i);
+        let g = *at.entry(r).or_insert_with(|| {
+            groups.push(Vec::new());
+            groups.len() - 1
+        });
+        groups[g].push(i);
+    }
+    groups.sort_by(|a, b| b.len().cmp(&a.len()).then(a[0].cmp(&b[0])));
+    groups.into_iter().take(DAILY_MIXES).map(|g| g.into_iter().map(|i| radios[i].0.clone()).collect()).collect()
+}
+
+/// One of the day's mixes, made from a group of the listener's favourites.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DailyMix {
+    /// "Daily Mix 1".
+    pub name: String,
+    /// Its two most frequent artists.
+    pub artists: Vec<String>,
+    pub covers: Vec<String>,
+    pub seeds: Vec<Song>,
+}
+
+/// The first credited artist as written ("Arijit Singh", not the lowercased key).
+fn shown_artist(s: &Song) -> String {
+    let end = [",", "&", " x ", " feat", " ft."].iter().filter_map(|by| s.artist.find(by)).min().unwrap_or(s.artist.len());
+    s.artist[..end].trim().to_owned()
+}
+
+/// A group's two most frequent artists, ties by which comes first.
+fn top_artists(group: &[Song]) -> Vec<String> {
+    let mut counts: Vec<(String, usize)> = Vec::new();
+    for s in group {
+        let name = shown_artist(s);
+        match counts.iter_mut().find(|(n, _)| *n == name) {
+            Some(c) => c.1 += 1,
+            None if !name.is_empty() => counts.push((name, 1)),
+            None => {}
+        }
+    }
+    counts.sort_by_key(|c| std::cmp::Reverse(c.1)); // stable: ties keep seed order
+    counts.into_iter().take(2).map(|(n, _)| n).collect()
+}
+
 pub struct Radio {
     known: Mutex<HashMap<String, (Instant, Vec<Song>)>>,
 }
@@ -82,10 +154,49 @@ impl Radio {
         blend_radios(&radios, taste, Blend { served: Some(served), day: Some(day), explore: true, ..Default::default() })
     }
 
+    /// Today's Daily Mixes (spec v2): the favourites grouped by how much their radios overlap, up to four.
+    pub async fn daily_mixes(&self, yt: &InnerTube, taste: &Taste) -> Vec<DailyMix> {
+        let seeds: Vec<Song> = taste.seeds.iter().map(|s| s.song.clone()).collect();
+        let radios = join_all(seeds.iter().map(|s| self.similar(yt, &s.id))).await;
+        let pairs: Vec<(Song, Vec<Song>)> = seeds.into_iter().zip(radios).filter_map(|(s, r)| Some((s, r.ok()?))).collect();
+        clusters(&pairs)
+            .into_iter()
+            .enumerate()
+            .map(|(i, group)| DailyMix {
+                name: format!("Daily Mix {}", i + 1),
+                artists: top_artists(&group),
+                covers: group.iter().filter_map(|s| s.thumbnail_url.clone()).take(4).collect(),
+                seeds: group,
+            })
+            .collect()
+    }
+
+    /// The songs of one Daily Mix: its seeds' radios, blended for this listener, with slots kept for new artists.
+    pub async fn play_daily(&self, yt: &InnerTube, seeds: &[Song], taste: &Taste, served: &HashMap<String, i64>) -> Vec<Song> {
+        let radios = self.radios_of(yt, &seeds.iter().map(|s| (1., s.clone())).collect::<Vec<_>>()).await;
+        blend_radios(&radios, taste, Blend { served: Some(served), day: Some(today()), explore: true, ..Default::default() })
+    }
+
     /// An artist's top songs, found by name; None on any failure.
     async fn top_songs(&self, yt: &InnerTube, name: String) -> Option<Vec<Song>> {
         let hit = yt.search(&name, ItemKind::Artist).await.ok()?.into_iter().next()?;
         let songs = yt.artist(&hit.id).await.ok()?.top_songs;
         (!songs.is_empty()).then_some(songs)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn by(id: &str, artist: &str) -> Song {
+        Song { id: id.into(), title: id.into(), artist: artist.into(), album: String::new(), duration_sec: 200, thumbnail_url: None }
+    }
+
+    #[test]
+    fn a_daily_mix_is_named_by_its_two_most_frequent_artists() {
+        let group = [by("1", "Prateek Kuhad"), by("2", "Arijit Singh, Shreya Ghoshal"), by("3", "Arijit Singh"), by("4", "Anuv Jain")];
+        assert_eq!(top_artists(&group), ["Arijit Singh", "Prateek Kuhad"]);
+        assert!(top_artists(&[]).is_empty());
     }
 }

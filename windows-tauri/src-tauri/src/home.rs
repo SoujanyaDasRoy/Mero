@@ -9,6 +9,7 @@ use mero_core::{
     music::{
         freshness::{add_served, daily_pick, discover_filter, mix_seeds_for_day, parse_served, rediscover, today},
         models::{ItemKind, Shelf, Song},
+        radio::DailyMix,
         recommender::{Blend, blend_radios, stats_from, taste_from},
     },
     playback::recorder::Origin,
@@ -84,6 +85,18 @@ fn served(mero: &Mero) -> HashMap<String, i64> {
 fn remember_served(mero: &Mero, songs: &[Song]) {
     let ids: Vec<String> = songs.iter().take(25).map(|s| s.id.clone()).collect();
     let _ = mero.library.set_setting(SERVED, &add_served(&mero.library.setting(SERVED).unwrap_or_default(), &ids, today()));
+}
+
+/// Today's Daily Mixes: the favourites grouped by the moods they are listened in.
+#[tauri::command]
+pub async fn daily_mixes(mero: App<'_>) -> Answer<Vec<DailyMix>> {
+    Ok(mero.radio.daily_mixes(&mero.yt, &taste_from(&mero.library, 45., 15)).await)
+}
+
+#[tauri::command]
+pub async fn play_daily_mix(mero: App<'_>, seeds: Vec<Song>) -> Answer<()> {
+    let songs = mero.radio.play_daily(&mero.yt, &seeds, &taste_from(&mero.library, 45., 15), &served(&mero)).await;
+    start(&mero, songs)
 }
 
 /// "More like" one of the last songs played: which one changes from day to day.

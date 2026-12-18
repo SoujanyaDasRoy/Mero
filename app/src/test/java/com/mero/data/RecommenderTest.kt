@@ -44,6 +44,14 @@ class RecommenderTest {
     }
 
     @Test
+    fun `a daily mix is named by its two most frequent artists`() {
+        fun by(id: String, artist: String) = Song(id = id, title = id, artist = artist)
+        val group = listOf(by("1", "Prateek Kuhad"), by("2", "Arijit Singh, Shreya Ghoshal"), by("3", "Arijit Singh"), by("4", "Anuv Jain"))
+        assertEquals(listOf("Arijit Singh", "Prateek Kuhad"), dailyMixArtists(group))
+        assertEquals(emptyList<String>(), dailyMixArtists(emptyList()))
+    }
+
+    @Test
     fun `blend keeps one version of a song`() {
         fun titled(id: String, title: String) = Song(id = id, title = title, artist = "Arijit Singh")
         val list = listOf(titled("1", "Kesariya"), titled("2", "Kesariya (Lyrics)"), titled("3", "Tum Hi Ho"), titled("4", "Kesariya (Slowed + Reverb)"))

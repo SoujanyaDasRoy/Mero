@@ -197,6 +197,8 @@ export const api = {
   playYourMix: () => call<void>("play_your_mix"),
   playArtistMix: (seed: Song) => call<void>("play_artist_mix", { seed }),
   playMood: (query: string) => call<void>("play_mood", { query }),
+  dailyMixes: () => call<{ name: string; artists: string[]; covers: string[]; seeds: Song[] }[]>("daily_mixes"),
+  playDailyMix: (seeds: Song[]) => call<void>("play_daily_mix", { seeds }),
 };
 
 /** A failure from Rust is the words to show; anything else is said plainly. */

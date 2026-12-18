@@ -464,8 +464,9 @@ private fun MadeForYou(mixes: List<com.mero.data.MixSeed>, onMix: (com.mero.data
                     ) {
                         // "Your Mix" is the one built from taste, not from an artist.
                         val yours = mix.artist == com.mero.data.YOUR_MIX
+                        val daily = mix.dailySeeds.isNotEmpty()
                         Text(
-                            if (yours) "MADE FOR YOU" else "MIX",
+                            if (yours) "MADE FOR YOU" else if (daily) mix.dailyArtists.joinToString(", ").uppercase() else "MIX",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp,

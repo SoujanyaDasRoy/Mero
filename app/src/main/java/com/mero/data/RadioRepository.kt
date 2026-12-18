@@ -55,6 +55,17 @@ class RadioRepository(private val useV2: () -> Boolean = { true }) {
         seeds.map { (w, song) -> async { runCatchingCancellable { raw(song.id) }.getOrNull()?.let { w to it } } }.awaitAll().filterNotNull()
     }
 
+    /** Today's Daily Mixes (spec v2): the favourites grouped by how much their radios overlap, up to four. */
+    suspend fun dailyMixes(taste: Taste): List<MixSeed> = if (!useV2()) emptyList() else coroutineScope {
+        val pairs = taste.seeds.map { s -> async { runCatchingCancellable { raw(s.song.id) }.getOrNull()?.let { s.song to it } } }.awaitAll().filterNotNull()
+        clusters(pairs).mapIndexed { i, group -> MixSeed("Daily Mix ${i + 1}", group.first(), group, dailyMixArtists(group)) }
+    }
+
+    /** The songs of one Daily Mix: its seeds' radios, blended for this listener, with slots kept for new artists. */
+    suspend fun playDaily(seeds: List<Song>, taste: Taste, served: Map<String, Long> = emptyMap()): Result<List<Song>> = runCatchingCancellable {
+        blend(seedRadios(seeds.map { 1.0 to it }), taste, emptySet(), served, explore = true).map { it.copy(origin = Origin.MIX) }
+    }
+
     /** An artist's top songs, found by name; null on any failure. */
     private suspend fun topSongs(name: String): List<Song>? = runCatchingCancellable {
         val hit = YouTube.search(name, YouTube.SearchFilter.FILTER_ARTIST).getOrThrow().items

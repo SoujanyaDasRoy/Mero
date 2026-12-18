@@ -168,6 +168,8 @@ fn main() {
             home::play_your_mix,
             home::play_artist_mix,
             home::play_mood,
+            home::daily_mixes,
+            home::play_daily_mix,
             sync::id_status,
             sync::id_sync_now,
             sync::id_turn_on,

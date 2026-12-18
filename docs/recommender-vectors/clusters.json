@@ -1,0 +1,238 @@
+{
+  "name": "clusters",
+  "cases": [
+    {
+      "note": "groups by shared radio songs (3+), joined through chains; biggest first",
+      "in": {
+        "radios": [
+          {
+            "seed": {
+              "id": "s1",
+              "artist": "A"
+            },
+            "radio": [
+              "r1",
+              "r2",
+              "r3",
+              "x1"
+            ]
+          },
+          {
+            "seed": {
+              "id": "s2",
+              "artist": "B"
+            },
+            "radio": [
+              "r1",
+              "r2",
+              "r3",
+              "r4",
+              "r5"
+            ]
+          },
+          {
+            "seed": {
+              "id": "s3",
+              "artist": "A"
+            },
+            "radio": [
+              "r3",
+              "r4",
+              "r5",
+              "x3"
+            ]
+          },
+          {
+            "seed": {
+              "id": "s4",
+              "artist": "C"
+            },
+            "radio": [
+              "q1",
+              "q2",
+              "q3"
+            ]
+          },
+          {
+            "seed": {
+              "id": "s5",
+              "artist": "D"
+            },
+            "radio": [
+              "q1",
+              "q2",
+              "q3"
+            ]
+          },
+          {
+            "seed": {
+              "id": "s6",
+              "artist": "C"
+            },
+            "radio": [
+              "q1",
+              "q2",
+              "q3"
+            ]
+          },
+          {
+            "seed": {
+              "id": "s7",
+              "artist": "E"
+            },
+            "radio": [
+              "q1",
+              "q2",
+              "q3",
+              "z"
+            ]
+          },
+          {
+            "seed": {
+              "id": "s8",
+              "artist": "F"
+            },
+            "radio": [
+              "alone"
+            ]
+          }
+        ]
+      },
+      "out": [
+        [
+          "s4",
+          "s5",
+          "s6",
+          "s7"
+        ],
+        [
+          "s1",
+          "s2",
+          "s3"
+        ],
+        [
+          "s8"
+        ]
+      ]
+    },
+    {
+      "note": "two shared songs are not enough",
+      "in": {
+        "radios": [
+          {
+            "seed": {
+              "id": "a",
+              "artist": "A"
+            },
+            "radio": [
+              "1",
+              "2",
+              "x"
+            ]
+          },
+          {
+            "seed": {
+              "id": "b",
+              "artist": "B"
+            },
+            "radio": [
+              "1",
+              "2",
+              "y"
+            ]
+          }
+        ]
+      },
+      "out": [
+        [
+          "a"
+        ],
+        [
+          "b"
+        ]
+      ]
+    },
+    {
+      "note": "at most four groups",
+      "in": {
+        "radios": [
+          {
+            "seed": {
+              "id": "u0",
+              "artist": "U0"
+            },
+            "radio": [
+              "only0"
+            ]
+          },
+          {
+            "seed": {
+              "id": "u1",
+              "artist": "U1"
+            },
+            "radio": [
+              "only1"
+            ]
+          },
+          {
+            "seed": {
+              "id": "u2",
+              "artist": "U2"
+            },
+            "radio": [
+              "only2"
+            ]
+          },
+          {
+            "seed": {
+              "id": "u3",
+              "artist": "U3"
+            },
+            "radio": [
+              "only3"
+            ]
+          },
+          {
+            "seed": {
+              "id": "u4",
+              "artist": "U4"
+            },
+            "radio": [
+              "only4"
+            ]
+          },
+          {
+            "seed": {
+              "id": "u5",
+              "artist": "U5"
+            },
+            "radio": [
+              "only5"
+            ]
+          }
+        ]
+      },
+      "out": [
+        [
+          "u0"
+        ],
+        [
+          "u1"
+        ],
+        [
+          "u2"
+        ],
+        [
+          "u3"
+        ]
+      ]
+    },
+    {
+      "note": "no seeds, no mixes",
+      "in": {
+        "radios": []
+      },
+      "out": []
+    }
+  ]
+}

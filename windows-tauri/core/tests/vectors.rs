@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use mero_core::{
     data::library::Play,
-    music::{models::Song, recommender::{Taste, artists_missing, pick_seeds, rerank, play_weight, seeds_by_weight, weigh}, versions::version_key},
+    music::{models::Song, radio::clusters, recommender::{Taste, artists_missing, pick_seeds, rerank, play_weight, seeds_by_weight, weigh}, versions::version_key},
 };
 use serde_json::Value;
 
@@ -88,6 +88,15 @@ fn check(name: &str, case: &Value) -> Result<(), String> {
             let known: std::collections::HashSet<String> = i["known"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect();
             let got: Vec<String> = rerank(&scored, &known, i["len"].as_u64().unwrap() as usize).into_iter().map(|s| s.id).collect();
             let want: Vec<String> = out.as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect();
+            if got == want { Ok(()) } else { Err(format!("got {got:?}")) }
+        }
+        "clusters" => {
+            let radios: Vec<(Song, Vec<Song>)> = i["radios"].as_array().unwrap().iter().map(|v| {
+                let song = |id: &str, artist: &str| Song { id: id.into(), title: "t".into(), artist: artist.into(), album: String::new(), duration_sec: 200, thumbnail_url: None };
+                (song(v["seed"]["id"].as_str().unwrap(), v["seed"]["artist"].as_str().unwrap()), v["radio"].as_array().unwrap().iter().map(|r| song(r.as_str().unwrap(), "r")).collect())
+            }).collect();
+            let got: Vec<Vec<String>> = clusters(&radios).into_iter().map(|g| g.into_iter().map(|s| s.id).collect()).collect();
+            let want: Vec<Vec<String>> = out.as_array().unwrap().iter().map(|g| g.as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect()).collect();
             if got == want { Ok(()) } else { Err(format!("got {got:?}")) }
         }
         other => Err(format!("no checker for {other}")),

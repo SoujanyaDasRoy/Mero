@@ -51,11 +51,7 @@ export function Home() {
               ))}
             </section>
           )}
-          {taste.mixes.length > 0 && (
-            <Shelf title="Made for you" subtitle="A mix for each artist you keep coming back to">
-              {taste.mixes.map((m) => <Card key={m.artist} title={`${m.artist} Mix`} subtitle={`Starts with ${m.seed.title}`} url={m.seed.thumbnailUrl} play={() => void attempt(api.playArtistMix(m.seed))} size={168} />)}
-            </Shelf>
-          )}
+          <MadeForYou version={version} mixes={taste.mixes} />
           {taste.heavy.length > 3 && <Shelf title="On repeat">{taste.heavy.map(songCard(taste.heavy))}</Shelf>}
           <MoreLike version={version} />
           <TopPicks version={version} />
@@ -68,6 +64,19 @@ export function Home() {
       </section>
       <YouTubeShelves />
     </div>
+  );
+}
+
+/** Daily Mixes (your favourites grouped by mood, from YouTube radios, so they arrive a moment later), then one per artist. */
+function MadeForYou({ version, mixes }: { version: string; mixes: { artist: string; seed: Song }[] }) {
+  const [daily] = useLoad(() => api.dailyMixes(), [version.split(",")[1]]);
+  const days = daily && !failed(daily) ? daily : [];
+  if (!days.length && !mixes.length) return null;
+  return (
+    <Shelf title="Made for you" subtitle="Your favourites grouped the way you listen, new every day">
+      {days.map((d) => <Card key={d.name} title={d.name} subtitle={d.artists.join(", ")} mosaic={d.covers} url={d.covers[0]} play={() => void attempt(api.playDailyMix(d.seeds))} size={168} />)}
+      {mixes.map((m) => <Card key={m.artist} title={`${m.artist} Mix`} subtitle={`Starts with ${m.seed.title}`} url={m.seed.thumbnailUrl} play={() => void attempt(api.playArtistMix(m.seed))} size={168} />)}
+    </Shelf>
   );
 }
 

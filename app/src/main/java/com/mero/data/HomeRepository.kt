@@ -260,7 +260,13 @@ fun rankShelvesByTaste(sections: List<HomeSection>, artistAffinity: Map<String, 
 const val YOUR_MIX = "Your"
 
 /** A "Made for you" mix: one artist this listener loves, and where to start. */
-data class MixSeed(val artist: String, val seed: Song)
+data class MixSeed(
+    val artist: String,
+    val seed: Song,
+    /** For a Daily Mix (spec v2): the group of favourites it is made from, and its two main artists. */
+    val dailySeeds: List<Song> = emptyList(),
+    val dailyArtists: List<String> = emptyList(),
+)
 
 /**
  * One mix per favourite artist, most-loved first, each starting from that

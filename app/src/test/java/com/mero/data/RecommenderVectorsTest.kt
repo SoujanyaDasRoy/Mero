@@ -80,6 +80,16 @@ class RecommenderVectorsTest {
             val want = out.jsonArray.map { it.jsonPrimitive.content }
             if (got == want) null else "got $got"
         }
+        "clusters" -> {
+            val radios = i.getValue("radios").jsonArray.map { it.jsonObject }.map { v ->
+                val seed = v.getValue("seed").jsonObject
+                com.mero.domain.Song(id = seed.str("id"), title = "t", artist = seed.str("artist")) to
+                    v.getValue("radio").jsonArray.map { com.mero.domain.Song(id = it.jsonPrimitive.content, title = "t", artist = "r") }
+            }
+            val got = clusters(radios).map { g -> g.map { it.id } }
+            val want = out.jsonArray.map { g -> g.jsonArray.map { it.jsonPrimitive.content } }
+            if (got == want) null else "got $got"
+        }
         else -> "no checker for $name"
     }
 

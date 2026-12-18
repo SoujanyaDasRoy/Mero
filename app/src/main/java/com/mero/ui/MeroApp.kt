@@ -1719,11 +1719,16 @@ private fun MeroContent(
                                 mostPlayed.forEach { merge(com.mero.data.primaryArtist(it), 1, Int::plus) }
                             }
                         }
-                        val mixes = remember(mostPlayed, likedSongs) {
+                        // Daily Mixes (spec v2) need YouTube radios, so they arrive a moment after the rest of Home.
+                        var dailyMixes by remember { mutableStateOf<List<com.mero.data.MixSeed>>(emptyList()) }
+                        LaunchedEffect(com.mero.data.today(), likedSongs.size) {
+                            dailyMixes = runCatching { container.radioRepository.dailyMixes(library.taste(seedLimit = 15)) }.getOrDefault(emptyList())
+                        }
+                        val mixes = remember(mostPlayed, likedSongs, dailyMixes) {
                             // Today's artists and seeds (Freshness.kt): different every day, always yours.
                             val byArtist = com.mero.data.mixSeedsForDay(mostPlayed + likedSongs, com.mero.data.today())
                             // "Your Mix" first: made from everything this listener loves, not one artist.
-                            listOfNotNull(byArtist.firstOrNull()?.let { com.mero.data.MixSeed(com.mero.data.YOUR_MIX, it.seed) }) + byArtist
+                            listOfNotNull(byArtist.firstOrNull()?.let { com.mero.data.MixSeed(com.mero.data.YOUR_MIX, it.seed) }) + dailyMixes + byArtist
                         }
                         HomeScreen(
                             friendsBadge = friendsOverview?.let { it.listenAsks.size + it.incoming.size + it.liveCount } ?: 0,
@@ -1732,7 +1737,14 @@ private fun MeroContent(
                             sections = personalSections + com.mero.data.rankShelvesByTaste(homeSections, affinity),
                             mixes = mixes,
                             onMix = { mix ->
-                                if (mix.artist != com.mero.data.YOUR_MIX) {
+                                if (mix.dailySeeds.isNotEmpty()) {
+                                    scope.launch {
+                                        val songs = container.radioRepository.playDaily(mix.dailySeeds, library.taste(seedLimit = 15), servedSongs()).getOrNull().orEmpty()
+                                        rememberServed(songs)
+                                        val first = songs.firstOrNull()
+                                        if (first == null) say("Couldn't make this mix right now. Check your connection.") else playFrom(first, songs, mix.artist)
+                                    }
+                                } else if (mix.artist != com.mero.data.YOUR_MIX) {
                                     playWithSimilar(mix.seed, mix.artist + " Mix")
                                 } else {
                                     scope.launch {

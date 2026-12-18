@@ -135,6 +135,50 @@ fun rerank(scored: List<Pair<Song, Double>>, knownArtists: Set<String>, len: Int
     return out
 }
 
+/** Songs two radios must share for their seeds to be one taste (spec v2). */
+const val SHARED_FOR_CLUSTER = 3
+const val DAILY_MIXES = 4
+
+/**
+ * The listener's favourites grouped into the few moods they listen in (spec v2): seeds whose radios share 3+ songs are one
+ * group, joined through chains. Biggest first, ties by where the group's first seed sits; at most four. Same as the
+ * Windows app: clusters.json.
+ */
+fun clusters(radios: List<Pair<Song, List<Song>>>): List<List<Song>> {
+    val ids = radios.map { (_, r) -> r.mapTo(HashSet()) { it.id } }
+    val parent = IntArray(radios.size) { it }
+    fun root(i: Int): Int {
+        var r = i
+        while (parent[r] != r) r = parent[r]
+        parent[i] = r
+        return r
+    }
+    for (a in radios.indices) for (b in a + 1 until radios.size) {
+        if (ids[a].count { it in ids[b] } >= SHARED_FOR_CLUSTER) {
+            val ra = root(a)
+            val rb = root(b)
+            parent[maxOf(ra, rb)] = minOf(ra, rb)
+        }
+    }
+    val groups = LinkedHashMap<Int, MutableList<Int>>()
+    for (i in radios.indices) groups.getOrPut(root(i)) { mutableListOf() } += i
+    return groups.values
+        .sortedWith(compareByDescending<MutableList<Int>> { it.size }.thenBy { it.first() })
+        .take(DAILY_MIXES)
+        .map { g -> g.map { radios[it].first } }
+}
+
+/** A Daily Mix's two most frequent artists, as written ("Arijit Singh"), ties by which comes first. */
+fun dailyMixArtists(group: List<Song>): List<String> {
+    val counts = LinkedHashMap<String, Int>()
+    for (s in group) {
+        val end = listOf(",", "&", " x ", " feat", " ft.").map { s.artist.indexOf(it) }.filter { it >= 0 }.minOrNull() ?: s.artist.length
+        val name = s.artist.substring(0, end).trim()
+        if (name.isNotEmpty()) counts.merge(name, 1, Int::plus)
+    }
+    return counts.entries.sortedByDescending { it.value }.take(2).map { it.key }
+}
+
 const val SESSION_SEEDS = 3
 const val TASTE_SEEDS = 6
 const val REDISCOVER_SEEDS = 3
