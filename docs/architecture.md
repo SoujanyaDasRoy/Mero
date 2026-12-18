@@ -290,6 +290,20 @@ decides, so no CRDT is needed). If the site is unreachable, playlists keep worki
 *Revisit trigger:* D1 or KV storage past half of the free tier, more than about 50 people using it, or a leaked
 group link being abused (then: per-group owner tokens and a "reset link").
 
+### Why the Windows app is Tauri, Rust and React (2026-12-17)
+
+The first Windows app was C# and WinUI 3. It worked, but WinUI built in code made each screen slow to change, and its
+YouTube path (YoutubeExplode) kept a refused anonymous visitor id and stalled. The replacement keeps every rule in a Rust
+crate (`windows-tauri/core`, tested on its own: audio, cache, library, sync, friends, recommendations) and draws the window
+in React inside the system WebView2, with a hand-written bridge (`src/api.ts`).
+
+*Alternatives:* staying on WinUI (rejected: every visual change cost a rebuild of hand-written layout code); Electron
+(rejected: ships its own Chromium, ~150 MB installer against Tauri's ~4 MB); Flutter or Compose Multiplatform sharing the
+phone's code (rejected: Compose Desktop needs a JVM and has no WebView-free media stack that plays YouTube's audio well).
+The cost accepted: ~125 MB of memory while playing (WebView2) against the C# app's ~30 MB.
+
+*Revisit trigger:* WebView2 memory becomes a complaint, or Tauri stops being maintained.
+
 ### Smaller decisions
 
 **`Result<T>` at repository boundaries, not exceptions.** Errors become values
@@ -320,6 +334,8 @@ changes, so does the answer.
 | Single audio source (YouTube) | A second source is added — *then* build the abstraction, not before |
 | Client-side extraction only | Upstream is repeatedly slow to fix breakage → evaluate the `youtubedl-android` fallback (PRD §9) |
 | Share site on Cloudflare free tier (no accounts) | Storage past half the free tier, ~50+ users, or link abuse |
+| Windows app on Tauri + Rust + React | WebView2 memory becomes a complaint, or Tauri stops being maintained |
+| Recommender written twice, held by shared vectors | The two copies drift past what the vectors catch, or the engine passes ~1,500 lines |
 
 ---
 

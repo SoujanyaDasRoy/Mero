@@ -1,10 +1,10 @@
 # Third-party notices (Mero for Windows)
 
+The Rust and npm libraries the app is built from are listed in `../LICENSES/WINDOWS-THIRD-PARTY.md`; each keeps its own licence.
+
 ## Phosphor Icons
 
-The icons in `Mero.App/Ui.Icons.cs` are from Phosphor Icons (https://phosphoricons.com,
-`@phosphor-icons/core` 2.1.1), regular and fill weights, converted from their 256-unit
-SVGs to path data on a 24-unit grid with every path command made absolute.
+The icons are Phosphor Icons (https://phosphoricons.com), from the `@phosphor-icons/react` package.
 
 MIT License. Copyright (c) 2023 Phosphor Icons.
 
@@ -28,7 +28,7 @@ SOFTWARE.
 
 ## Inter
 
-The typeface files in `Mero.App/Assets/Fonts/` are Inter
+The typeface files in `src/assets/` are Inter
 (https://rsms.me/inter/), Copyright (c) 2016 The Inter Project Authors,
 licensed under the SIL Open Font License 1.1
 (https://openfontlicense.org). The full licence text ships with the upstream

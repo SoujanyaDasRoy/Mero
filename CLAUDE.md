@@ -82,6 +82,22 @@ Playback runs in a `MediaSessionService`; Compose drives it through a
 Koin; M1 deviates deliberately because the object graph is three objects.
 Introduce Koin when the graph actually justifies it, not before.
 
+## Windows
+
+`windows-tauri/`: Tauri 2 with a Rust core (`core/`, the logic and its tests), a thin shell (`src-tauri/`) and a React +
+TypeScript window (`src/`, bridge in `src/api.ts`). It replaced the C# app (removed 2026-12-18; plan
+`docs/superpowers/plans/2026-12-17-windows-rust-react-migration.md`). Same library file, same Mero ID file and the same
+sync format as the phone, so a person moves between them freely.
+
+```bash
+cd windows-tauri && npm run build && npx tauri build --no-bundle --debug   # CARGO_TARGET_DIR outside OneDrive
+cd windows-tauri/core && cargo test
+MERO_SITE=http://127.0.0.1:8788 cargo test --test live_sync --test live_social   # local share site only
+```
+
+A development run sets `MERO_DATA` to a scratch folder; it then never talks to the live share site unless `MERO_SITE`
+names a local one. Never point the live tests at `meroapp.pages.dev`.
+
 ## Testing
 
 Pure logic with real edge cases gets strict TDD — format selection, URI

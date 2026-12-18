@@ -133,21 +133,21 @@ If extraction fails, stop: no UI stack fixes that. If only memory fails, the fal
 The gate was passed and the go-ahead given. Each step now builds one screen together with the logic it needs, so there is something to use and comment on after every one. The tasks below stay as the list of what each part must do; their tests move with them.
 
 - [x] 1. App frame: sidebar, top bar, player bar, queue (18 tests), cache (6 → 5, one merged), engine, quick search for songs, tray. Already includes from step 2: Up next with drag, Related, lyric size, wrong lyrics
-- [ ] 2. The rest of Now Playing: likes, add to playlist. Media keys (`souvlaki`), fetching `yt-dlp.exe` on first need
-- [ ] 3. Library and playlists, on a copy of the real library. Plays are recorded from here on
-- [ ] 4. Home
-- [ ] 5. Search, artist and album pages
-- [ ] 6. Settings and Equalizer
-- [ ] 7. Mero ID, sync, groups, Friends
+- [x] 2. The rest of Now Playing: likes, add to playlist. Media keys (`souvlaki`), fetching `yt-dlp.exe` on first need
+- [x] 3. Library and playlists, on a copy of the real library. Plays are recorded from here on
+- [x] 4. Home
+- [x] 5. Search, artist and album pages
+- [x] 6. Settings and Equalizer
+- [x] 7. Mero ID, sync, groups, Friends. Tested end to end against a local `wrangler pages dev` (`core/tests/live_sync.rs`, `live_social.rs`); opens the C# app's DPAPI-sealed `mero-id.json`
 
 The bridge is written by hand in `src/api.ts` beside `commands.rs`, not generated: `tauri-specta` for Tauri 2 is still a release candidate. Revisit if the two drift apart.
 
 ### Asked for on 2026-12-17, not in the original plan
 
 - [x] Windows icon with the phone's launcher background (both Windows apps)
-- [ ] Layouts inspired by the UI libraries the user has in mind (names or links still to come)
-- [ ] Android: save an album or playlist from its page (`CollectionScreen.kt` has only Play and Shuffle), and an easy way to import a playlist (today only in Settings)
-- [ ] A much better recommendation engine on both apps. Own spec and plan; the notes so far:
+- [x] Layouts inspired by shadcn/ui: Radix menus, segmented tabs, quiet cards, toasts (Sonner), a virtual song list
+- [x] Android: save an album or playlist from its page (`CollectionScreen.kt` has only Play and Shuffle), and an easy way to import a playlist (today only in Settings)
+- [ ] A much better recommendation engine on both apps. Spec `docs/superpowers/specs/2026-12-18-recommendation-engine-v2.md`, plan `docs/superpowers/plans/2026-12-18-recommendation-engine-v2.md`, waiting for review. The notes that started it:
   - Every candidate comes from YouTube's radio for at most six seed songs. Nothing is learnt from which songs this person plays together, from their playlists, or from the group
   - A skip is "left within 30 s"; how much of a song was heard and whether it was chosen or autoplayed are recorded and not used
   - Taste is one number per artist: no language, era, mood, time of day, or what this session is about
@@ -288,8 +288,9 @@ Plain CSS with custom properties, CSS transitions, and the browser's own `<dialo
 ### Task 16: Switch over
 
 - [ ] Copy `%LOCALAPPDATA%\Mero` and `%APPDATA%\Mero` to a dated backup folder
-- [ ] Run the new app on the real library for a week of normal use. Way back: start the C# app and delete `cache\`
-- [ ] Then, with approval: delete `windows/`, update `CLAUDE.md`, `docs/architecture.md` (decision, alternatives, revisit trigger) and the README, and move the notices file
+- [ ] Run the new app on the real library for a week of normal use. Way back: check out f902a4b and build the C# app, or run the copy still in `windows\Mero.App\bin`
+- [x] Delete `windows/` (asked for on 2026-12-17, done 2026-12-18 before the week of use: the way back is the commit before it, f902a4b, and the built C# app still on disk), update `CLAUDE.md`, move the notices file
+- [x] `docs/architecture.md`: the decision, its alternatives and revisit trigger
 - [ ] Publishing to friends is a separate decision
 
 ## Decisions needed before Task 1
