@@ -10,8 +10,10 @@ import kotlin.math.min
  */
 data class Taste(
     val likedIds: Set<String> = emptySet(),
-    /** Primary artist (lowercase) to how strongly they are liked and played. */
-    val artistAffinity: Map<String, Int> = emptyMap(),
+    /** Primary artist (lowercase) to the sum of their songs' decayed play weights and likes (spec v2); negative when skipped. */
+    val artistAffinity: Map<String, Double> = emptyMap(),
+    /** Song id to its decayed play weights plus 2.0 for a like: what seeds are chosen by. */
+    val songWeight: Map<String, Double> = emptyMap(),
     /** Heard lately; worth hearing again, just not straight away. */
     val recentIds: Set<String> = emptySet(),
     /** Song id to times skipped in its first seconds. */
@@ -58,7 +60,7 @@ fun rankForTaste(candidates: List<Song>, taste: Taste): List<Song> {
         // come forward.
         var score = 0.5 * (1.0 - index.toDouble() / n)
         if (liked) score += 0.6
-        score += 0.5 * min(1.0, (taste.artistAffinity[artist] ?: 0) / 3.0)
+        score += 0.5 * min(1.0, (taste.artistAffinity[artist] ?: 0.0) / 3.0)
         if (song.id in taste.recentIds) score -= 0.8
         score -= 0.4 * skips
         if (!liked && (taste.artistSkips[artist] ?: 0) >= 3) score -= 0.5

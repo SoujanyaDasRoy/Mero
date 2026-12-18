@@ -28,6 +28,27 @@ class RecommenderVectorsTest {
             val got = playWeight(i.str("origin"), i.long("listened_ms"), i.long("duration_ms"), i.bool("restarted"), i.double("age_days"))
             if (close(got, out.jsonPrimitive.double)) null else "got $got"
         }
+        "taste" -> {
+            val plays = i.getValue("plays").jsonArray.map { it.jsonObject }.map { p ->
+                PlayRow(p.str("track_id"), p.str("artist_key"), p.long("started_at_ms"), p.long("listened_ms"), p.long("duration_ms"), p.str("origin"), p.bool("restarted"))
+            }
+            val likes = i.getValue("likes").jsonArray.map { it.jsonObject }.map { it.str("id") to it.str("artist_key") }
+            val (songs, artists) = weigh(plays, likes, i.long("now"))
+            val o = out.jsonObject
+            fun same(got: Map<String, Double>, want: JsonObject) =
+                got.size == want.size && want.all { (k, v) -> got[k]?.let { close(it, v.jsonPrimitive.double) } == true }
+            val known = (plays.map { it.trackId to it.artistKey } + likes).associate { (id, artist) ->
+                id to com.mero.domain.Song(id = id, title = id, artist = artist, album = "", durationSec = 200, thumbnailUrl = null)
+            }
+            val seeds = seedsByWeight(songs, known, i.long("limit").toInt()).map { it.song.id }
+            val want = o.getValue("seeds").jsonArray.map { it.jsonPrimitive.content }
+            when {
+                !same(songs, o.getValue("song_weight").jsonObject) -> "song weights $songs"
+                !same(artists, o.getValue("artist_affinity").jsonObject) -> "artist affinity $artists"
+                seeds != want -> "seeds $seeds"
+                else -> null
+            }
+        }
         else -> "no checker for $name"
     }
 

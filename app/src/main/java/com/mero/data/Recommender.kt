@@ -39,6 +39,49 @@ fun playWeight(origin: String, listenedMs: Long, durationMs: Long, restarted: Bo
     return (base + if (restarted) 0.5 else 0.0) * Math.pow(0.5, max(0.0, ageDays) / 30.0)
 }
 
+/** One play as the recommender reads it: a row of play_events. */
+data class PlayRow(
+    val trackId: String,
+    val artistKey: String,
+    val startedAtMs: Long,
+    val listenedMs: Long,
+    val durationMs: Long,
+    val origin: String,
+    val restarted: Boolean,
+)
+
+/**
+ * Song weights and artist affinity from plays and likes (spec v2): each play's [playWeight] at its age, plus 2.0 for a
+ * like, summed per song and per artist. Likes are (song id, artist key). Same as the Windows app: taste.json.
+ */
+fun weigh(plays: List<PlayRow>, likes: List<Pair<String, String>>, nowMs: Long): Pair<Map<String, Double>, Map<String, Double>> {
+    val songs = HashMap<String, Double>()
+    val artists = HashMap<String, Double>()
+    for (p in plays) {
+        val w = playWeight(p.origin, p.listenedMs, p.durationMs, p.restarted, max(0L, nowMs - p.startedAtMs) / DAY_MS)
+        songs.merge(p.trackId, w, Double::plus)
+        artists.merge(p.artistKey, w, Double::plus)
+    }
+    for ((id, artist) in likes) {
+        songs.merge(id, 2.0, Double::plus)
+        artists.merge(artist, 2.0, Double::plus)
+    }
+    return songs to artists
+}
+
+/** The seeds: songs with a positive weight, heaviest first (ties by id, so both apps agree), at most two per artist, YouTube only. */
+fun seedsByWeight(weights: Map<String, Double>, songs: Map<String, Song>, limit: Int): List<Seed> {
+    val perArtist = HashMap<String, Int>()
+    return weights.entries
+        .filter { (id, w) -> w > 0 && isYouTubeIdForSeeds(id) && id in songs }
+        .sortedWith(compareByDescending<Map.Entry<String, Double>> { it.value }.thenBy { it.key })
+        .map { (id, w) -> Seed(songs.getValue(id), w) }
+        .filter { perArtist.merge(primaryArtist(it.song), 1, Int::plus)!! <= 2 }
+        .take(limit)
+}
+
+private fun isYouTubeIdForSeeds(id: String) = com.mero.domain.isYouTubeId(id)
+
 /**
  * Skips as a RATE, not a count. A favourite with 50 plays and 4 skips is fine; a song
  * started twice and skipped twice is not. The +3 is a prior so one data point proves little.
@@ -139,7 +182,7 @@ fun blendRadios(
         val artist = primaryArtist(song)
         var score = mass.getValue(song.id) / total
         if (liked) score += 0.3
-        score += 0.15 * min(1.0, (taste.artistAffinity[artist] ?: 0) / 3.0)
+        score += 0.15 * min(1.0, (taste.artistAffinity[artist] ?: 0.0) / 3.0)
 
         val last = taste.lastPlayedAt[song.id]
         score -= when {
@@ -153,7 +196,7 @@ fun blendRadios(
 
         if (!liked) {
             val aSkips = taste.artistSkips[artist] ?: 0
-            val aLove = taste.artistAffinity[artist] ?: 0
+            val aLove = max(0.0, taste.artistAffinity[artist] ?: 0.0)
             val aRate = aSkips / (aSkips + aLove + 3.0)
             if (aSkips >= 3 && aRate > 0.3) score -= 0.4
         }

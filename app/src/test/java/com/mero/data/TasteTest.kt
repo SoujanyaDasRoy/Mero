@@ -26,7 +26,7 @@ class TasteTest {
     @Test
     fun `artists you like and play come forward`() {
         val radio = listOf(song("1", "X"), song("2", "Y"), song("3", "Arijit Singh"))
-        val taste = Taste(artistAffinity = mapOf("arijit singh" to 5))
+        val taste = Taste(artistAffinity = mapOf("arijit singh" to 5.0))
         assertEquals("3", rankForTaste(radio, taste).first().id)
     }
 

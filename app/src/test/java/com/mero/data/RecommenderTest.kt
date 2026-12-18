@@ -68,7 +68,7 @@ class RecommenderTest {
     @Test
     fun `artist name alone does not outrank similarity`() {
         val radio = listOf(song("1", "Other"), song("2", "Other2"), song("3", "Fav"))
-        val taste = Taste(artistAffinity = mapOf("fav" to 9))
+        val taste = Taste(artistAffinity = mapOf("fav" to 9.0))
         assertEquals("1", blendRadios(listOf(3.0 to radio), taste).first().id)
     }
 

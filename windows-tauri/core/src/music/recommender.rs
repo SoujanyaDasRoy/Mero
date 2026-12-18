@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::{
-    data::{library::{Library, now_ms}, local_songs},
+    data::{library::{Library, Play, now_ms}, local_songs},
     music::models::Song,
 };
 
@@ -37,7 +37,9 @@ pub struct Seed {
 pub struct Taste {
     pub liked: HashSet<String>,
     /// Artist (small letters) to how strongly they are liked and played.
-    pub artist_affinity: HashMap<String, u32>,
+    pub artist_affinity: HashMap<String, f64>,
+    /// Each song's decayed play weights plus 2.0 for a like (spec v2): what seeds are chosen by.
+    pub song_weight: HashMap<String, f64>,
     pub recent: HashSet<String>,
     pub skips: HashMap<String, u32>,
     pub artist_skips: HashMap<String, u32>,
@@ -62,6 +64,40 @@ pub fn play_weight(origin: &str, listened_ms: i64, duration_ms: i64, restarted: 
         heard_weight / 2.0
     };
     (base + if restarted { 0.5 } else { 0.0 }) * 0.5f64.powf(age_days.max(0.0) / 30.0)
+}
+
+/// Song weights and artist affinity from plays and likes (spec v2): each play's `play_weight` at its age, plus 2.0 for a like,
+/// summed per song and per artist. Likes are (song id, artist key).
+pub fn weigh(plays: &[Play], likes: &[(String, String)], now: i64) -> (HashMap<String, f64>, HashMap<String, f64>) {
+    let (mut songs, mut artists): (HashMap<String, f64>, HashMap<String, f64>) = Default::default();
+    for p in plays {
+        let w = play_weight(&p.origin, p.listened_ms, p.duration_ms, p.restarted, (now - p.started_at_ms).max(0) as f64 / DAY_MS);
+        *songs.entry(p.track_id.clone()).or_default() += w;
+        *artists.entry(p.artist_key.clone()).or_default() += w;
+    }
+    for (id, artist) in likes {
+        *songs.entry(id.clone()).or_default() += 2.0;
+        *artists.entry(artist.clone()).or_default() += 2.0;
+    }
+    (songs, artists)
+}
+
+/// The seeds: songs with a positive weight, heaviest first (ties by id, so both apps agree), at most two per artist, never a
+/// file on this PC.
+pub fn seeds_by_weight(weights: &HashMap<String, f64>, songs: &HashMap<String, Song>, limit: usize) -> Vec<Seed> {
+    let mut ranked: Vec<(&String, f64)> = weights.iter().filter(|(id, w)| **w > 0. && !local_songs::is_local(id) && songs.contains_key(*id)).map(|(id, w)| (id, *w)).collect();
+    ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    let mut per_artist: HashMap<String, usize> = HashMap::new();
+    ranked
+        .into_iter()
+        .filter_map(|(id, weight)| {
+            let song = songs[id].clone();
+            let n = per_artist.entry(song.artist_key()).or_default();
+            *n += 1;
+            (*n <= 2).then_some(Seed { song, weight })
+        })
+        .take(limit)
+        .collect()
 }
 
 pub fn skip_rate(skips: u32, plays: u32) -> f64 {
@@ -143,8 +179,8 @@ pub fn blend_radios(radios: &[(f64, Vec<Song>)], taste: &Taste, o: Blend) -> Vec
             continue;
         }
         let artist = s.artist_key();
-        let love = taste.artist_affinity.get(&artist).copied().unwrap_or(0);
-        let mut score = mass[&*s.id] / total + if liked { 0.3 } else { 0. } + 0.15 * (love as f64 / 3.).min(1.);
+        let love = taste.artist_affinity.get(&artist).copied().unwrap_or(0.);
+        let mut score = mass[&*s.id] / total + if liked { 0.3 } else { 0. } + 0.15 * (love / 3.).min(1.);
         score -= match taste.last_played_at.get(&s.id) {
             Some(&last) => 0.8 * (-((now - last).max(0) as f64 / HOUR_MS) / tau).exp(),
             None if taste.recent.contains(&s.id) => 0.8,
@@ -155,7 +191,7 @@ pub fn blend_radios(radios: &[(f64, Vec<Song>)], taste: &Taste, o: Blend) -> Vec
         score -= served_penalty(o.served.and_then(|m| m.get(&s.id)).map(|shown| today - shown));
         let artist_skips = taste.artist_skips.get(&artist).copied().unwrap_or(0);
         // an artist skipped often, for how much they are played, is held back
-        if !liked && artist_skips >= 3 && artist_skips as f64 / (artist_skips + love + 3) as f64 > 0.3 {
+        if !liked && artist_skips >= 3 && artist_skips as f64 / (artist_skips as f64 + love.max(0.) + 3.) > 0.3 {
             score -= 0.4;
         }
         scored.push((s, score));
@@ -207,20 +243,16 @@ pub fn taste_from(library: &Library, tau_days: f64, seeds: usize) -> Taste {
 }
 
 /// Taste as it was at `now`: only the plays and likes from before then.
-pub fn taste_at(library: &Library, now: i64, tau_days: f64, seeds: usize) -> Taste {
+pub fn taste_at(library: &Library, now: i64, _tau_days: f64, seeds: usize) -> Taste {
     let stats = stats_from(library, now);
     let mut t = Taste::default();
-    for s in stats.iter().filter(|s| s.liked) {
-        *t.artist_affinity.entry(s.song.artist_key()).or_default() += 2;
-        t.liked.insert(s.song.id.clone());
-    }
-    // each of the 50 most-played counts once for its artist: range, not one song on repeat
-    let mut played: Vec<&SongStats> = stats.iter().filter(|s| s.plays > 0).collect();
-    played.sort_by_key(|s| std::cmp::Reverse(s.plays));
-    for s in played.iter().take(50) {
-        *t.artist_affinity.entry(s.song.artist_key()).or_default() += 1;
-    }
+    let plays: Vec<Play> = library.plays_since(now - 180 * DAY_MS as i64).unwrap_or_default().into_iter().filter(|p| p.started_at_ms < now).collect();
+    let likes: Vec<(String, String)> = stats.iter().filter(|s| s.liked).map(|s| (s.song.id.clone(), s.song.artist_key())).collect();
+    (t.song_weight, t.artist_affinity) = weigh(&plays, &likes, now);
     for s in &stats {
+        if s.liked {
+            t.liked.insert(s.song.id.clone());
+        }
         if s.skips > 0 {
             *t.artist_skips.entry(s.song.artist_key()).or_default() += s.skips;
             t.skips.insert(s.song.id.clone(), s.skips);
@@ -233,7 +265,8 @@ pub fn taste_at(library: &Library, now: i64, tau_days: f64, seeds: usize) -> Tas
         }
     }
     t.recent = library.plays_since(0).unwrap_or_default().into_iter().filter(|p| p.started_at_ms < now).take(RECENT_WINDOW).map(|p| p.track_id).collect();
-    t.seeds = taste_seeds(&stats, now, seeds, tau_days);
+    let songs: HashMap<String, Song> = stats.into_iter().map(|s| (s.song.id.clone(), s.song)).collect();
+    t.seeds = seeds_by_weight(&t.song_weight, &songs, seeds);
     t
 }
 
@@ -327,7 +360,7 @@ mod tests {
     #[test]
     fn artist_name_alone_does_not_outrank_similarity() {
         let radio = vec![with_artist("1", "Other"), with_artist("2", "Other2"), with_artist("3", "Fav")];
-        let t = Taste { artist_affinity: [("fav".into(), 9)].into(), ..Default::default() };
+        let t = Taste { artist_affinity: [("fav".into(), 9.)].into(), ..Default::default() };
         assert_eq!(blend(&[(3., radio)], &t)[0], "1");
     }
 

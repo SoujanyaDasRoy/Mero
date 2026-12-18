@@ -75,7 +75,7 @@ fun blendRadiosLegacy(
         val artist = primaryArtist(song)
         var score = mass.getValue(song.id) / total
         if (liked) score += 0.3
-        score += 0.15 * min(1.0, (taste.artistAffinity[artist] ?: 0) / 3.0)
+        score += 0.15 * min(1.0, (taste.artistAffinity[artist] ?: 0.0) / 3.0)
         if (song.id in taste.recentIds) score -= 0.8
         score -= 0.4 * skips
         if (!liked && (taste.artistSkips[artist] ?: 0) >= 3) score -= 0.4

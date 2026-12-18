@@ -487,6 +487,10 @@ interface MeroDao {
     @Query("SELECT * FROM play_events WHERE device IS NULL AND finalized = 1 AND startedAtMs >= :fromMs")
     suspend fun ownPlayEventsSince(fromMs: Long): List<PlayEventEntity>
 
+    /** Every finished play since then, from every device: what taste is weighed from (spec v2). */
+    @Query("SELECT * FROM play_events WHERE finalized = 1 AND startedAtMs >= :fromMs")
+    suspend fun playEventsSince(fromMs: Long): List<PlayEventEntity>
+
     @Query("DELETE FROM play_events WHERE device = :device AND startedAtMs >= :fromMs AND startedAtMs < :toMs")
     suspend fun deleteDevicePlays(device: String, fromMs: Long, toMs: Long)
 

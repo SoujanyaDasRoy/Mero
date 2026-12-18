@@ -109,24 +109,24 @@ class LibraryRepository(private val dao: MeroDao, private val useV2: () -> Boole
      */
     suspend fun taste(tauDays: Double = 45.0, seedLimit: Int = 6): Taste {
         val liked = liked.first()
-        val played = mostPlayed.first()
         val skipped = dao.skipped()
-        val affinity = HashMap<String, Int>()
-        liked.forEach { affinity.merge(primaryArtist(it), 2, Int::plus) }
-        // Each of the 50 most-played songs counts once for its artist, so an
-        // artist is favoured for range rather than one song on repeat.
-        played.forEach { affinity.merge(primaryArtist(it), 1, Int::plus) }
+        val now = System.currentTimeMillis()
+        val plays = dao.playEventsSince(now - 180 * 86_400_000L).map {
+            PlayRow(it.trackId, it.artistKey, it.startedAtMs, it.listenedMs, it.durationMs, it.origin, it.restarted)
+        }
+        val (songWeight, affinity) = weigh(plays, liked.map { it.id to primaryArtist(it) }, now)
         val artistSkips = HashMap<String, Int>()
         skipped.forEach { artistSkips.merge(primaryArtist(it.toDomain()), it.skipCount, Int::plus) }
         val felt = dao.tasteSongs()
         return Taste(
             likedIds = liked.mapTo(HashSet()) { it.id },
             artistAffinity = affinity,
+            songWeight = songWeight,
             recentIds = recentlyPlayed.first().take(RECENT_WINDOW).mapTo(HashSet()) { it.id },
             skips = skipped.associate { it.id to it.skipCount },
             artistSkips = artistSkips,
             seeds = felt.map { SongStats(it.toDomain(), it.liked, it.playCount, it.lastPlayedAt, it.skipCount) }.let { stats ->
-                if (useV2()) tasteSeeds(stats, System.currentTimeMillis(), limit = seedLimit, tauDays = tauDays) else tasteSeedsLegacy(stats, System.currentTimeMillis())
+                if (useV2()) seedsByWeight(songWeight, stats.associate { it.song.id to it.song }, seedLimit) else tasteSeedsLegacy(stats, now)
             },
             plays = felt.associate { it.id to it.playCount },
             lastPlayedAt = felt.mapNotNull { e -> e.lastPlayedAt?.let { e.id to it } }.toMap(),
