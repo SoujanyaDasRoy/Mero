@@ -113,7 +113,7 @@ export function App() {
       <WindowButtons />
       <Popups />
       <QuestionDialog />
-      <Toaster position="bottom-center" offset={128} theme={dark ? "dark" : "light"} toastOptions={{ className: "toast" }} />
+      <Toaster position="bottom-center" offset={112} theme={dark ? "dark" : "light"} toastOptions={{ className: "toast" }} />
     </>
   );
 }
