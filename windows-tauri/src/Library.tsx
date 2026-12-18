@@ -16,7 +16,7 @@ const COUNT_OF: Partial<Record<LibraryTab, number>> = { all: 0, liked: 1, recent
 
 /** Opens whatever a pasted address leads to: a YouTube song or playlist, a friend's group playlist, or a friend link. */
 /** Whether pasted words are something Mero can open, rather than ordinary words to search for. */
-export const isLink = (text: string) => /youtu\.?be|meroapp\.pages\.dev\/|\/[fgp]\/[A-Za-z0-9]{8}|\.github\.io\/(playlist|song)\//.test(text);
+export const isLink = (text: string) => /^mero:\/\/|youtu\.?be|meroapp\.pages\.dev\/|\/[fgp]\/[A-Za-z0-9]{8}|\.github\.io\/(playlist|song)\//.test(text);
 
 export async function openPasted(text: string) {
   try {
@@ -34,6 +34,8 @@ export async function openPasted(text: string) {
       return;
     }
     if (/\/f\/[A-Za-z0-9]{8}/.test(text)) {
+      // a web page can hand Mero a link, so nobody is asked to be a friend without a yes
+      if (!confirm("Send a friend request to the person who gave you this link?")) return;
       const made = await api.friendAsk(text.trim());
       return void toast(made ? "You're friends now" : "Friend request sent");
     }
@@ -226,7 +228,8 @@ function CollectionMenu({ songs, own, smart, title }: { songs: Song[]; own?: Pla
     await attempt(api.shareLink(title, songs.map((s) => s.id), own?.id ?? null).then(copy), done);
     toast.dismiss(waiting);
   };
-  const copyLink = () => share("Making a link…", "Link copied. It works for 30 days.", (link) => navigator.clipboard.writeText(link));
+  const many = songs.length > 500 ? " It holds the first 500 songs." : "";
+  const copyLink = () => share("Making a link…", `Link copied. It works for 30 days.${many}`, (link) => navigator.clipboard.writeText(link));
   const copyPicture = () => share("Making the picture…", "Picture copied. Paste it into a chat.", (link) => copyPlaylistCard(title, songs.filter((s) => !s.id.startsWith("local-")), own?.cover, link));
   const item = (Icon: typeof Play, text: string, run: () => void, danger = false) => (
     <DropdownMenu.Item className={`menu-item ${danger ? "danger" : ""}`} onSelect={run}><Icon size={16} />{text}</DropdownMenu.Item>

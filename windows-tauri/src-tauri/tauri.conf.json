@@ -33,6 +33,9 @@
       "csp": "default-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://i.ytimg.com https://*.ggpht.com; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
     }
   },
+  "plugins": {
+    "deep-link": { "desktop": { "schemes": ["mero"] } }
+  },
   "bundle": {
     "active": true,
     "targets": [

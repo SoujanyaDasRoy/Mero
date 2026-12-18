@@ -21,6 +21,10 @@ pub fn parse_link(input: &str) -> Option<YouTubeLink> {
     if text.is_empty() || text.chars().any(char::is_whitespace) {
         return None;
     }
+    // the app's own link for a song
+    if let Some(id) = text.strip_prefix("mero://s/") {
+        return is_video_id(id).then(|| YouTubeLink { video_id: Some(id.into()), playlist_id: None });
+    }
     let url = reqwest::Url::parse(&if text.contains("://") { text.to_owned() } else { format!("https://{text}") }).ok()?;
     let host = url.host_str()?.to_lowercase();
     if !HOSTS.contains(&&*host) {
@@ -123,5 +127,11 @@ mod tests {
         assert!(find("zzzz").is_empty());
         assert_eq!(find("")[..5], ["Play", "Liked songs", "Road trip", "Late night drive", "Settings"]);
         assert_eq!(find("  ROAD  ")[0], "Road trip");
+    }
+
+    #[test]
+    fn mero_song_links_open_the_song() {
+        assert_eq!(parse_link("mero://s/JGwWNGJdvx8").and_then(|l| l.video_id).as_deref(), Some("JGwWNGJdvx8"));
+        assert_eq!(parse_link("mero://s/nope"), None);
     }
 }

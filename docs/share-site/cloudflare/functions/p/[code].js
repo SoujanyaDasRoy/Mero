@@ -25,5 +25,6 @@ export async function onRequestGet({ params, env, request }) {
     line: count,
     // YouTube builds an instant playlist from up to 50 ids.
     action: { href: "https://www.youtube.com/watch_videos?video_ids=" + data.s.slice(0, 50).join(","), label: "Play on YouTube" },
+    app: `mero://p/${code}`,
   });
 }

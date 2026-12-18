@@ -207,6 +207,7 @@ export const api = {
   shareLink: (name: string, songIds: string[], playlist: string | null) => call<string>("share_link", { name, songIds, playlist }),
   savePlaylistFile: (name: string, description: string | null, songs: Song[]) => call<boolean>("save_playlist_file", { name, description, songs }),
   openPlaylistFile: () => call<string | null>("open_playlist_file"),
+  launchLink: () => call<string | null>("launch_link"),
   groupLeave: (id: string) => call<void>("group_leave", { id }),
   groupSync: (id: string) => call<number>("group_sync", { id }),
   groupLink: (id: string) => call<string | null>("group_link", { id }),

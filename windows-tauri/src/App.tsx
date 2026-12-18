@@ -3,6 +3,7 @@ import { Toaster } from "sonner";
 import { api } from "./api";
 import { Artist, Search } from "./Browse";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { listen } from "@tauri-apps/api/event";
 import { PlayerBar, TopBar, WindowButtons } from "./Frame";
 import { LeftPanel, RightPanel } from "./Panels";
 import { Home } from "./Home";
@@ -38,10 +39,13 @@ function useShortcuts() {
     };
     // the mouse's back button
     const mouse = (e: MouseEvent) => { if (e.button === 3) { e.preventDefault(); back(); } else if (e.button === 4) { e.preventDefault(); forward(); } };
+    // a mero:// link, from the share site's "Open in Mero": now, or the one Mero was started with
+    const opened = listen<string>("open-link", (e) => void openPasted(e.payload));
+    void api.launchLink().then((link) => { if (link) void openPasted(link); });
     addEventListener("keydown", key, true); // capture: Space gets here before a focused button would take it
     addEventListener("paste", paste);
     addEventListener("mouseup", mouse);
-    return () => { removeEventListener("keydown", key, true); removeEventListener("paste", paste); removeEventListener("mouseup", mouse); };
+    return () => { removeEventListener("keydown", key, true); removeEventListener("paste", paste); removeEventListener("mouseup", mouse); void opened.then((stop) => stop()); };
   }, []);
 }
 

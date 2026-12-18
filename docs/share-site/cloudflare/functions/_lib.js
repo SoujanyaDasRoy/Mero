@@ -24,7 +24,7 @@ export function esc(s) {
  * The page a person (or WhatsApp's link preview) sees. The Open Graph tags are what a messaging app
  * reads to draw the preview; the body is for someone who opened the link in a browser without Mero.
  */
-export function page({ title, description, image, heading, line, action, redirect }) {
+export function page({ title, description, image, heading, line, action, app, redirect }) {
   const html = `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8">
@@ -51,6 +51,7 @@ export function page({ title, description, image, heading, line, action, redirec
 <h1>${esc(heading)}</h1>
 <p>${esc(line)}</p>
 ${action ? `<p><a class="button" href="${esc(action.href)}">${esc(action.label)}</a></p>` : ""}
+${app ? `<p><a class="plain" href="${esc(app)}">On a PC? Open in Mero for Windows</a></p>` : ""}
 <p><a class="plain" href="https://github.com/SoujanyaDasRoy/Mero/releases/latest">Get Mero, the free music player this was shared from</a></p>
 </main>
 ${redirect ? `<script>location.replace(${JSON.stringify(redirect)})</script>` : ""}

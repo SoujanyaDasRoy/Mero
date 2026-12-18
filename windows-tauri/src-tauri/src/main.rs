@@ -5,6 +5,7 @@ mod commands;
 mod home;
 mod library;
 mod media_keys;
+mod open;
 mod share;
 mod social;
 mod sync;
@@ -117,8 +118,14 @@ fn keep_resume_point(app: AppHandle) {
 }
 
 fn main() {
-    tauri::Builder::default()
+    let mut app = tauri::Builder::default();
+    // One Mero at a time, so a link opens in the one already playing. A test copy stays on its own.
+    if std::env::var_os("MERO_DATA").is_none() || std::env::var_os("MERO_SINGLE").is_some() {
+        app = app.plugin(tauri_plugin_single_instance::init(|app, args, _| open::received(app, args)));
+    }
+    app.plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
+        .manage(open::Opened(Mutex::new(open::wanted(std::env::args()))))
         .invoke_handler(tauri::generate_handler![
             commands::player,
             commands::queue,
@@ -205,6 +212,7 @@ fn main() {
             social::listen_end,
             social::group_make,
             social::group_preview,
+            open::launch_link,
             share::shared_preview,
             share::shared_import,
             share::share_link,
