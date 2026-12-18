@@ -136,6 +136,12 @@ pub fn set_eq(mero: App, on: bool, gains: [f32; BANDS], preamp: f32, preset: Str
     }
 }
 
+/// The preamp that keeps a curve from clipping without making it quieter than it needs to be.
+#[tauri::command]
+pub fn auto_preamp(gains: [f32; BANDS]) -> f64 {
+    mero_core::playback::eq_design::auto_preamp_db(&gains)
+}
+
 #[tauri::command]
 pub async fn search(mero: App<'_>, query: String, kind: ItemKind) -> Answer<Vec<SearchItem>> {
     Ok(mero.yt.search(&query, kind).await?)

@@ -18,7 +18,7 @@ async fn songs_are_fetched_whole_and_play() {
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 10, "something half-written was left behind");
 
     // the slow way, on its own (it may be refused too, so it gets a few goes)
-    let (alone, dest) = (YtDlp { exe: exe.into() }, dir.path().join("alone.m4a"));
+    let (alone, dest) = (YtDlp::new(exe.into()), dir.path().join("alone.m4a"));
     let mut tries = 0;
     while let Err(e) = alone.fetch("fJ9rUzIMcZQ", &dest).await {
         tries += 1;

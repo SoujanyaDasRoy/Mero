@@ -4,6 +4,7 @@
 mod commands;
 mod home;
 mod library;
+mod media_keys;
 mod window;
 
 use std::{path::PathBuf, sync::{Arc, Mutex}, time::Duration};
@@ -23,6 +24,8 @@ pub struct Mero {
     pub radio: Radio,
     pub lyrics: LyricsClient,
     pub data: PathBuf,
+    /// Tells the media keys' overlay what is playing.
+    media: Mutex<Option<std::sync::mpsc::Sender<mero_core::playback::engine::PlayerState>>>,
     /// The last song the queue was extended for, so it happens once for each.
     extended_for: Mutex<Option<String>>,
 }
@@ -115,6 +118,7 @@ fn main() {
             commands::set_shuffle,
             commands::set_repeat,
             commands::set_eq,
+            commands::auto_preamp,
             commands::search,
             commands::suggest,
             commands::radio,
@@ -159,7 +163,13 @@ fn main() {
             let player = Engine::new(cache, library.clone(), async_runtime::handle().inner().clone(), move |change| {
                 let Some(mero) = handle.try_state::<Mero>() else { return };
                 let _ = match change {
-                    Change::Player => handle.emit("player", mero.player.state()),
+                    Change::Player => {
+                        let state = mero.player.state();
+                        if let Some(media) = &*mero.media.lock().unwrap() {
+                            let _ = media.send(state.clone());
+                        }
+                        handle.emit("player", state)
+                    }
                     Change::Queue => handle.emit("queue", mero.player.queue()),
                 };
                 if change == Change::Player {
@@ -170,7 +180,10 @@ fn main() {
             if let Some(last) = library.setting(resume::KEY).as_deref().and_then(Resume::from_json) {
                 player.restore(last); // paused where it was, until play is pressed
             }
-            app.manage(Mero { player, library, yt: InnerTube::new(region()), radio: Radio::default(), lyrics: LyricsClient::default(), data, extended_for: Mutex::new(None) });
+            app.manage(Mero { player, library, yt: InnerTube::new(region()), radio: Radio::default(), lyrics: LyricsClient::default(), data, media: Mutex::new(None), extended_for: Mutex::new(None) });
+            if let Some(window) = app.get_webview_window("main") {
+                *app.state::<Mero>().media.lock().unwrap() = media_keys::start(app.handle(), &window);
+            }
             keep_resume_point(app.handle().clone());
             window::tray(app)?;
             Ok(())

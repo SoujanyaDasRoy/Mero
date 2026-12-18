@@ -1,4 +1,4 @@
-// The Rust side of Mero, as the window sees it. Keep in step with src-tauri/src/commands.rs.
+// The Rust side of Mero, as the window sees it. Keep in step with src-tauri/src/{commands,library,home}.rs.
 import { invoke } from "@tauri-apps/api/core";
 
 export interface Song {
@@ -19,6 +19,29 @@ export interface SearchItem {
   subtitle: string;
   thumbnailUrl: string | null;
   song: Song | null;
+}
+
+export interface Shelf {
+  title: string;
+  items: SearchItem[];
+}
+
+export interface ArtistPage {
+  id: string;
+  name: string;
+  description: string | null;
+  subscribers: string | null;
+  thumbnailUrl: string | null;
+  topSongs: Song[];
+  shelves: Shelf[];
+}
+
+export interface CollectionPage {
+  id: string;
+  title: string;
+  subtitle: string;
+  thumbnailUrl: string | null;
+  songs: Song[];
 }
 
 export interface Lyrics {
@@ -46,26 +69,106 @@ export interface QueueState {
   index: number | null;
 }
 
+export interface PlaylistCard {
+  id: string;
+  kind: "playlist" | "smart";
+  name: string;
+  description: string | null;
+  count: number;
+  art: string[];
+  cover: string | null;
+  group: boolean;
+  createdAt: number;
+}
+
+export interface Overview {
+  likedIds: string[];
+  keptIds: string[];
+  playlists: PlaylistCard[];
+  /** Songs, Liked, Recent, Most played, Downloads, On this PC. */
+  counts: [number, number, number, number, number, number];
+}
+
+export type Source =
+  | { kind: "all" | "liked" | "recent" | "most" | "downloads" | "local" }
+  | { kind: "playlist" | "smart"; id: string };
+
+export interface TasteNow {
+  name: string;
+  mixCovers: string[];
+  mixArtists: string[];
+  recent: Song[];
+  heavy: Song[];
+  liked: Song[];
+  mixes: { artist: string; seed: Song }[];
+  rediscover: Song[];
+}
+
+export type Linked = { kind: "song"; song: Song } | { kind: "playlist"; id: string };
+
+export type Settings = Partial<Record<"theme_mode" | "accent" | "close_to_tray" | "display_name" | "glass" | "eq_on" | "eq_gains" | "eq_preamp" | "eq_preset", string> & { lyrics_scale: number }>;
+
+const call = <T>(command: string, args?: Record<string, unknown>) => invoke<T>(command, args);
+
 export const api = {
-  player: () => invoke<PlayerState>("player"),
-  queue: () => invoke<QueueState>("queue"),
-  play: (songs: Song[], start = 0) => invoke<void>("play", { songs, start }),
-  playNext: (song: Song) => invoke<void>("play_next", { song }),
-  addToQueue: (songs: Song[]) => invoke<void>("add_to_queue", { songs }),
-  jumpTo: (item: number) => invoke<void>("jump_to", { item }),
-  removeFromQueue: (item: number) => invoke<void>("remove_from_queue", { item }),
-  moveInQueue: (from: number, to: number) => invoke<void>("move_in_queue", { from, to }),
-  toggle: () => invoke<void>("toggle"),
-  next: () => invoke<void>("next"),
-  previous: () => invoke<void>("previous"),
-  retry: () => invoke<void>("retry"),
-  seek: (ms: number) => invoke<void>("seek", { ms: Math.round(ms) }),
-  setVolume: (volume: number) => invoke<void>("set_volume", { volume }),
-  setShuffle: (on: boolean) => invoke<void>("set_shuffle", { on }),
-  setRepeat: (repeat: Repeat) => invoke<void>("set_repeat", { repeat }),
-  search: (query: string, kind: ItemKind) => invoke<SearchItem[]>("search", { query, kind }),
-  suggest: (input: string) => invoke<string[]>("suggest", { input }),
-  radio: (videoId: string) => invoke<Song[]>("radio", { videoId }),
-  lyrics: (song: Song) => invoke<Lyrics>("lyrics", { song }),
-  searchLyrics: (song: Song, query: string) => invoke<Lyrics>("search_lyrics", { song, query }),
+  player: () => call<PlayerState>("player"),
+  queue: () => call<QueueState>("queue"),
+  play: (songs: Song[], start = 0, shuffle?: boolean) => call<void>("play", { songs, start, shuffle }),
+  playNext: (song: Song) => call<void>("play_next", { song }),
+  addToQueue: (songs: Song[]) => call<void>("add_to_queue", { songs }),
+  jumpTo: (item: number) => call<void>("jump_to", { item }),
+  removeFromQueue: (item: number) => call<void>("remove_from_queue", { item }),
+  moveInQueue: (from: number, to: number) => call<void>("move_in_queue", { from, to }),
+  toggle: () => call<void>("toggle"),
+  next: () => call<void>("next"),
+  previous: () => call<void>("previous"),
+  retry: () => call<void>("retry"),
+  seek: (ms: number) => call<void>("seek", { ms: Math.round(ms) }),
+  setVolume: (volume: number) => call<void>("set_volume", { volume }),
+  setShuffle: (on: boolean) => call<void>("set_shuffle", { on }),
+  setRepeat: (repeat: Repeat) => call<void>("set_repeat", { repeat }),
+  autoPreamp: (gains: number[]) => call<number>("auto_preamp", { gains }),
+  setEq: (on: boolean, gains: number[], preamp: number, preset: string) => call<void>("set_eq", { on, gains, preamp, preset }),
+
+  search: (query: string, kind: ItemKind) => call<SearchItem[]>("search", { query, kind }),
+  suggest: (input: string) => call<string[]>("suggest", { input }),
+  radio: (videoId: string) => call<Song[]>("radio", { videoId }),
+  artist: (id: string) => call<ArtistPage>("artist", { id }),
+  album: (id: string) => call<CollectionPage>("album", { id }),
+  playlist: (id: string) => call<CollectionPage>("playlist", { id }),
+  openLink: (text: string) => call<Linked | null>("open_link", { text }),
+  lyrics: (song: Song) => call<Lyrics>("lyrics", { song }),
+  searchLyrics: (song: Song, query: string) => call<Lyrics>("search_lyrics", { song, query }),
+  settings: () => call<Settings>("settings"),
+  setSetting: (key: keyof Settings, value: string | number) => call<void>("set_setting", { key, value }),
+
+  library: () => call<Overview>("library"),
+  songs: (source: Source) => call<Song[]>("songs", { source }),
+  toggleLike: (song: Song) => call<boolean>("toggle_like", { song }),
+  createPlaylist: (name: string, songs: Song[] = []) => call<string>("create_playlist", { name, songs }),
+  renamePlaylist: (id: string, name: string) => call<void>("rename_playlist", { id, name }),
+  describePlaylist: (id: string, text: string) => call<void>("describe_playlist", { id, text }),
+  deletePlaylist: (id: string) => call<void>("delete_playlist", { id }),
+  addToPlaylist: (id: string, songs: Song[]) => call<number>("add_to_playlist", { id, songs }),
+  removeFromPlaylist: (id: string, songId: string) => call<void>("remove_from_playlist", { id, songId }),
+  orderPlaylist: (id: string, songIds: string[]) => call<void>("order_playlist", { id, songIds }),
+  createSmartPlaylist: (name: string, rule: string, minPlayCount: number, artistFilter: string) => call<string>("create_smart_playlist", { name, rule, minPlayCount, artistFilter }),
+  deleteSmartPlaylist: (id: string) => call<void>("delete_smart_playlist", { id }),
+  keep: (song: Song) => call<void>("keep", { song }),
+  letGo: (id: string) => call<void>("let_go", { id }),
+  importMusic: (folder: boolean) => call<number>("import_music", { folder }),
+  removeLocal: (id: string) => call<void>("remove_local", { id }),
+  chooseCover: (id: string) => call<boolean>("choose_cover", { id }),
+  importEqProfile: () => call<{ name: string; gains: number[]; preamp: number } | null>("import_eq_profile"),
+
+  taste: () => call<TasteNow>("taste"),
+  moreLike: () => call<{ seed: Song; songs: Song[] } | null>("more_like"),
+  topPicks: () => call<Song[]>("top_picks"),
+  youtubeHome: (fresh: boolean) => call<Shelf[]>("youtube_home", { fresh }),
+  playYourMix: () => call<void>("play_your_mix"),
+  playArtistMix: (seed: Song) => call<void>("play_artist_mix", { seed }),
+  playMood: (query: string) => call<void>("play_mood", { query }),
 };
+
+/** A failure from Rust is the words to show; anything else is said plainly. */
+export const why = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.message : "Something went wrong.");

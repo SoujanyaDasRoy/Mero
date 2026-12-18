@@ -1,15 +1,16 @@
 // The parts that are always there: the top bar (which is also the window's title bar), the sidebar and the player bar.
 import {
-  ArrowClockwise, Books, CaretUp, GearSix, House, MagnifyingGlass, Minus, Pause, Play, Queue, Repeat, RepeatOnce, Shuffle, SkipBack, SkipForward, SpeakerHigh, SpeakerSlash,
+  ArrowClockwise, ArrowLeft, Books, Plus, CaretUp, GearSix, House, MagnifyingGlass, Minus, Pause, Play, Queue, Repeat, RepeatOnce, Shuffle, SkipBack, SkipForward, SpeakerHigh, SpeakerSlash,
   SpinnerGap, Square, UsersThree, X, type Icon,
 } from "@phosphor-icons/react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useRef, useState } from "react";
 import { api } from "./api";
 import markDark from "./assets/mero_mark_dark.png";
-import markLight from "./assets/mero_mark_light.png";
-import { Cover, IconButton, Marquee, Slider } from "./parts";
-import { type Page, clock, open, usePlayer, usePosition, useUi } from "./state";
+import { Cover, IconButton, LikeButton, Marquee, Slider, newPlaylistWith } from "./parts";
+import { type Route, back, clock, go, useLibrary, usePlayer, usePosition, useUi } from "./state";
+
+type Page = "home" | "library" | "friends" | "settings";
 
 export function WindowButtons() {
   const w = getCurrentWindow();
@@ -26,9 +27,10 @@ export function TopBar() {
   return (
     <header className="top-bar" data-tauri-drag-region>
       <div className="brand" data-tauri-drag-region>
-        <img className="for-dark" src={markLight} alt="" draggable={false} /><img className="for-light" src={markDark} alt="" draggable={false} />
+        <span className="brand-tile"><img src={markDark} alt="" draggable={false} /></span>
         <span>Mero</span>
       </div>
+      <BackButton />
       <button className="search-field" onClick={() => useUi.setState({ searching: true })}>
         <MagnifyingGlass size={16} /><span>Search songs, artists, albums</span><kbd>Ctrl K</kbd>
       </button>
@@ -36,14 +38,37 @@ export function TopBar() {
   );
 }
 
+function BackButton() {
+  const can = useUi((u) => u.history.length > 1);
+  return <IconButton icon={ArrowLeft} label="Back (Alt Left)" onClick={back} disabled={!can} className="back" />;
+}
+
 const PAGES: [Page, string, Icon][] = [["home", "Home", House], ["library", "Library", Books], ["friends", "Friends", UsersThree]];
 
 function NavRow({ page, label, icon: Glyph }: { page: Page; label: string; icon: Icon }) {
-  const active = useUi((u) => u.page === page);
+  const active = useUi((u) => u.history[0].page === page);
   return (
-    <button className="nav-row" aria-current={active ? "page" : undefined} title={label} onClick={() => open(page)}>
+    <button className="nav-row" aria-current={active ? "page" : undefined} title={label} onClick={() => go({ page } as Route)}>
       <span className="nav-icon"><Glyph size={24} /><Glyph size={24} weight="fill" /></span><span className="nav-label">{label}</span>
     </button>
+  );
+}
+
+/** The person's own playlists, one click away from anywhere. */
+function SidebarPlaylists() {
+  const playlists = useLibrary((l) => l.playlists);
+  const open = useUi((u) => { const r = u.history.at(-1)!; return r.page === "collection" && "id" in r.source ? r.source.id : null; });
+  return (
+    <section className="side-playlists" aria-label="Playlists">
+      <header><span>Playlists</span><IconButton icon={Plus} label="New playlist" size={16} onClick={() => void newPlaylistWith([])} /></header>
+      <div>
+        {playlists.map((p) => (
+          <button key={p.id} className="side-playlist" aria-current={open === p.id ? "page" : undefined} title={p.name} onClick={() => go({ page: "collection", source: { kind: p.kind, id: p.id } })}>
+            <Cover url={p.cover ?? p.art[0]} size={32} /><span>{p.name}</span>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -51,6 +76,7 @@ export function Sidebar() {
   return (
     <nav className="sidebar" aria-label="Main">
       {PAGES.map(([page, label, icon]) => <NavRow key={page} page={page} label={label} icon={icon} />)}
+      <SidebarPlaylists />
       <span className="grow" />
       <NavRow page="settings" label="Settings" icon={GearSix} />
     </nav>
@@ -121,6 +147,7 @@ export function PlayerBar({ showQueue }: { showQueue: () => void }) {
           </span>
         </button>
         {status === "failed" && <IconButton icon={ArrowClockwise} label="Try again" onClick={() => void api.retry()} />}
+        {song && status !== "failed" && <LikeButton song={song} />}
       </div>
       <Transport />
       <Timeline />

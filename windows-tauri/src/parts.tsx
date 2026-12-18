@@ -1,8 +1,14 @@
-// The small pieces every screen is built from.
-import { ListPlus, MusicNotes, Queue, type Icon } from "@phosphor-icons/react";
-import { Component, type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from "react";
-import { type Song, api } from "./api";
-import { art, clock } from "./state";
+// The pieces every screen is built from: buttons, covers, cards, shelves, song rows and their menu, the dialog that asks for a name.
+import {
+  CaretLeft, CaretRight, Check, DotsThree, DownloadSimple, Heart, Link, ListPlus, MusicNotes, Play, Plus, Queue, Trash, type Icon,
+} from "@phosphor-icons/react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { ContextMenu, DropdownMenu } from "radix-ui";
+import { Component, type CSSProperties, type FormEvent, type ReactNode, createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { create } from "zustand";
+import { type Song, api, why } from "./api";
+import { art, clock, useLibrary, usePlayer } from "./state";
 
 interface IconButtonProps {
   icon: Icon;
@@ -24,10 +30,21 @@ export function IconButton({ icon: Glyph, label, onClick, size = 20, filled, on,
   );
 }
 
-/** A cover, or a music note where there is none or it does not load. */
-export function Cover({ url, size, under, className = "" }: { url?: string | null; size: number; /** A small copy, already fetched for something else, to show until a big one arrives. */ under?: number; className?: string }) {
+export function Button({ icon: Glyph, children, onClick, kind = "plain", disabled }: { icon?: Icon; children: ReactNode; onClick: () => void; kind?: "primary" | "plain" | "quiet"; disabled?: boolean }) {
+  return (
+    <button className={`button ${kind}`} onClick={onClick} disabled={disabled}>
+      {Glyph && <Glyph size={18} weight={kind === "primary" ? "fill" : "regular"} />}{children}
+    </button>
+  );
+}
+
+/** A cover, a mosaic of four, or a music note where there is none or it does not load. */
+export function Cover({ url, size, under, mosaic, className = "" }: { url?: string | null; size: number; under?: number; mosaic?: string[]; className?: string }) {
   const [broken, setBroken] = useState<string | null>(null);
-  const src = art(url, Math.ceil(size * Math.max(devicePixelRatio, 1.5)));
+  if (mosaic && mosaic.length >= 4) {
+    return <span className={`cover mosaic ${className}`}>{mosaic.slice(0, 4).map((u) => <img key={u} src={art(u, Math.ceil(size))} alt="" loading="lazy" draggable={false} />)}</span>;
+  }
+  const src = url?.startsWith("data:") ? url : art(url ?? mosaic?.[0], Math.ceil(size * Math.max(devicePixelRatio, 1.5)));
   return (
     <span className={`cover ${className}`} style={under && url ? { background: `url("${art(url, under)}") center / cover` } : undefined}>
       {src && src !== broken ? <img src={src} alt="" loading={under ? "eager" : "lazy"} draggable={false} onError={() => setBroken(src)} /> : <MusicNotes size={Math.min(size * 0.4, 72)} />}
@@ -38,7 +55,7 @@ export function Cover({ url, size, under, className = "" }: { url?: string | nul
 /** One line of text. When it is wider than its space it slides right to left on a loop instead of being cut off. */
 export function Marquee({ text, className = "" }: { text: string; className?: string }) {
   const box = useRef<HTMLSpanElement>(null);
-  const [width, setWidth] = useState(0); // of the text, when it does not fit; else 0
+  const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const measure = () => {
       const [outer, inner] = [box.current, box.current?.querySelector("span")];
@@ -63,55 +80,250 @@ interface SliderProps {
   label: string;
   value: number;
   max: number;
+  min?: number;
   onCommit: (value: number) => void;
   onMove?: (value: number | null) => void;
   disabled?: boolean;
   valueText?: string;
   step?: number;
+  vertical?: boolean;
 }
 
-/** The scrubber for the song and for the volume. It follows the hand while held and commits on release. */
-export function Slider({ label, value, max, onCommit, onMove, disabled, valueText, step = 1 }: SliderProps) {
+/** The scrubber for the song, the volume and the equalizer. It follows the hand while held and commits on release. */
+export function Slider({ label, value, max, min = 0, onCommit, onMove, disabled, valueText, step = 1, vertical }: SliderProps) {
   const [held, setHeld] = useState<number | null>(null);
   const move = (v: number | null) => { setHeld(v); onMove?.(v); };
   const commit = () => { if (held !== null) { onCommit(held); move(null); } };
   const at = held ?? value;
   return (
     <input
-      type="range" className="slider" aria-label={label} aria-valuetext={valueText} min={0} max={max || 1} step={step} value={at} disabled={disabled}
-      style={{ "--done": `${(100 * at) / (max || 1)}%` } as CSSProperties}
+      type="range" className={`slider ${vertical ? "vertical" : ""}`} aria-label={label} aria-valuetext={valueText} min={min} max={max || 1} step={step} value={at} disabled={disabled}
+      style={{ "--done": `${(100 * (at - min)) / ((max || 1) - min)}%` } as CSSProperties}
       onChange={(e) => move(e.currentTarget.valueAsNumber)} onPointerUp={commit} onKeyUp={commit} onBlur={commit}
     />
   );
 }
 
+// --- asking for a name, without a window of its own ---
+
+interface Question { title: string; label: string; value: string; confirm: string; answer: (text: string | null) => void }
+const useQuestion = create<{ q: Question | null }>(() => ({ q: null }));
+
+/** Asks for some words in a small dialog; null when the person cancels. */
+export const ask = (title: string, label: string, value = "", confirm = "Save") =>
+  new Promise<string | null>((answer) => useQuestion.setState({ q: { title, label, value, confirm, answer } }));
+
+export function QuestionDialog() {
+  const q = useQuestion((s) => s.q);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [text, setText] = useState("");
+  useEffect(() => { if (q) { setText(q.value); dialog.current?.showModal(); } }, [q]);
+  if (!q) return null;
+  const done = (answer: string | null) => { dialog.current?.close(); useQuestion.setState({ q: null }); q.answer(answer); };
+  const submit = (e: FormEvent) => { e.preventDefault(); if (text.trim()) done(text.trim()); };
+  return (
+    <dialog ref={dialog} onClose={() => useQuestion.getState().q && done(null)} aria-labelledby="question-title">
+      <form onSubmit={submit}>
+        <h2 id="question-title">{q.title}</h2>
+        <label>{q.label}<input value={text} onChange={(e) => setText(e.currentTarget.value)} maxLength={80} autoFocus /></label>
+        <footer><button type="button" className="text-button" onClick={() => done(null)}>Cancel</button><button className="text-button primary" disabled={!text.trim()}>{q.confirm}</button></footer>
+      </form>
+    </dialog>
+  );
+}
+
+/** Runs something the person asked for; a failure is said in a toast instead of lost. */
+export async function attempt(work: Promise<unknown>, done?: string) {
+  try {
+    await work;
+    if (done) toast(done);
+  } catch (e) {
+    toast.error(why(e));
+  }
+}
+
+export async function newPlaylistWith(songs: Song[], name = "") {
+  const chosen = await ask("New playlist", "Name", name, "Create");
+  if (chosen) await attempt(api.createPlaylist(chosen, songs), songs.length ? `Added to ${chosen}` : `Made ${chosen}`);
+}
+
+// --- the song menu: the same everywhere, from the ⋯ button or a right-click ---
+
+interface MenuProps {
+  song: Song;
+  /** Inside one of the person's own playlists: also "Remove from this playlist". */
+  remove?: { label: string; run: () => void };
+}
+
+function useSongActions({ song, remove }: MenuProps) {
+  const { liked, kept, playlists } = useLibrary();
+  const local = song.id.startsWith("local-");
+  const own = playlists.filter((p) => p.kind === "playlist" && !p.group);
+  return { liked: liked.has(song.id), kept: kept.has(song.id), local, own, remove };
+}
+
+type Parts = typeof DropdownMenu | typeof ContextMenu;
+
+function MenuItems({ song, remove, of: M }: MenuProps & { of: Parts }) {
+  const a = useSongActions({ song, remove });
+  const item = (icon: Icon, text: string, run: () => void, danger = false) => (
+    <M.Item className={`menu-item ${danger ? "danger" : ""}`} onSelect={run}>{(() => { const I = icon; return <I size={16} />; })()}{text}</M.Item>
+  );
+  return (
+    <M.Portal>
+      <M.Content className="menu" collisionPadding={8} {...("sideOffset" in M.Content ? {} : {})}>
+        {item(Queue, "Play next", () => void attempt(api.playNext(song)))}
+        {item(ListPlus, "Add to queue", () => void attempt(api.addToQueue([song]), "Added to the queue"))}
+        <M.Sub>
+          <M.SubTrigger className="menu-item"><Plus size={16} />Add to playlist<CaretRight size={14} className="end" /></M.SubTrigger>
+          <M.Portal>
+            <M.SubContent className="menu" collisionPadding={8}>
+              {item(Plus, "New playlist…", () => void newPlaylistWith([song], ""))}
+              {a.own.length > 0 && <M.Separator className="menu-line" />}
+              {a.own.map((p) => <M.Item key={p.id} className="menu-item" onSelect={() => void attempt(api.addToPlaylist(p.id, [song]).then((n) => !n && Promise.reject(`Already in ${p.name}`)), `Added to ${p.name}`)}>{p.name}</M.Item>)}
+            </M.SubContent>
+          </M.Portal>
+        </M.Sub>
+        {item(Heart, a.liked ? "Remove from Liked songs" : "Like", () => void attempt(api.toggleLike(song)))}
+        {!a.local && item(a.kept ? Check : DownloadSimple, a.kept ? "Remove download" : "Download", () => void attempt(a.kept ? api.letGo(song.id) : api.keep(song), a.kept ? undefined : `Downloaded ${song.title}`))}
+        <M.Separator className="menu-line" />
+        {!a.local && item(Link, "Copy link", () => void attempt(navigator.clipboard.writeText(`https://music.youtube.com/watch?v=${song.id}`), "Link copied"))}
+        {a.remove && item(Trash, a.remove.label, a.remove.run, true)}
+      </M.Content>
+    </M.Portal>
+  );
+}
+
+export function SongMenuButton(props: MenuProps) {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild><button className="icon-button" aria-label={`More for ${props.song.title}`} title="More"><DotsThree size={20} weight="bold" /></button></DropdownMenu.Trigger>
+      <MenuItems {...props} of={DropdownMenu} />
+    </DropdownMenu.Root>
+  );
+}
+
+/** The heart: filled in the accent while the song is liked. */
+export function LikeButton({ song, size = 20 }: { song: Song; size?: number }) {
+  const liked = useLibrary((l) => l.liked.has(song.id));
+  return <IconButton icon={Heart} label={liked ? "Remove from Liked songs" : "Like"} filled={liked} on={liked} size={size} onClick={() => void attempt(api.toggleLike(song))} />;
+}
+
+/** Right-click anywhere on a song for its menu. */
+export function SongContext({ children, ...props }: MenuProps & { children: ReactNode }) {
+  return (
+    <ContextMenu.Root>
+      <ContextMenu.Trigger asChild>{children}</ContextMenu.Trigger>
+      <MenuItems {...props} of={ContextMenu} />
+    </ContextMenu.Root>
+  );
+}
+
+// --- rows and lists ---
+
 interface SongRowProps {
   song: Song;
   onPlay: () => void;
-  current?: boolean;
-  /** Instead of "play next" and "add to queue". */
+  /** 1, 2, 3… in an album or a ranked list. */
+  number?: number;
+  remove?: MenuProps["remove"];
+  /** Instead of the menu (the queue's own buttons). */
   actions?: ReactNode;
+  current?: boolean;
 }
 
-export function SongRow({ song, onPlay, current, actions }: SongRowProps) {
-  return (
-    <div className="song-row" data-current={current || undefined}>
+export function SongRow({ song, onPlay, number, remove, actions, current }: SongRowProps) {
+  const playing = usePlayer((p) => p.song?.id === song.id);
+  const liked = useLibrary((l) => l.liked.has(song.id));
+  const row = (
+    <div className="song-row" data-current={current ?? playing ? true : undefined}>
+      {number !== undefined && <span className="song-row-number">{number}</span>}
       <button className="song-row-main" onClick={onPlay} aria-label={`Play ${song.title} by ${song.artist}`}>
-        <Cover url={song.thumbnailUrl} size={44} />
-        <span className="song-row-words"><b>{song.title}</b><i>{song.artist}</i></span>
+        {number === undefined && <Cover url={song.thumbnailUrl} size={44} />}
+        <span className="song-row-words"><b>{song.title}</b><i>{number === undefined ? [song.artist, song.album].filter(Boolean).join(" · ") : song.artist}</i></span>
       </button>
-      <span className="song-row-actions">
-        {actions ?? (
-          <>
-            <IconButton icon={Queue} label="Play next" onClick={() => void api.playNext(song)} size={18} />
-            <IconButton icon={ListPlus} label="Add to queue" onClick={() => void api.addToQueue([song])} size={18} />
-          </>
-        )}
-      </span>
+      {liked && <Heart size={14} weight="fill" className="song-row-liked" aria-label="Liked" />}
+      <span className="song-row-actions">{actions ?? <SongMenuButton song={song} remove={remove} />}</span>
       <span className="song-row-time">{song.durationSec > 0 && clock(song.durationSec * 1000)}</span>
     </div>
   );
+  return actions ? row : <SongContext song={song} remove={remove}>{row}</SongContext>;
 }
+
+/** The page that scrolls, for lists that only draw the rows in view. */
+export const ScrollRoot = createContext<HTMLElement | null>(null);
+
+/** A list of songs. Long ones only draw the rows that can be seen, so a 2,000-song library scrolls smoothly. */
+export function SongList({ songs, numbered, remove }: { songs: Song[]; numbered?: boolean; remove?: (s: Song) => MenuProps["remove"] }) {
+  const root = useContext(ScrollRoot);
+  const list = useRef<HTMLDivElement>(null);
+  const [offset, setOffset] = useState(0);
+  useLayoutEffect(() => setOffset(list.current && root ? list.current.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop : 0), [root, songs.length]);
+  const rows = useVirtualizer({ count: songs.length, getScrollElement: () => root, estimateSize: () => 60, overscan: 8, scrollMargin: offset, enabled: songs.length > 80 && !!root });
+  const row = (i: number) => <SongRow song={songs[i]} number={numbered ? i + 1 : undefined} remove={remove?.(songs[i])} onPlay={() => void attempt(api.play(songs, i))} />;
+  if (songs.length <= 80 || !root) return <div className="song-list" ref={list}>{songs.map((s, i) => <div key={`${s.id}-${i}`}>{row(i)}</div>)}</div>;
+  return (
+    <div className="song-list" ref={list} style={{ height: rows.getTotalSize(), position: "relative" }}>
+      {rows.getVirtualItems().map((v) => (
+        <div key={v.key} style={{ position: "absolute", top: 0, left: 0, right: 0, translate: `0 ${v.start - offset}px` }}>{row(v.index)}</div>
+      ))}
+    </div>
+  );
+}
+
+// --- cards and shelves ---
+
+interface CardProps {
+  title: string;
+  subtitle?: string;
+  url?: string | null;
+  mosaic?: string[];
+  round?: boolean;
+  open?: () => void;
+  play?: () => void;
+  size?: number;
+}
+
+/** A square cover with its name under it. Play shows on hover when there is something to play. */
+export function Card({ title, subtitle, url, mosaic, round, open, play, size = 180 }: CardProps) {
+  return (
+    <div className="card" style={{ width: size }}>
+      <button className="card-main" onClick={open ?? play} aria-label={title}>
+        <Cover url={url} mosaic={mosaic} size={size} className={round ? "round" : ""} />
+        <b>{title}</b>
+        {subtitle && <i>{subtitle}</i>}
+      </button>
+      {play && <button className="card-play" aria-label={`Play ${title}`} title="Play" onClick={play}><Play size={20} weight="fill" /></button>}
+    </div>
+  );
+}
+
+/** A titled row of cards that scrolls sideways, with arrows while there is more to see. */
+export function Shelf({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
+  const row = useRef<HTMLDivElement>(null);
+  const [ends, setEnds] = useState({ start: true, end: false });
+  const look = () => {
+    const r = row.current;
+    if (r) setEnds({ start: r.scrollLeft < 4, end: r.scrollLeft + r.clientWidth > r.scrollWidth - 4 });
+  };
+  useLayoutEffect(look, [children]);
+  const by = (d: number) => row.current?.scrollBy({ left: d * row.current.clientWidth * 0.8, behavior: "smooth" });
+  return (
+    <section className="shelf">
+      <header>
+        <div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>
+        <IconButton icon={CaretLeft} label="Scroll left" onClick={() => by(-1)} disabled={ends.start} />
+        <IconButton icon={CaretRight} label="Scroll right" onClick={() => by(1)} disabled={ends.end} />
+      </header>
+      <div className="shelf-row" ref={row} onScroll={look}>{children}</div>
+    </section>
+  );
+}
+
+/** A heading with a line under it, for a section of a page. */
+export const Section = ({ title, subtitle, children }: { title: string; subtitle?: string; children?: ReactNode }) => (
+  <header className="section"><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>{children}</header>
+);
 
 /** An error in one part stays in that part: the rest of the window, and the music, go on. */
 export class Guard extends Component<{ children: ReactNode }, { broken: boolean }> {
@@ -125,4 +337,10 @@ export class Guard extends Component<{ children: ReactNode }, { broken: boolean 
 /** Something could not be fetched: what, and a way to try again (spec §9). */
 export function Failed({ message, retry }: { message: string; retry: () => void }) {
   return <div className="note" role="alert">{message}<button className="text-button" onClick={retry}>Try again</button></div>;
+}
+
+export const Loading = ({ what }: { what: string }) => <p className="note" aria-busy>{what}</p>;
+
+export function Empty({ icon: Glyph = MusicNotes, title, children }: { icon?: Icon; title: string; children?: ReactNode }) {
+  return <div className="empty"><Glyph size={36} /><b>{title}</b>{children}</div>;
 }

@@ -39,7 +39,7 @@ pub struct YouTube {
 
 impl YouTube {
     pub fn new(ytdlp: PathBuf) -> Self {
-        Self { direct: VisionOs::new(), fallback: YtDlp { exe: ytdlp } }
+        Self { direct: VisionOs::new(), fallback: YtDlp::new(ytdlp) }
     }
 }
 

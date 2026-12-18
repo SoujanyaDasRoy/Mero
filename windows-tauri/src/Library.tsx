@@ -1,0 +1,224 @@
+// The Library (what the person has kept) and the Collection page (any list of songs: an album, a playlist, Liked songs).
+import {
+  BookmarkSimple, DotsThree, DownloadSimple, FolderOpen, Heart, Image, LinkSimple, ListPlus, MusicNotesPlus, PencilSimple, Play, Plus, Queue, Shuffle, Sparkle, Trash,
+} from "@phosphor-icons/react";
+import { DropdownMenu } from "radix-ui";
+import { useState } from "react";
+import { type CollectionPage, type PlaylistCard, type Song, type Source, api, why } from "./api";
+import { Button, Card, Cover, Empty, Failed, Loading, SongList, ask, attempt, newPlaylistWith } from "./parts";
+import { type LibraryTab, failed, go, songs as count, swap, useLibrary, useLoad } from "./state";
+import { toast } from "sonner";
+
+const TABS: [LibraryTab, string][] = [["playlists", "Playlists"], ["all", "Songs"], ["liked", "Liked"], ["recent", "Recent"], ["most", "Most played"], ["downloads", "Downloads"], ["local", "On this PC"]];
+const COUNT_OF: Partial<Record<LibraryTab, number>> = { all: 0, liked: 1, recent: 2, most: 3, downloads: 4, local: 5 };
+
+/** Opens whatever a pasted YouTube or YouTube Music address leads to. */
+export async function openPasted(text: string) {
+  try {
+    const found = await api.openLink(text);
+    if (!found) return toast.error("That isn't a YouTube or YouTube Music address.");
+    if (found.kind === "song") return void (await api.play([found.song]));
+    go({ page: "collection", source: { kind: "youtube", id: found.id } });
+  } catch (e) {
+    toast.error(why(e));
+  }
+}
+
+async function importPlaylist() {
+  const link = await ask("Import a playlist", "YouTube or YouTube Music playlist address", "", "Open");
+  if (link) await openPasted(link);
+}
+
+async function newSmartPlaylist() {
+  const artist = await ask("New smart playlist", "Songs by (leave the artist's name to fill it with everything you play twice or more)", "", "Next");
+  if (artist === null) return;
+  const name = await ask("New smart playlist", "Name", artist ? `More ${artist}` : "On repeat", "Create");
+  if (name) await attempt(api.createSmartPlaylist(name, "custom", 2, artist), `Made ${name}`);
+}
+
+export function Library({ tab = "playlists" }: { tab?: LibraryTab }) {
+  const counts = useLibrary((l) => l.counts);
+  return (
+    <>
+      <header className="page-head">
+        <h1>Library</h1>
+        <div className="page-actions">
+          <Button icon={Plus} onClick={() => void newPlaylistWith([])}>New playlist</Button>
+          <MoreAdd />
+        </div>
+      </header>
+      <div className="segmented" role="tablist" aria-label="Library">
+        {TABS.map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={tab === id} onClick={() => swap({ page: "library", tab: id })}>
+            {label}{COUNT_OF[id] !== undefined && counts[COUNT_OF[id]] > 0 && <small>{counts[COUNT_OF[id]]}</small>}
+          </button>
+        ))}
+      </div>
+      {tab === "playlists" ? <Playlists /> : <LibrarySongs tab={tab} />}
+    </>
+  );
+}
+
+/** The ways in that are not a blank playlist. */
+function MoreAdd() {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild><button className="button plain"><DotsThree size={18} weight="bold" />More</button></DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content className="menu" align="end" sideOffset={6}>
+          <DropdownMenu.Item className="menu-item" onSelect={() => void importPlaylist()}><LinkSimple size={16} />Import a playlist from YouTube</DropdownMenu.Item>
+          <DropdownMenu.Item className="menu-item" onSelect={() => void newSmartPlaylist()}><Sparkle size={16} />New smart playlist</DropdownMenu.Item>
+          <DropdownMenu.Separator className="menu-line" />
+          <DropdownMenu.Item className="menu-item" onSelect={() => void attempt(api.importMusic(false).then((n) => n && toast(`Added ${count(n)} from this PC`)))}><MusicNotesPlus size={16} />Add music files…</DropdownMenu.Item>
+          <DropdownMenu.Item className="menu-item" onSelect={() => void attempt(api.importMusic(true).then((n) => n && toast(`Added ${count(n)} from this PC`)))}><FolderOpen size={16} />Add a folder of music…</DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+function Playlists() {
+  const { playlists, counts } = useLibrary();
+  const card = (p: PlaylistCard) => (
+    <Card key={p.id} title={p.name} subtitle={p.kind === "smart" ? "Smart playlist" : p.group ? `Group · ${count(p.count)}` : count(p.count)} url={p.cover} mosaic={p.cover ? undefined : p.art}
+      open={() => go({ page: "collection", source: { kind: p.kind, id: p.id } })}
+      play={p.count ? () => void attempt(api.songs({ kind: p.kind, id: p.id }).then((s) => api.play(s))) : undefined} size={176} />
+  );
+  return (
+    <div className="card-grid">
+      <button className="liked-tile" onClick={() => go({ page: "collection", source: { kind: "liked" } })}>
+        <Heart size={30} weight="fill" /><b>Liked songs</b><i>{count(counts[1])}</i>
+      </button>
+      {playlists.map(card)}
+      {playlists.length === 0 && (
+        <Empty icon={BookmarkSimple} title="No playlists yet">
+          <p>Make one here, save an album from its page, or import a playlist from YouTube.</p>
+        </Empty>
+      )}
+    </div>
+  );
+}
+
+const EMPTY: Record<Exclude<LibraryTab, "playlists">, [string, string]> = {
+  all: ["Nothing here yet", "Songs you play, like or save show up here."],
+  liked: ["No liked songs", "Press the heart on any song to keep it here."],
+  recent: ["Nothing played yet", "Songs you listen to show up here."],
+  most: ["Nothing played yet", "Your most played songs show up here."],
+  downloads: ["No downloads", "Download songs from their menu to play them without a connection."],
+  local: ["No music from this PC", "Add music files or a folder from More, above."],
+};
+
+function LibrarySongs({ tab }: { tab: Exclude<LibraryTab, "playlists"> }) {
+  const version = useLibrary((l) => l.counts.join());
+  const [list, again] = useLoad(() => api.songs({ kind: tab }), [tab, version]);
+  if (list === undefined) return <Loading what="Loading…" />;
+  if (failed(list)) return <Failed message={list.failed} retry={again} />;
+  if (list.length === 0) return <Empty title={EMPTY[tab][0]}><p>{EMPTY[tab][1]}</p></Empty>;
+  return (
+    <>
+      <div className="list-actions">
+        <Button icon={Play} kind="primary" onClick={() => void attempt(api.play(list, 0, false))}>Play</Button>
+        <Button icon={Shuffle} onClick={() => void attempt(api.play(list, Math.floor(Math.random() * list.length), true))}>Shuffle</Button>
+      </div>
+      <SongList songs={list} remove={tab === "local" ? (s) => ({ label: "Remove from Mero", run: () => void attempt(api.removeLocal(s.id)) }) : undefined} />
+    </>
+  );
+}
+
+// --- the Collection page ---
+
+type CollectionSource = Source | { kind: "album" | "youtube"; id: string };
+
+const NAMES: Partial<Record<CollectionSource["kind"], string>> = { all: "Songs", liked: "Liked songs", recent: "Recently played", most: "Most played", downloads: "Downloads", local: "On this PC" };
+
+/** What a source is, as a header: from the library at once, from YouTube after a fetch. */
+async function load(source: CollectionSource, cards: PlaylistCard[]): Promise<CollectionPage & { own?: PlaylistCard; mosaic?: string[] }> {
+  if (source.kind === "album") return api.album(source.id);
+  if (source.kind === "youtube") return api.playlist(source.id);
+  const songs = await api.songs(source as Source);
+  const own = "id" in source ? cards.find((c) => c.id === source.id) : undefined;
+  return { id: own?.id ?? source.kind, title: own?.name ?? NAMES[source.kind] ?? "", subtitle: own?.description ?? "", thumbnailUrl: own?.cover ?? null, songs, own, mosaic: own?.art ?? songs.slice(0, 4).map((s) => s.thumbnailUrl!).filter(Boolean) };
+}
+
+const minutes = (list: Song[]) => {
+  const m = Math.round(list.reduce((t, s) => t + s.durationSec, 0) / 60);
+  return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
+};
+
+export function Collection({ source }: { source: CollectionSource }) {
+  const { playlists, counts } = useLibrary();
+  const remote = source.kind === "album" || source.kind === "youtube";
+  // the library's own lists follow its changes; YouTube's stay as fetched
+  const [page, again] = useLoad(() => load(source, playlists), [JSON.stringify(source), remote ? 0 : playlists.length + counts.join() + JSON.stringify(playlists.find((p) => "id" in source && p.id === source.id))]);
+  if (page === undefined) return <div className="collection-skeleton"><span /><div><b /><i /></div></div>;
+  if (failed(page)) return <Failed message={page.failed} retry={again} />;
+  const own = page.own?.kind === "playlist" ? page.own : undefined;
+  const list = page.songs;
+  return (
+    <>
+      <header className="collection-head">
+        <Cover url={page.thumbnailUrl} mosaic={page.thumbnailUrl ? undefined : page.mosaic} size={208} under={64} />
+        <div>
+          <span className="kind">{{ album: "Album", youtube: "Playlist", playlist: "Your playlist", smart: "Smart playlist" }[source.kind as string] ?? "Library"}</span>
+          <h1>{page.title}</h1>
+          {page.subtitle && <p className="subtitle">{page.subtitle}</p>}
+          <p className="facts">{count(list.length)}{list.length > 0 && `, ${minutes(list)}`}</p>
+          <div className="list-actions">
+            <Button icon={Play} kind="primary" disabled={!list.length} onClick={() => void attempt(api.play(list, 0, false))}>Play</Button>
+            <Button icon={Shuffle} disabled={!list.length} onClick={() => void attempt(api.play(list, Math.floor(Math.random() * list.length), true))}>Shuffle</Button>
+            {remote && <Button icon={BookmarkSimple} disabled={!list.length} onClick={() => void attempt(api.createPlaylist(page.title, list), `Saved ${page.title} to your library`)}>Save to library</Button>}
+            <CollectionMenu songs={list} own={own} smart={page.own?.kind === "smart" ? page.own : undefined} title={page.title} />
+          </div>
+        </div>
+      </header>
+      {list.length === 0
+        ? <Empty title="No songs here yet"><p>{own ? "Add songs from any song's menu: Add to playlist." : "Nothing to show."}</p></Empty>
+        : <SongList songs={list} numbered={source.kind === "album"} remove={own ? (s) => ({ label: "Remove from this playlist", run: () => void attempt(api.removeFromPlaylist(own.id, s.id)) }) : undefined} />}
+    </>
+  );
+}
+
+function CollectionMenu({ songs, own, smart, title }: { songs: Song[]; own?: PlaylistCard; smart?: PlaylistCard; title: string }) {
+  const others = useLibrary((l) => l.playlists).filter((p) => p.kind === "playlist" && p.id !== own?.id && !p.group);
+  const [busy, setBusy] = useState(false);
+  const downloadAll = async () => {
+    setBusy(true);
+    let done = 0;
+    for (const s of songs.filter((s) => !s.id.startsWith("local-"))) {
+      try { await api.keep(s); done++; } catch { /* the rest still try */ }
+    }
+    setBusy(false);
+    toast(`Downloaded ${count(done)}`);
+  };
+  const item = (Icon: typeof Play, text: string, run: () => void, danger = false) => (
+    <DropdownMenu.Item className={`menu-item ${danger ? "danger" : ""}`} onSelect={run}><Icon size={16} />{text}</DropdownMenu.Item>
+  );
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild><button className="icon-button" aria-label="More"><DotsThree size={22} weight="bold" /></button></DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content className="menu" align="start" sideOffset={6}>
+          {item(Queue, "Add to queue", () => void attempt(api.addToQueue(songs), "Added to the queue"))}
+          <DropdownMenu.Sub>
+            <DropdownMenu.SubTrigger className="menu-item"><ListPlus size={16} />Add all to playlist</DropdownMenu.SubTrigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.SubContent className="menu">
+                {item(Plus, "New playlist…", () => void newPlaylistWith(songs, own ? "" : title))}
+                {others.map((p) => <DropdownMenu.Item key={p.id} className="menu-item" onSelect={() => void attempt(api.addToPlaylist(p.id, songs).then((n) => toast(`Added ${count(n)} to ${p.name}`)))}>{p.name}</DropdownMenu.Item>)}
+              </DropdownMenu.SubContent>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Sub>
+          {item(DownloadSimple, busy ? "Downloading…" : "Download all", () => void downloadAll())}
+          {own && <>
+            <DropdownMenu.Separator className="menu-line" />
+            {item(PencilSimple, "Rename", () => void ask("Rename playlist", "Name", own.name).then((n) => { if (n) void attempt(api.renamePlaylist(own.id, n)); }))}
+            {item(PencilSimple, "Edit description", () => void ask("Description", "Description", own.description ?? "").then((d) => { if (d !== null) void attempt(api.describePlaylist(own.id, d)); }))}
+            {item(Image, "Choose a cover…", () => void attempt(api.chooseCover(own.id)))}
+            {item(Trash, "Delete playlist", () => { if (confirm(`Delete ${own.name}? Its songs stay in your library.`)) void attempt(api.deletePlaylist(own.id).then(() => go({ page: "library" }))); }, true)}
+          </>}
+          {smart && item(Trash, "Delete smart playlist", () => void attempt(api.deleteSmartPlaylist(smart.id).then(() => go({ page: "library" }))), true)}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}

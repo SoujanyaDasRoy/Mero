@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { type Lyrics, type PlayerState, type QueueState, api } from "./api";
+import { type ItemKind, type Lyrics, type Overview, type PlayerState, type QueueState, type Settings, type Source, api } from "./api";
 
 export const usePlayer = create<PlayerState>(() => ({
   status: "idle", song: null, positionMs: 0, atMs: 0, durationMs: 0, error: null, shuffle: false, repeat: "off", volume: 1,
@@ -9,24 +9,58 @@ export const usePlayer = create<PlayerState>(() => ({
 
 export const useQueue = create<QueueState>(() => ({ songs: [], index: null }));
 
-export type Page = "home" | "library" | "friends" | "settings";
+export const useLibrary = create<Overview & { liked: Set<string>; kept: Set<string> }>(() => ({
+  likedIds: [], keptIds: [], playlists: [], counts: [0, 0, 0, 0, 0, 0], liked: new Set(), kept: new Set(),
+}));
+
+export const useSettings = create<Settings>(() => ({}));
+
+/** Where the page is. Now Playing is not a place: it covers whatever page is open, so going back never leaves the music (CLAUDE.md 7). */
+export type Route =
+  | { page: "home" | "friends" | "settings" | "equalizer" }
+  | { page: "library"; tab?: LibraryTab }
+  | { page: "collection"; source: Source | { kind: "album" | "youtube"; id: string } }
+  | { page: "artist"; id: string }
+  | { page: "search"; query: string; kind?: ItemKind };
+
+export type LibraryTab = "playlists" | "all" | "liked" | "recent" | "most" | "downloads" | "local";
 
 interface Ui {
-  page: Page;
-  /** Now Playing covers the window; it is never a page, so going back never leaves the music (CLAUDE.md 7). */
+  history: Route[];
   nowPlaying: boolean;
   searching: boolean;
 }
 
-export const useUi = create<Ui>(() => ({ page: "home", nowPlaying: false, searching: false }));
+export const useUi = create<Ui>(() => ({ history: [{ page: "home" }], nowPlaying: false, searching: false }));
 
-export const open = (page: Page) => useUi.setState({ page, nowPlaying: false, searching: false });
+export const route = () => useUi.getState().history.at(-1)!;
+
+/** A main page from the sidebar starts a fresh trail; anything else goes on top of the one there is. */
+export function go(to: Route) {
+  const main = ["home", "library", "friends", "settings"].includes(to.page) && !("tab" in to && to.tab);
+  useUi.setState((u) => ({ history: main ? [to] : [...u.history, to].slice(-30), nowPlaying: false, searching: false }));
+}
+
+/** Replaces the page without adding a step, for a page changing its own view (a Library tab). */
+export const swap = (to: Route) => useUi.setState((u) => ({ history: [...u.history.slice(0, -1), to] }));
+
+export const back = () => useUi.setState((u) => ({ history: u.history.length > 1 ? u.history.slice(0, -1) : u.history, nowPlaying: false }));
+
+export async function refreshLibrary() {
+  const o = await api.library();
+  useLibrary.setState({ ...o, liked: new Set(o.likedIds), kept: new Set(o.keptIds) });
+}
+
+/** A change anywhere: the library, and the settings that ride on it (theme, accent), read again. */
+const refreshSettings = async () => useSettings.setState(await api.settings(), true);
 
 export async function connect() {
   await listen<PlayerState>("player", (e) => usePlayer.setState(e.payload));
   await listen<QueueState>("queue", (e) => useQueue.setState(e.payload));
+  await listen("library", () => { void refreshLibrary(); void refreshSettings(); });
   usePlayer.setState(await api.player());
   useQueue.setState(await api.queue());
+  await Promise.all([refreshLibrary(), refreshSettings()]);
 }
 
 /** Rust says where the song was and when; while it plays, the rest is arithmetic. */
@@ -53,6 +87,21 @@ export function usePosition(): number {
   return positionAt(state, Math.max(now, state.atMs));
 }
 
+/** Something to load: undefined while loading, the value, or the words for why it failed. `again` tries once more. */
+export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): [T | undefined | { failed: string }, () => void] {
+  const [value, setValue] = useState<T | undefined | { failed: string }>(undefined);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let wanted = true;
+    setValue(undefined);
+    load().then((v) => wanted && setValue(v), (e) => wanted && setValue({ failed: typeof e === "string" ? e : "Something went wrong." }));
+    return () => { wanted = false; };
+  }, [...deps, attempt]);
+  return [value, () => setAttempt((a) => a + 1)];
+}
+
+export const failed = (v: unknown): v is { failed: string } => typeof v === "object" && v !== null && "failed" in v;
+
 /** Cover art at the size it is drawn. */
 export const art = (url: string | null | undefined, px: number) => url?.replace(/=w\d+-h\d+[^/]*$/, `=w${px}-h${px}-l90-rj`);
 
@@ -61,3 +110,5 @@ export const clock = (ms: number) => {
   const [h, m, sec] = [Math.floor(s / 3600), Math.floor(s / 60) % 60, String(s % 60).padStart(2, "0")];
   return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 };
+
+export const songs = (n: number) => (n === 1 ? "1 song" : `${n} songs`);

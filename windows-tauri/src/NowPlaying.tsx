@@ -2,7 +2,7 @@ import { CaretDown, DotsSixVertical, MusicNotes, X } from "@phosphor-icons/react
 import { type FormEvent, type UIEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Lyrics, type Song, api } from "./api";
 import { Timeline, Transport } from "./Frame";
-import { Cover, Failed, Guard, IconButton, Marquee, SongRow } from "./parts";
+import { Cover, Failed, Guard, IconButton, LikeButton, Marquee, SongMenuButton, SongRow } from "./parts";
 import { art, currentLine, usePlayer, usePosition, useQueue, useUi } from "./state";
 
 export type Tab = "lyrics" | "queue" | "related";
@@ -188,8 +188,11 @@ export function NowPlaying({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void
       <IconButton icon={CaretDown} label="Close Now Playing (Esc)" className="now-close glass" onClick={() => useUi.setState({ nowPlaying: false })} />
       <div className="now-song">
         <Cover url={song.thumbnailUrl} size={460} under={120} />
-        <Marquee text={song.title} className="now-title" />
-        <Marquee text={[song.artist, song.album].filter(Boolean).join(" · ")} className="now-artist" />
+        <div className="now-heading">
+          <div><Marquee text={song.title} className="now-title" /><Marquee text={[song.artist, song.album].filter(Boolean).join(" · ")} className="now-artist" /></div>
+          <LikeButton song={song} size={24} />
+          <SongMenuButton song={song} />
+        </div>
         <Timeline stacked />
         <Transport large />
         {status === "failed" && <Failed message={error ?? "This song couldn't be played."} retry={() => void api.retry()} />}
