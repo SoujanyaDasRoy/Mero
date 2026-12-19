@@ -18,9 +18,36 @@ pub enum FetchError {
 }
 
 /// Where a song's audio comes from. Dropping the future stops the work.
+/// Which of a song's audio files is wanted (FormatSelection.kt). The default is AAC at its best.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Want {
+    pub opus: bool,
+    pub quality: Quality,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Quality {
+    #[default]
+    High,
+    Medium,
+    Low,
+}
+
+impl Want {
+    /// From the settings' words: "opus" or "aac", "high", "medium" or "low".
+    pub fn from_words(codec: Option<&str>, quality: Option<&str>) -> Self {
+        let quality = match quality {
+            Some("medium") => Quality::Medium,
+            Some("low") => Quality::Low,
+            _ => Quality::High,
+        };
+        Self { opus: codec == Some("opus"), quality }
+    }
+}
+
 pub trait AudioSource: Send + Sync {
     /// Puts the whole song at `dest`, or fails leaving nothing there.
-    fn fetch(&self, video_id: &str, dest: &Path) -> impl Future<Output = Result<(), FetchError>> + Send;
+    fn fetch(&self, video_id: &str, dest: &Path, want: Want) -> impl Future<Output = Result<(), FetchError>> + Send;
 }
 
 /// The id goes on a command line and into a file name, so only the exact shape of a YouTube id is let through.
@@ -44,14 +71,14 @@ impl YouTube {
 }
 
 impl AudioSource for YouTube {
-    async fn fetch(&self, video_id: &str, dest: &Path) -> Result<(), FetchError> {
+    async fn fetch(&self, video_id: &str, dest: &Path, want: Want) -> Result<(), FetchError> {
         if !is_video_id(video_id) {
             return Err(FetchError::BadId);
         }
         let partial = Partial(dest.with_extension("part.m4a")); // yt-dlp insists on a real ending
         let mut last = FetchError::Network;
         for _ in 0..TRIES {
-            match self.direct.fetch(video_id, &partial.0).await {
+            match self.direct.fetch(video_id, &partial.0, want).await {
                 Ok(()) => return partial.keep(dest).await,
                 Err(e @ FetchError::Unavailable(_)) => {
                     last = e;
@@ -61,6 +88,7 @@ impl AudioSource for YouTube {
             }
         }
         if last != FetchError::Network {
+            // ponytail: the fallback always takes AAC, the surest; give it the choice if anyone notices
             self.fallback.fetch(video_id, &partial.0).await?;
             return partial.keep(dest).await;
         }
@@ -99,6 +127,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_bad_id_goes_nowhere() {
-        assert_eq!(YouTube::new("no-such-program.exe".into()).fetch("--exec=calc", Path::new("x.m4a")).await, Err(FetchError::BadId));
+        assert_eq!(YouTube::new("no-such-program.exe".into()).fetch("--exec=calc", Path::new("x.m4a"), Want::default()).await, Err(FetchError::BadId));
     }
 }

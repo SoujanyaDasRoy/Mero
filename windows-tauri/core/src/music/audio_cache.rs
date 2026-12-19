@@ -1,11 +1,12 @@
 //! Songs fetched once and played from disk, named by video id (CLAUDE.md 5: the key is the id, never an address).
 //! A song is whole or absent: the source writes it under another name and renames it when complete.
 
-use std::{fs, io, path::{Path, PathBuf}, time::SystemTime};
+use std::{
+    io::Read,fs, io, path::{Path, PathBuf}, time::SystemTime};
 
 use tokio::sync::Mutex;
 
-use super::fetch::{AudioSource, FetchError};
+use super::fetch::{AudioSource, FetchError, Want};
 
 pub struct AudioCache<S> {
     source: S,
@@ -15,6 +16,7 @@ pub struct AudioCache<S> {
     max_bytes: u64,
     /// One fetch at a time. Whoever wants another song stops the one under way by dropping it.
     fetching: Mutex<()>,
+    wanted: std::sync::Mutex<(Want, Want)>,
 }
 
 fn exists(path: PathBuf) -> Option<PathBuf> {
@@ -23,7 +25,16 @@ fn exists(path: PathBuf) -> Option<PathBuf> {
 
 impl<S: AudioSource> AudioCache<S> {
     pub fn new(source: S, folder: PathBuf, kept: PathBuf, max_bytes: u64) -> Self {
-        Self { source, folder, kept, max_bytes, fetching: Mutex::new(()) }
+        Self { source, folder, kept, max_bytes, fetching: Mutex::new(()), wanted: Default::default() }
+    }
+
+    /// Which file to take from now on, for listening and for downloads. Songs already here are used as they are.
+    pub fn set_formats(&self, stream: Want, download: Want) {
+        *self.wanted.lock().unwrap_or_else(|e| e.into_inner()) = (stream, download);
+    }
+
+    fn wanted(&self) -> (Want, Want) {
+        *self.wanted.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// An id made safe to be a file name, whatever it holds.
@@ -60,7 +71,7 @@ impl<S: AudioSource> AudioCache<S> {
         }
         let to = self.path(video_id);
         fs::create_dir_all(&self.folder).map_err(disk)?;
-        self.source.fetch(video_id, &to).await?;
+        self.source.fetch(video_id, &to, self.wanted().0).await?;
         self.trim(&to);
         Ok(to)
     }
@@ -70,9 +81,20 @@ impl<S: AudioSource> AudioCache<S> {
         if self.is_kept(video_id) {
             return Ok(());
         }
-        let (from, to) = (self.get(video_id).await?, self.kept_path(video_id));
+        let to = self.kept_path(video_id);
         let part = to.with_extension("part");
-        fs::create_dir_all(&self.kept).and_then(|()| fs::copy(from, &part)).and_then(|_| fs::rename(&part, &to)).map_err(disk)
+        fs::create_dir_all(&self.kept).map_err(disk)?;
+        let (stream, download) = self.wanted();
+        // what was heard is copied; fetched afresh when it isn't here, or downloads want a different file
+        match self.find(video_id).filter(|_| stream == download) {
+            Some(from) => fs::copy(from, &part).map(drop).map_err(disk)?,
+            None if stream == download => fs::copy(self.get(video_id).await?, &part).map(drop).map_err(disk)?,
+            None => {
+                let _one = self.fetching.lock().await;
+                self.source.fetch(video_id, &part, download).await?;
+            }
+        }
+        fs::rename(&part, &to).map_err(disk)
     }
 
     pub fn let_go(&self, video_id: &str) {
@@ -101,7 +123,10 @@ impl<S: AudioSource> AudioCache<S> {
         // what Windows will not have in a file name, and so nothing that could lead out of the folder
         let safe: String = name.chars().map(|c| if c.is_control() || r#"\/:*?"<>|"#.contains(c) { '_' } else { c }).take(120).collect();
         let safe = safe.trim_matches(['.', ' ']);
-        let to = folder.join(format!("{}.m4a", if safe.is_empty() { "Song" } else { safe }));
+        // named by what is inside: an Opus song is a WebM file, whatever it is called here
+        let mut head = [0; 4];
+        let webm = fs::File::open(&from).and_then(|mut f| f.read_exact(&mut head)).is_ok() && head == [0x1a, 0x45, 0xdf, 0xa3];
+        let to = folder.join(format!("{}.{}", if safe.is_empty() { "Song" } else { safe }, if webm { "webm" } else { "m4a" }));
         fs::create_dir_all(folder)?;
         fs::copy(from, &to)?;
         Ok(to)
@@ -149,7 +174,7 @@ mod tests {
     }
 
     impl AudioSource for Fake {
-        async fn fetch(&self, _: &str, dest: &Path) -> Result<(), FetchError> {
+        async fn fetch(&self, _: &str, dest: &Path, _: Want) -> Result<(), FetchError> {
             self.fetches.fetch_add(1, SeqCst);
             tokio::time::sleep(Duration::from_millis(20)).await;
             if self.fails { Err(FetchError::Network) } else { fs::write(dest, vec![0; self.bytes]).map_err(disk) }

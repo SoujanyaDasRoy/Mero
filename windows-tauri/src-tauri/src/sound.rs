@@ -1,7 +1,7 @@
 //! The equalizer and the other things done to the sound: which profile the speakers in use get, and keeping it.
 
 use mero_core::{
-    music::fetch::YouTube,
+    music::fetch::{Want, YouTube},
     data::library::Library,
     playback::{
         engine::Engine,
@@ -27,6 +27,8 @@ pub fn apply(library: &Library, player: &Engine<YouTube>) {
     let get = |k: &str| library.setting(k);
     player.set_eq(if get("eq_on").as_deref() == Some("off") { EqSettings::default() } else { equalizer::saved(get, playing_on(library).as_deref()) });
     let crossfeed = library.pref("crossfeed").ok().flatten().and_then(|p| p["v"].as_f64()).unwrap_or(0.) as f32;
+    let want = |codec: &str| Want::from_words(get(codec).as_deref(), get("quality").as_deref());
+    player.set_formats(want("stream_codec"), want("download_codec"));
     player.set_sound(Sound { crossfeed, even_volume: get("norm").as_deref() == Some("on"), skip_silence: get("silence").as_deref() == Some("on") });
 }
 
@@ -88,6 +90,6 @@ pub fn eq_spectrum(mero: State<Mero>) -> Vec<f32> {
 
 /// The sound settings stored as numbers or words through `set_setting`; a change to one is heard at once.
 pub fn is_sound_setting(key: &str) -> bool {
-    matches!(key, "eq_on" | "norm" | "silence" | "crossfeed")
+    matches!(key, "eq_on" | "norm" | "silence" | "crossfeed" | "stream_codec" | "download_codec" | "quality")
 }
 

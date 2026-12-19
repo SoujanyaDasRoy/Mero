@@ -1,6 +1,7 @@
 //! YouTube's own player request, as its Vision Pro app makes it: the one client that gives plain audio addresses without running
 //! any of YouTube's JavaScript (the client yt-dlp itself uses for that reason). No sign-in, no cookies.
 
+use super::fetch::{Quality, Want};
 use std::{future::IntoFuture, path::Path, sync::Mutex, time::Duration};
 
 use reqwest::{Client, StatusCode, header::RANGE};
@@ -37,13 +38,13 @@ impl VisionOs {
     }
 
     /// One try.
-    pub async fn fetch(&self, video_id: &str, to: &Path) -> Result<(), FetchError> {
+    pub async fn fetch(&self, video_id: &str, to: &Path, want: Want) -> Result<(), FetchError> {
         let known = self.visitor.lock().unwrap().take();
         let visitor = match known {
             Some(v) => v,
             None => self.new_visitor().await?,
         };
-        self.fetch_as(&visitor, video_id, to).await?;
+        self.fetch_as(&visitor, video_id, to, want).await?;
         *self.visitor.lock().unwrap() = Some(visitor); // only now: a refused one is never used again
         Ok(())
     }
@@ -53,7 +54,7 @@ impl VisionOs {
         visitor_in(&within(answer.text()).await?).ok_or_else(|| FetchError::Extraction("no visitor id".into()))
     }
 
-    async fn fetch_as(&self, visitor: &str, video_id: &str, to: &Path) -> Result<(), FetchError> {
+    async fn fetch_as(&self, visitor: &str, video_id: &str, to: &Path, want: Want) -> Result<(), FetchError> {
         let body = json!({
             "videoId": video_id, "contentCheckOk": true, "racyCheckOk": true,
             "context": { "client": {
@@ -64,7 +65,7 @@ impl VisionOs {
         let answer = self.http.post("https://www.youtube.com/youtubei/v1/player?prettyPrint=false").json(&body)
             .header("X-YouTube-Client-Name", "101").header("X-YouTube-Client-Version", "1.02")
             .header("X-Goog-Visitor-Id", visitor).header("Origin", "https://www.youtube.com").send();
-        let (url, size) = best_audio(&within(within(answer).await?.json()).await?)?;
+        let (url, size) = best_audio(&within(within(answer).await?.json()).await?, want)?;
         self.download(&url, size, to).await
     }
 
@@ -96,11 +97,21 @@ fn visitor_in(text: &str) -> Option<String> {
     text.split('"').find(|s| s.starts_with("Cg") && s.len() > 20).map(str::to_owned)
 }
 
-/// The best AAC, which every Windows PC decodes the same way: (address, bytes). Or YouTube's own reason why there is none.
-fn best_audio(answer: &Value) -> Result<(String, u64), FetchError> {
+/// The file asked for, as the phone chooses it (FormatSelection.kt): the wanted codec's own size for the quality, else that
+/// codec's best, else anything that is audio. (address, bytes), or YouTube's own reason why there is none.
+fn best_audio(answer: &Value, want: Want) -> Result<(String, u64), FetchError> {
+    let preferred = match want.quality {
+        Quality::High => 251,
+        Quality::Medium => 250,
+        Quality::Low => 249,
+    };
+    let codec = |mime: &str| if want.opus { mime.starts_with("audio/webm") } else { mime.starts_with("audio/mp4") };
     answer["streamingData"]["adaptiveFormats"].as_array().into_iter().flatten()
-        .filter(|f| f["mimeType"].as_str().is_some_and(|m| m.starts_with("audio/mp4")))
-        .filter_map(|f| Some((f["bitrate"].as_u64()?, f["url"].as_str()?.to_owned(), f["contentLength"].as_str()?.parse().ok()?)))
+        .filter_map(|f| {
+            let mime = f["mimeType"].as_str().filter(|m| m.starts_with("audio/"))?;
+            let rank = (codec(mime), f["itag"].as_u64() == Some(preferred), f["bitrate"].as_u64()?);
+            Some((rank, f["url"].as_str()?.to_owned(), f["contentLength"].as_str()?.parse().ok()?))
+        })
         .max_by_key(|f| f.0)
         .map(|(_, url, size)| (url, size))
         .ok_or_else(|| {
@@ -119,14 +130,25 @@ mod tests {
     fn the_best_aac_wins_over_a_higher_opus() {
         let f = |mime: &str, bitrate: u64| json!({ "mimeType": mime, "bitrate": bitrate, "url": format!("u{bitrate}"), "contentLength": "7" });
         let answer = json!({ "streamingData": { "adaptiveFormats": [f("audio/webm; codecs=\"opus\"", 160), f("audio/mp4; codecs=\"mp4a.40.5\"", 48), f("audio/mp4; codecs=\"mp4a.40.2\"", 128), f("video/mp4", 900)] } });
-        assert_eq!(best_audio(&answer), Ok(("u128".into(), 7)));
+        assert_eq!(best_audio(&answer, Want::default()), Ok(("u128".into(), 7)));
+    }
+
+    #[test]
+    fn the_codec_and_quality_asked_for_are_chosen_and_missing_ones_fall_back() {
+        let f = |itag: u64, mime: &str, bitrate: u64| json!({ "itag": itag, "mimeType": mime, "bitrate": bitrate, "url": format!("u{itag}"), "contentLength": "7" });
+        let all = |formats: Vec<Value>| json!({ "streamingData": { "adaptiveFormats": formats } });
+        let both = all(vec![f(249, "audio/webm", 50), f(250, "audio/webm", 70), f(251, "audio/webm", 160), f(139, "audio/mp4", 48), f(140, "audio/mp4", 128)]);
+        let pick = |a: &Value, codec, quality| best_audio(a, Want::from_words(Some(codec), Some(quality))).unwrap().0;
+        assert_eq!([pick(&both, "opus", "high"), pick(&both, "opus", "medium"), pick(&both, "opus", "low"), pick(&both, "aac", "low")], ["u251", "u250", "u249", "u140"]);
+        assert_eq!(pick(&all(vec![f(140, "audio/mp4", 128)]), "opus", "high"), "u140", "no Opus: the AAC there is");
+        assert_eq!(pick(&all(vec![f(251, "audio/webm", 160)]), "aac", "high"), "u251");
     }
 
     #[test]
     fn a_song_that_cannot_be_had_says_why() {
-        assert_eq!(best_audio(&json!({ "playabilityStatus": { "status": "ERROR", "reason": "Video unavailable" } })), Err(FetchError::Unavailable("Video unavailable".into())));
-        assert_eq!(best_audio(&json!({ "playabilityStatus": { "status": "LOGIN_REQUIRED", "reason": "Sign in" } })), Err(FetchError::Extraction("Sign in".into())));
-        assert!(best_audio(&json!({ "streamingData": { "adaptiveFormats": [{ "mimeType": "audio/mp4", "bitrate": 1, "signatureCipher": "x" }] } })).is_err());
+        assert_eq!(best_audio(&json!({ "playabilityStatus": { "status": "ERROR", "reason": "Video unavailable" } }), Want::default()), Err(FetchError::Unavailable("Video unavailable".into())));
+        assert_eq!(best_audio(&json!({ "playabilityStatus": { "status": "LOGIN_REQUIRED", "reason": "Sign in" } }), Want::default()), Err(FetchError::Extraction("Sign in".into())));
+        assert!(best_audio(&json!({ "streamingData": { "adaptiveFormats": [{ "mimeType": "audio/mp4", "bitrate": 1, "signatureCipher": "x" }] } }), Want::default()).is_err());
     }
 
     #[test]

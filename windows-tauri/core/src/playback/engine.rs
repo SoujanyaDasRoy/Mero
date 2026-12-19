@@ -13,7 +13,7 @@ use tokio::{runtime::Handle, task::{JoinHandle, spawn_blocking}};
 
 use super::{decode::{DecodeError, Decoder}, equalizer::EqSettings, output::{Output, OutputEvent, Sound}, queue::{Queue, Repeat, Step}, recorder::{Origin, Recorder}, resume::Resume, sleep::SleepTimer, spectrum};
 use crate::data::{library::Library, local_songs};
-use crate::music::{audio_cache::AudioCache, fetch::{AudioSource, FetchError}, models::Song};
+use crate::music::{audio_cache::AudioCache, fetch::{AudioSource, FetchError, Want}, models::Song};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -586,6 +586,11 @@ impl<S: AudioSource + 'static> Engine<S> {
         }
         drop(i);
         self.tell(&[Change::Player]);
+    }
+
+    /// Which file to take for songs not here yet: for listening, and for downloads.
+    pub fn set_formats(&self, stream: Want, download: Want) {
+        self.0.cache.set_formats(stream, download);
     }
 
     pub fn set_sound(&self, sound: Sound) {

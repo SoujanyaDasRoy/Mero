@@ -2,7 +2,7 @@
 import { motion } from "motion/react";
 import { Switch } from "radix-ui";
 import { OutputMenu } from "./OutputPicker";
-import { Infinity as InfinityIcon, SpeakerHigh, SpeakerHifi, HardDrives, Key, ClockCounterClockwise, FloppyDisk, DownloadSimple, CellTower, Moon, AppWindow, CaretRight, Code, Copy, Drop, FolderOpen, Info, LinkSimple, MusicNotes, MusicNotesPlus, Palette, ShieldCheck, Sliders, UserCircle, type Icon } from "@phosphor-icons/react";
+import { Infinity as InfinityIcon, SpeakerHigh, SpeakerHifi, HardDrives, Gauge, Waveform, Key, ClockCounterClockwise, FloppyDisk, DownloadSimple, CellTower, Moon, AppWindow, CaretRight, Code, Copy, Drop, FolderOpen, Info, LinkSimple, MusicNotes, MusicNotesPlus, Palette, ShieldCheck, Sliders, UserCircle, type Icon } from "@phosphor-icons/react";
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "./api";
@@ -90,6 +90,15 @@ export function Settings({ tab = "look" }: { tab?: SettingsTab }) {
             <div><b>Equalizer</b><i>{s.eq_on === "on" ? "On: presets, curve and extras" : "Off: presets, curve and extras"}</i></div>
             <CaretRight size={16} className="chev" />
           </button>
+          <Row icon={Waveform} title="Streaming format" detail="For songs not already on this PC">
+            <Choice label="Streaming format" value={s.stream_codec ?? "aac"} options={[["aac", "AAC"], ["opus", "Opus"]]} set={(v) => setting("stream_codec", v)} />
+          </Row>
+          <Row icon={DownloadSimple} title="Download format" detail="Opus files are .webm; AAC ones are .m4a">
+            <Choice label="Download format" value={s.download_codec ?? "aac"} options={[["aac", "AAC"], ["opus", "Opus"]]} set={(v) => setting("download_codec", v)} />
+          </Row>
+          <Row icon={Gauge} title="Opus quality" detail="Lower uses less data">
+            <Choice label="Opus quality" value={s.quality ?? "high"} options={[["low", "Low"], ["medium", "Medium"], ["high", "High"]]} set={(v) => setting("quality", v)} />
+          </Row>
           <Row icon={SpeakerHifi} title="Play on" detail={s.output_device || "Windows default"}>
             <OutputMenu><button className="text-button">Change</button></OutputMenu>
           </Row>

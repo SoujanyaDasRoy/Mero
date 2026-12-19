@@ -65,7 +65,8 @@ impl Decoder {
         let seconds = match (track.duration, track.num_frames, params.sample_rate) {
             (Some(d), ..) => time_base.calc_duration_saturating(d).as_secs_f64(),
             (None, Some(n), Some(rate)) => n as f64 / rate as f64,
-            _ => 0.,
+            // WebM says how long the whole file is, not its track
+            _ => format.media_info().duration.zip(format.media_info().time_base).map_or(0., |(d, base)| base.calc_duration_saturating(d).as_secs_f64()),
         };
         let mut d = Self {
             track: track.id,
