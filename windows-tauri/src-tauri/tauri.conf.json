@@ -43,6 +43,11 @@
     ],
     "icon": [
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "installerHooks": "installer.nsh"
+      }
+    }
   }
 }

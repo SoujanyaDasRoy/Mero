@@ -7,7 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { PlayerBar, TopBar, WindowButtons } from "./Frame";
 import { LeftPanel, RightPanel } from "./Panels";
 import { Home } from "./Home";
-import { Collection, Library, isLink, openPasted } from "./Library";
+import { Collection, Library, isLink, openGiven, openPasted } from "./Library";
 import { Backdrop, NowPlaying, type Tab } from "./NowPlaying";
 import { Guard, QuestionDialog, ScrollRoot } from "./parts";
 import { Equalizer, Settings } from "./Settings";
@@ -41,8 +41,8 @@ function useShortcuts() {
     // the mouse's back button
     const mouse = (e: MouseEvent) => { if (e.button === 3) { e.preventDefault(); back(); } else if (e.button === 4) { e.preventDefault(); forward(); } };
     // a mero:// link, from the share site's "Open in Mero": now, or the one Mero was started with
-    const opened = listen<string>("open-link", (e) => void openPasted(e.payload));
-    void api.launchLink().then((link) => { if (link) void openPasted(link); });
+    const opened = listen<string>("open-link", (e) => void openGiven(e.payload));
+    void api.launchLink().then((link) => { if (link) void openGiven(link); });
     addEventListener("keydown", key, true); // capture: Space gets here before a focused button would take it
     addEventListener("paste", paste);
     addEventListener("mouseup", mouse);

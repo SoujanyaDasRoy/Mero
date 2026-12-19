@@ -317,7 +317,7 @@ pub fn forget_download_folder(mero: App) -> Answer<()> {
 }
 
 /// A file's own title, artist, album and length, read from its tags; the file name when it has none.
-fn song_from_file(path: &Path) -> Option<(String, String, String, u32)> {
+pub(crate) fn song_from_file(path: &Path) -> Option<(String, String, String, u32)> {
     let file = lofty::read_from_path(path).ok()?;
     let tag = file.primary_tag().or_else(|| file.first_tag());
     let text = |f: Option<std::borrow::Cow<str>>| f.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());

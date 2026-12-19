@@ -101,3 +101,32 @@ mod tests {
         assert_eq!(names, ["a.flac", "b.MP3", "c.m4a"]);
     }
 }
+
+/// The first thing on a command line that Mero can open: a `mero://` link, or a music or playlist file that is there.
+pub fn to_open(args: impl IntoIterator<Item = String>) -> Option<String> {
+    args.into_iter().skip(1).find(|a| {
+        let path = Path::new(a);
+        a.starts_with("mero://") || path.is_file() && (is_audio_file(path) || path.extension().is_some_and(|e| e.eq_ignore_ascii_case(super::playlist_file::EXTENSION)))
+    })
+}
+
+#[cfg(test)]
+mod opening {
+    use super::*;
+
+    #[test]
+    fn a_command_line_opens_links_music_and_playlists_and_nothing_else() {
+        let dir = std::env::temp_dir().join(format!("mero-open-{:x}", fastrand::u64(..)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let at = |name: &str| dir.join(name).to_string_lossy().into_owned();
+        for name in ["a.MP3", "b.mero", "c.exe"] {
+            std::fs::write(at(name), b"x").unwrap();
+        }
+        let line = |rest: &[String]| to_open(std::iter::once(at("a.MP3")).chain(rest.iter().cloned()));
+        assert_eq!(line(&[]), None, "the program's own name is not a request");
+        assert_eq!(line(&["--flag".into(), at("c.exe"), at("gone.mp3"), at("a.MP3")]), Some(at("a.MP3")));
+        assert_eq!(line(&[at("b.mero")]), Some(at("b.mero")));
+        assert_eq!(line(&["mero://p/abc".into()]), Some("mero://p/abc".into()));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

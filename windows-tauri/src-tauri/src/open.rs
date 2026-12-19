@@ -1,22 +1,20 @@
-//! What Mero is asked to open from outside: a `mero://` link from the share site. The installer registers the scheme.
+//! What Mero is asked to open from outside: a `mero://` link from the share site, or a file from Explorer. The installer
+//! registers both.
 
 use std::sync::Mutex;
 
+use mero_core::data::local_songs::to_open;
 use tauri::{AppHandle, Emitter, State};
 
-/// The link Mero was started with, until the window has asked for it.
+/// The link or file Mero was started with, until the window has asked for it.
 #[derive(Default)]
 pub struct Opened(pub Mutex<Option<String>>);
-
-/// The first thing on a command line that Mero can open. Anything else there is ignored.
-pub fn wanted(args: impl IntoIterator<Item = String>) -> Option<String> {
-    args.into_iter().skip(1).find(|a| a.starts_with("mero://"))
-}
 
 /// A second start of Mero hands its command line to this one, which comes to the front.
 pub fn received(app: &AppHandle, args: Vec<String>) {
     crate::window::show(app);
-    if let Some(link) = wanted(args) {
+    // ponytail: several files opened at once arrive one start each, and the last wins; queue them if anyone asks
+    if let Some(link) = to_open(args) {
         let _ = app.emit("open-link", link);
     }
 }

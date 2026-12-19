@@ -232,6 +232,7 @@ export const api = {
   savePlaylistFile: (name: string, description: string | null, songs: Song[]) => call<boolean>("save_playlist_file", { name, description, songs }),
   openPlaylistFile: () => call<string | null>("open_playlist_file"),
   launchLink: () => call<string | null>("launch_link"),
+  openFile: (path: string) => call<string | null>("open_file", { path }),
   groupLeave: (id: string) => call<void>("group_leave", { id }),
   groupSync: (id: string) => call<number>("group_sync", { id }),
   groupLink: (id: string) => call<string | null>("group_link", { id }),

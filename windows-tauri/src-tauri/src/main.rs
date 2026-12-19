@@ -131,7 +131,7 @@ fn main() {
     }
     app.plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
-        .manage(open::Opened(Mutex::new(open::wanted(std::env::args()))))
+        .manage(open::Opened(Mutex::new(mero_core::data::local_songs::to_open(std::env::args()))))
         .invoke_handler(tauri::generate_handler![
             commands::player,
             commands::queue,
@@ -239,6 +239,7 @@ fn main() {
             social::group_make,
             social::group_preview,
             open::launch_link,
+            share::open_file,
             share::shared_preview,
             share::shared_import,
             share::share_link,

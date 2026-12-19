@@ -1,17 +1,22 @@
 //! Playlists given to friends and taken from them: share links and `.mero` files.
 
-use std::{collections::HashMap, io::Read};
+use std::{
+    collections::HashMap,
+    io::Read,
+    path::{Path, PathBuf},
+};
 
 use mero_core::{
-    data::{library::{UNAVAILABLE, now_ms}, playlist_file},
+    data::{library::{UNAVAILABLE, now_ms}, local_songs, playlist_file},
     music::models::Song,
+    playback::recorder::Origin,
     social::share::{SharedLink, parse_shared},
 };
 use serde::Serialize;
 use tauri::{AppHandle, State, async_runtime::spawn_blocking};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::{Mero, commands::Failure, social::resolve};
+use crate::{Mero, commands::Failure, library::song_from_file, social::resolve};
 
 type Answer<T> = Result<T, Failure>;
 
@@ -72,6 +77,30 @@ pub async fn shared_import(app: AppHandle, mero: State<'_, Mero>, text: String) 
     add(&app, &mero, &found.name, None, &songs, cover)
 }
 
+fn open_list(app: &AppHandle, mero: &Mero, from: &Path) -> Answer<String> {
+    let mut text = String::new();
+    // the phone's limit, so a huge file is not read into memory
+    std::fs::File::open(from).and_then(|f| f.take(8 << 20).read_to_string(&mut text)).map_err(|_| Failure("That file couldn't be read.".into()))?;
+    let list = playlist_file::decode(&text).ok_or_else(|| Failure("That file isn't a Mero playlist.".into()))?;
+    add(app, mero, &list.name, list.description.as_deref(), &list.songs, None)
+}
+
+/// A file double-clicked in Explorer: a playlist file is added (its id comes back), music is added to "On this PC" and played.
+#[tauri::command]
+pub async fn open_file(app: AppHandle, mero: State<'_, Mero>, path: PathBuf) -> Answer<Option<String>> {
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case(playlist_file::EXTENSION)) {
+        return open_list(&app, &mero, &path).map(Some);
+    }
+    if !local_songs::is_audio_file(&path) {
+        return Err(Failure("Mero can't open that kind of file.".into()));
+    }
+    let (title, artist, album, seconds) = song_from_file(&path).ok_or_else(|| Failure("That file couldn't be read.".into()))?;
+    let song = mero.library.add_local(&path, &title, &artist, &album, seconds).map_err(fail)?;
+    mero.changed(&app);
+    mero.player.play(&[song], 0, Origin::Chosen);
+    Ok(None)
+}
+
 fn add(app: &AppHandle, mero: &Mero, name: &str, description: Option<&str>, songs: &[Song], cover: Option<Vec<u8>>) -> Answer<String> {
     let name = mero.library.free_name(name).map_err(fail)?;
     let id = mero.library.create_playlist(&name, songs).map_err(fail)?;
@@ -112,9 +141,5 @@ pub async fn save_playlist_file(app: AppHandle, name: String, description: Optio
 pub async fn open_playlist_file(app: AppHandle, mero: State<'_, Mero>) -> Answer<Option<String>> {
     let dialog = app.dialog().file().set_title("Open a playlist file").add_filter("Mero playlist", &[playlist_file::EXTENSION]);
     let Some(from) = spawn_blocking(move || dialog.blocking_pick_file()).await.ok().flatten().and_then(|f| f.into_path().ok()) else { return Ok(None) };
-    let mut text = String::new();
-    // the phone's limit, so a huge file is not read into memory
-    std::fs::File::open(from).and_then(|f| f.take(8 << 20).read_to_string(&mut text)).map_err(|_| Failure("That file couldn't be read.".into()))?;
-    let list = playlist_file::decode(&text).ok_or_else(|| Failure("That file isn't a Mero playlist.".into()))?;
-    add(&app, &mero, &list.name, list.description.as_deref(), &list.songs, None).map(Some)
+    open_list(&app, &mero, &from).map(Some)
 }

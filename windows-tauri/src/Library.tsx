@@ -58,6 +58,17 @@ export async function openPasted(text: string) {
   }
 }
 
+/** What Windows handed over: a mero:// link, or a file double-clicked in Explorer. */
+export async function openGiven(given: string) {
+  if (given.startsWith("mero://")) return openPasted(given);
+  try {
+    const id = await api.openFile(given);
+    if (id) go({ page: "collection", source: { kind: "playlist", id } });
+  } catch (e) {
+    toast.error(why(e));
+  }
+}
+
 export async function importPlaylist() {
   const link = await ask("Import a playlist", "A YouTube Music, Spotify or Mero playlist link", "", "Open");
   if (link) await openPasted(link);
