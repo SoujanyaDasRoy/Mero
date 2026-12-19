@@ -117,7 +117,7 @@ export interface TasteNow {
 
 export type Linked = { kind: "song"; song: Song } | { kind: "playlist"; id: string };
 
-export type Settings = Partial<Record<"theme_mode" | "accent" | "close_to_tray" | "display_name" | "glass" | "eq_on" | "eq_gains" | "eq_preamp" | "eq_preset" | "infinite" | "autopause" | "resumeafter" | "output_device", string> & { lyrics_scale: number; speed: number }>;
+export type Settings = Partial<Record<"theme_mode" | "accent" | "close_to_tray" | "display_name" | "glass" | "eq_on" | "eq_gains" | "eq_preamp" | "eq_preset" | "infinite" | "autopause" | "resumeafter" | "output_device" | "no_metered", string> & { lyrics_scale: number; speed: number }>;
 
 const call = <T>(command: string, args?: Record<string, unknown>) => invoke<T>(command, args);
 
@@ -184,6 +184,11 @@ export const api = {
   removeLocal: (id: string) => call<void>("remove_local", { id }),
   chooseCover: (id: string) => call<boolean>("choose_cover", { id }),
   clearCover: (id: string) => call<void>("clear_cover", { id }),
+  storage: () => call<{ cacheBytes: number; downloadBytes: number; folder: string | null }>("storage"),
+  clearCache: () => call<void>("clear_cache"),
+  removeDownloads: () => call<number>("remove_downloads"),
+  chooseDownloadFolder: () => call<number | null>("choose_download_folder"),
+  forgetDownloadFolder: () => call<void>("forget_download_folder"),
   importEqProfile: () => call<{ name: string; gains: number[]; preamp: number } | null>("import_eq_profile"),
 
   idStatus: () => call<import("./Account").IdStatus>("id_status"),

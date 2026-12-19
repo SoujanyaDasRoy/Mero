@@ -274,12 +274,13 @@ function CollectionMenu({ songs, own, smart, title }: { songs: Song[]; own?: Pla
   const [busy, setBusy] = useState(false);
   const downloadAll = async () => {
     setBusy(true);
-    let done = 0;
+    let done = 0, failure = "";
     for (const s of songs.filter((s) => !s.id.startsWith("local-"))) {
-      try { await api.keep(s); done++; } catch { /* the rest still try */ }
+      try { await api.keep(s); done++; } catch (e) { failure = why(e); } // the rest still try
     }
     setBusy(false);
-    toast(`Downloaded ${count(done)}`);
+    if (!done && failure) toast.error(failure);
+    else toast(`Downloaded ${count(done)}`);
   };
   const share = async (saying: string, done: string, copy: (link: string) => Promise<void>) => {
     const waiting = toast.loading(saying);

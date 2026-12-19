@@ -2,7 +2,7 @@
 import { motion } from "motion/react";
 import { Switch } from "radix-ui";
 import { OutputMenu } from "./OutputPicker";
-import { Infinity as InfinityIcon, SpeakerHigh, SpeakerHifi, Moon, AppWindow, CaretRight, Code, Copy, Drop, FileArrowUp, FolderOpen, Info, LinkSimple, MusicNotes, MusicNotesPlus, Palette, ShieldCheck, Sliders, UserCircle, type Icon } from "@phosphor-icons/react";
+import { Infinity as InfinityIcon, SpeakerHigh, SpeakerHifi, HardDrives, DownloadSimple, CellTower, Moon, AppWindow, CaretRight, Code, Copy, Drop, FileArrowUp, FolderOpen, Info, LinkSimple, MusicNotes, MusicNotesPlus, Palette, ShieldCheck, Sliders, UserCircle, type Icon } from "@phosphor-icons/react";
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "./api";
@@ -10,7 +10,7 @@ import { version } from "../src-tauri/tauri.conf.json";
 import { MeroIdSection } from "./Account";
 import { importPlaylist } from "./Library";
 import { Button, Slider, ask, attempt } from "./parts";
-import { type SettingsTab, go, songs, swap, useSettings } from "./state";
+import { useLibrary, type SettingsTab, go, songs, swap, useSettings } from "./state";
 
 /** Each accent as the dark theme shows it, for its swatch. */
 export const ACCENTS: Record<string, string> = { cherry: "#ff375f", glacier: "#7dbfcf", violet: "#c5a8ff", blue: "#a8c7fa", peach: "#ffb59d", green: "#a6d3a0", amber: "#fed703", rose: "#ffb1c8", teal: "#7fd8ca", lime: "#c6e77d", crimson: "#ffb3b0", sky: "#8cd8f0", orchid: "#edb4e8", sand: "#e2c39b" };
@@ -113,6 +113,7 @@ export function Settings({ tab = "look" }: { tab?: SettingsTab }) {
             <Button icon={MusicNotesPlus} onClick={() => void attempt(api.importMusic(false).then((n) => n && toast(`Added ${songs(n)}`)))}>Files</Button>
             <Button icon={FolderOpen} onClick={() => void attempt(api.importMusic(true).then((n) => n && toast(`Added ${songs(n)}`)))}>Folder</Button>
           </Row>
+          <StorageRows />
           <Row icon={LinkSimple} title="Import a playlist" detail="Paste a YouTube or YouTube Music playlist address">
             <Button onClick={() => void importPlaylist()}>Paste link</Button>
           </Row>
@@ -131,6 +132,40 @@ export function Settings({ tab = "look" }: { tab?: SettingsTab }) {
         </div>
       )}
     </div>
+  );
+}
+
+const size = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`);
+
+/** Downloads and the space Mero takes (the phone's storage settings). */
+function StorageRows() {
+  const s = useSettings();
+  const kept = useLibrary((l) => l.counts[4]);
+  const [now, setNow] = useState<Awaited<ReturnType<typeof api.storage>>>();
+  const look = () => void api.storage().then(setNow);
+  useEffect(look, [kept]);
+  const folder = async () => {
+    const copied = await api.chooseDownloadFolder();
+    if (copied === null) return;
+    toast(`Downloads will be copied there. ${copied ? `Copied ${songs(copied)}.` : ""}`);
+    look();
+  };
+  return (
+    <>
+      <Row icon={HardDrives} title="Cache" detail={now ? `${size(now.cacheBytes)} of songs heard lately, up to 1 GB` : "…"}>
+        <Button onClick={() => void attempt(api.clearCache().then(look), "Cache cleared")}>Clear cache</Button>
+      </Row>
+      <Row icon={DownloadSimple} title="Downloads" detail={now ? `${songs(kept)}, ${size(now.downloadBytes)}` : "…"}>
+        <Button disabled={!kept} onClick={() => { if (confirm(`Remove all ${songs(kept)} you downloaded? They stay in your library.`)) void attempt(api.removeDownloads().then((n) => { toast(`Removed ${songs(n)}`); look(); })); }}>Remove all</Button>
+      </Row>
+      <Row icon={FolderOpen} title="Download folder" detail={now?.folder ? `Copies go to ${now.folder}` : "Also copy downloads into a folder of yours"}>
+        {now?.folder && <Button onClick={() => void attempt(api.forgetDownloadFolder().then(look))}>Stop</Button>}
+        <Button onClick={() => void attempt(folder())}>Choose</Button>
+      </Row>
+      <Row icon={CellTower} title="Don't download on a metered connection" detail="Playing still works">
+        <Toggle label="Don't download on a metered connection" on={s.no_metered === "on"} set={(v) => set("no_metered", v ? "on" : "off")} />
+      </Row>
+    </>
   );
 }
 

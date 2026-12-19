@@ -1,5 +1,6 @@
 //! The library as the window asks for it: what there is, and the changes a person makes to it.
 
+use windows::Networking::Connectivity::{NetworkCostType, NetworkInformation};
 use std::{io::Cursor, path::{Path, PathBuf}};
 
 use base64::prelude::*;
@@ -230,10 +231,16 @@ pub fn delete_smart_playlist(app: AppHandle, mero: App, id: String) -> Answer<()
 /// Keeps a song for playing offline ("Download").
 #[tauri::command]
 pub async fn keep(app: AppHandle, mero: App<'_>, song: Song) -> Answer<()> {
+    if mero.library.setting("no_metered").as_deref() == Some("on") && !mero.player.has_download(&song.id) && metered() {
+        return Err(Failure("You're on a metered connection, so Mero didn't download. You can change that in Settings, Library.".into()));
+    }
     mero.library.ensure_song(&song).map_err(disk)?;
     mero.player.keep(&song.id).await.map_err(|_| Failure("Couldn't download this song. Check your connection and try again.".into()))?;
     mero.library.set_downloaded(&song.id, true).map_err(disk)?;
     mero.changed(&app);
+    if let Some(folder) = download_folder(&mero) {
+        mero.player.export(&song.id, &folder, &file_name(&song)).map_err(|_| Failure("Downloaded, but it couldn't be copied to your download folder.".into()))?;
+    }
     Ok(())
 }
 
@@ -243,6 +250,70 @@ pub fn let_go(app: AppHandle, mero: App, id: String) -> Answer<()> {
     mero.library.set_downloaded(&id, false).map_err(disk)?;
     mero.changed(&app);
     Ok(())
+}
+
+/// Whether Windows says this connection is paid for by the amount used.
+fn metered() -> bool {
+    NetworkInformation::GetInternetConnectionProfile()
+        .and_then(|p| p.GetConnectionCost())
+        .and_then(|c| c.NetworkCostType())
+        .is_ok_and(|t| t == NetworkCostType::Fixed || t == NetworkCostType::Variable)
+}
+
+fn download_folder(mero: &Mero) -> Option<PathBuf> {
+    mero.library.setting("download_folder").filter(|f| !f.is_empty()).map(PathBuf::from)
+}
+
+fn file_name(song: &Song) -> String {
+    format!("{} - {}", song.artist, song.title)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Storage {
+    cache_bytes: u64,
+    download_bytes: u64,
+    folder: Option<PathBuf>,
+}
+
+#[tauri::command]
+pub fn storage(mero: App) -> Storage {
+    let (cache_bytes, download_bytes) = mero.player.storage();
+    Storage { cache_bytes, download_bytes, folder: download_folder(&mero) }
+}
+
+#[tauri::command]
+pub fn clear_cache(mero: App) {
+    mero.player.clear_cache();
+}
+
+/// Lets go of every download, except the song playing now. Copies in the person's own folder are theirs and stay.
+#[tauri::command]
+pub fn remove_downloads(app: AppHandle, mero: App) -> Answer<usize> {
+    let playing = mero.player.state().song.map(|s| s.id);
+    let mut removed = 0;
+    for song in mero.library.downloaded().map_err(disk)?.into_iter().filter(|s| Some(&s.id) != playing.as_ref()) {
+        mero.player.let_go(&song.id);
+        mero.library.set_downloaded(&song.id, false).map_err(disk)?;
+        removed += 1;
+    }
+    mero.changed(&app);
+    Ok(removed)
+}
+
+/// A folder that downloads are also copied into, under readable names; the ones already here are copied at once.
+#[tauri::command]
+pub async fn choose_download_folder(app: AppHandle, mero: App<'_>) -> Answer<Option<usize>> {
+    let dialog = app.dialog().file().set_title("Copy downloads into");
+    let Some(folder) = spawn_blocking(move || dialog.blocking_pick_folder()).await.ok().flatten().and_then(|f| f.into_path().ok()) else { return Ok(None) };
+    mero.library.set_setting("download_folder", &folder.to_string_lossy()).map_err(disk)?;
+    let copied = mero.library.downloaded().map_err(disk)?.iter().filter(|s| mero.player.export(&s.id, &folder, &file_name(s)).is_ok()).count();
+    Ok(Some(copied))
+}
+
+#[tauri::command]
+pub fn forget_download_folder(mero: App) -> Answer<()> {
+    mero.library.set_setting("download_folder", "").map_err(disk)
 }
 
 /// A file's own title, artist, album and length, read from its tags; the file name when it has none.

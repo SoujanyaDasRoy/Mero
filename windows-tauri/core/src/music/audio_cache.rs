@@ -79,6 +79,34 @@ impl<S: AudioSource> AudioCache<S> {
         let _ = fs::remove_file(self.kept_path(video_id));
     }
 
+    /// Bytes on disk: (the cache, downloads).
+    pub fn sizes(&self) -> (u64, u64) {
+        let bytes = |folder: &Path| fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|f| f.metadata().ok()).filter(|m| m.is_file()).map(|m| m.len()).sum();
+        (bytes(&self.folder), bytes(&self.kept))
+    }
+
+    /// Empties the cache, sparing the song that is playing. Downloads stay.
+    pub fn clear_streaming(&self, playing: Option<&str>) {
+        let spare = playing.map(|id| self.path(id));
+        for file in fs::read_dir(&self.folder).into_iter().flatten().flatten() {
+            if Some(file.path()) != spare {
+                let _ = fs::remove_file(file.path()); // one in use stays; it goes another time
+            }
+        }
+    }
+
+    /// Copies a song that is here into `folder` as "`name`.m4a", whatever `name` holds.
+    pub fn export(&self, video_id: &str, folder: &Path, name: &str) -> io::Result<PathBuf> {
+        let from = self.find(video_id).ok_or(io::ErrorKind::NotFound)?;
+        // what Windows will not have in a file name, and so nothing that could lead out of the folder
+        let safe: String = name.chars().map(|c| if c.is_control() || r#"\/:*?"<>|"#.contains(c) { '_' } else { c }).take(120).collect();
+        let safe = safe.trim_matches(['.', ' ']);
+        let to = folder.join(format!("{}.m4a", if safe.is_empty() { "Song" } else { safe }));
+        fs::create_dir_all(folder)?;
+        fs::copy(from, &to)?;
+        Ok(to)
+    }
+
     /// Deletes the songs played longest ago while the folder is over its limit; never the one just fetched.
     fn trim(&self, newest: &Path) {
         let songs = fs::read_dir(&self.folder).into_iter().flatten().flatten().filter(|f| f.path().extension().is_some_and(|e| e == "m4a"));
@@ -185,5 +213,33 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = cache(&dir, 10, 1 << 30).get("../../evil").await.unwrap();
         assert_eq!(path.parent().unwrap(), dir.path().join("cache"));
+    }
+
+    #[tokio::test]
+    async fn clearing_the_cache_keeps_downloads_and_the_song_playing() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = cache(&dir, 100, 1 << 30);
+        c.keep("down").await.unwrap();
+        c.get("now").await.unwrap();
+        c.get("old").await.unwrap();
+        assert_eq!(c.sizes(), (300, 100));
+        c.clear_streaming(Some("now"));
+        assert_eq!(c.sizes(), (100, 100));
+        assert!(c.find("now").is_some() && c.is_kept("down") && c.find("old").is_none());
+    }
+
+    #[tokio::test]
+    async fn an_exported_song_gets_a_readable_name_and_stays_in_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = cache(&dir, 10, 1 << 30);
+        c.keep("abc").await.unwrap();
+        let out = dir.path().join("out");
+        for name in ["Ed Sheeran - Perfect", "../../AC\\DC: \"Who?\"", "...", &"x".repeat(500)] {
+            let made = c.export("abc", &out, name).unwrap();
+            assert_eq!(made.parent().unwrap(), out, "{name}");
+            assert!(made.is_file() && made.extension().unwrap() == "m4a");
+        }
+        assert!(out.join("Ed Sheeran - Perfect.m4a").is_file());
+        assert!(c.export("never-fetched", &out, "x").is_err());
     }
 }

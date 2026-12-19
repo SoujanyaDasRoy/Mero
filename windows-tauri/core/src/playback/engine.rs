@@ -427,6 +427,25 @@ impl<S: AudioSource + 'static> Engine<S> {
         self.0.cache.let_go(video_id);
     }
 
+    pub fn has_download(&self, video_id: &str) -> bool {
+        self.0.cache.is_kept(video_id)
+    }
+
+    /// Bytes on disk: (the cache, downloads).
+    pub fn storage(&self) -> (u64, u64) {
+        self.0.cache.sizes()
+    }
+
+    pub fn clear_cache(&self) {
+        let playing = self.lock().queue.current().map(|s| s.id.clone());
+        self.0.cache.clear_streaming(playing.as_deref());
+    }
+
+    /// Copies a downloaded song into a folder of the person's own.
+    pub fn export(&self, video_id: &str, folder: &std::path::Path, name: &str) -> std::io::Result<std::path::PathBuf> {
+        self.0.cache.export(video_id, folder, name)
+    }
+
     // --- how to play it ---
 
     pub fn toggle(&self) {

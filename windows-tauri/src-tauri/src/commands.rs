@@ -240,7 +240,7 @@ pub async fn search_lyrics(mero: App<'_>, song: Song, query: String) -> Answer<L
 }
 
 /// The settings the window uses, as plain values. Lyric size is a number, everything else words.
-const SETTINGS: [&str; 15] = ["theme_mode", "accent", "close_to_tray", "display_name", "glass", "eq_on", "eq_gains", "eq_preamp", "eq_preset", "lyrics_scale", "infinite", "autopause", "resumeafter", "speed", "output_device"];
+const SETTINGS: [&str; 16] = ["theme_mode", "accent", "close_to_tray", "display_name", "glass", "eq_on", "eq_gains", "eq_preamp", "eq_preset", "lyrics_scale", "infinite", "autopause", "resumeafter", "speed", "output_device", "no_metered"];
 
 #[tauri::command]
 pub fn settings(mero: App) -> HashMap<&'static str, Value> {
