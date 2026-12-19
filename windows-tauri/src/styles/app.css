@@ -684,3 +684,18 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .add-row .added { color: var(--accent); }
 .add-list .hint { color: var(--text-2); }
 .smart-form select { height: 40px; padding: 0 10px; border: 1px solid var(--outline); border-radius: var(--radius); background: var(--surface-1); color: var(--text); }
+
+/* finding, sorting and viewing in the Library */
+.library-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+.library-tools .find-box { flex: 1; }
+.find-box { display: flex; align-items: center; gap: 8px; min-width: 180px; max-width: 360px; height: 36px; padding: 0 12px; border: 1px solid var(--hairline); border-radius: 18px; background: var(--surface-2); color: var(--text-2); }
+.find-box:focus-within { border-color: var(--accent); }
+.find-box input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--text); }
+.list-actions .find-box { margin-left: auto; }
+.library-tools select { height: 36px; margin-left: auto; padding: 0 10px; border: 1px solid var(--hairline); border-radius: 18px; background: var(--surface-2); color: var(--text); }
+.find-list { display: flex; flex-direction: column; gap: 2px; }
+.find-row { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-radius: var(--radius); text-align: left; }
+.find-row:hover { background: var(--surface-3); }
+.find-row .cover { width: 44px; height: 44px; flex: none; }
+.liked-mini { display: grid; place-items: center; background: var(--accent); color: var(--on-accent); }
+.segmented[aria-label="Library"] button { padding: 0 11px; }

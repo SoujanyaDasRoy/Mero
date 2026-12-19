@@ -1,12 +1,12 @@
 // The Library (what the person has kept) and the Collection page (any list of songs: an album, a playlist, Liked songs).
 import { motion } from "motion/react";
-import { FileArrowUp, FloppyDisk, ImageSquare,
+import { FileArrowUp, FloppyDisk, ImageSquare, ListBullets, MagnifyingGlass, SquaresFour,
   ArrowsClockwise, BookmarkSimple, DotsThree, SignOut, UsersThree, DownloadSimple, FolderOpen, Heart, Image, LinkSimple, ListPlus, MusicNotesPlus, PencilSimple, Play, Plus, Queue, Shuffle, Sparkle, Trash,
 } from "@phosphor-icons/react";
 import { DropdownMenu } from "radix-ui";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { type CollectionPage, type PlaylistCard, type Song, type Source, api, why } from "./api";
-import { Button, Card, Cover, Empty, Failed, SongList, ask, attempt, newPlaylistWith } from "./parts";
+import { Button, Card, Cover, Empty, Failed, IconButton, SongList, ask, attempt, newPlaylistWith } from "./parts";
 import { copyPlaylistCard } from "./share-card";
 import { AddSongs, SmartPlaylistForm } from "./PlaylistDialogs";
 import { type LibraryTab, failed, go, songs as count, swap, useLibrary, useLoad } from "./state";
@@ -108,25 +108,78 @@ function MoreAdd() {
   );
 }
 
+/** The phone's orders (LibraryOverview.kt). */
+const SORTS = [["recent", "Recently added"], ["name", "Name (A–Z)"], ["size", "Most songs"]] as const;
+
+/** A choice about how the Library looks, remembered on this PC. */
+function useKept<T extends string>(key: string, first: T) {
+  const [value, set] = useState<T>(() => (localStorage.getItem(key) as T | null) ?? first);
+  useEffect(() => { localStorage.setItem(key, value); }, [key, value]);
+  return [value, set] as const;
+}
+
+function FindBox({ value, set, label }: { value: string; set: (v: string) => void; label: string }) {
+  return (
+    <label className="find-box">
+      <MagnifyingGlass size={16} />
+      <input type="search" value={value} onChange={(e) => set(e.currentTarget.value)} placeholder={label} aria-label={label} />
+    </label>
+  );
+}
+
+const has = (query: string, ...words: string[]) => words.join(" ").toLowerCase().includes(query.trim().toLowerCase());
+
 function Playlists() {
   const { playlists, counts } = useLibrary();
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useKept<(typeof SORTS)[number][0]>("librarySort", "recent");
+  const [view, setView] = useKept<"covers" | "list">("libraryView", "covers");
+  const found = playlists.filter((p) => has(query, p.name));
+  // the library sends them oldest first, smart playlists after the rest
+  if (sort === "recent") found.sort((a, b) => Number(a.kind === "smart") - Number(b.kind === "smart") || playlists.indexOf(b) - playlists.indexOf(a));
+  else if (sort === "name") found.sort((a, b) => a.name.localeCompare(b.name));
+  else found.sort((a, b) => b.count - a.count);
+
+  const about = (p: PlaylistCard) => p.kind === "smart" ? "Smart playlist" : p.group ? `Group · ${count(p.count)}` : count(p.count);
+  const open = (p: PlaylistCard) => go({ page: "collection", source: { kind: p.kind, id: p.id } });
   const card = (p: PlaylistCard) => (
-    <Card key={p.id} title={p.name} subtitle={p.kind === "smart" ? "Smart playlist" : p.group ? `Group · ${count(p.count)}` : count(p.count)} url={p.cover} mosaic={p.cover ? undefined : p.art}
-      open={() => go({ page: "collection", source: { kind: p.kind, id: p.id } })}
+    <Card key={p.id} title={p.name} subtitle={about(p)} url={p.cover} mosaic={p.cover ? undefined : p.art} open={() => open(p)}
       play={p.count ? () => void attempt(api.songs({ kind: p.kind, id: p.id }).then((s) => api.play(s))) : undefined} size={176} />
   );
+  const row = (p: PlaylistCard) => (
+    <button key={p.id} className="find-row" onClick={() => open(p)}>
+      <Cover url={p.cover} mosaic={p.cover ? undefined : p.art} size={44} />
+      <span className="song-row-words"><b>{p.name}</b><i>{about(p)}</i></span>
+    </button>
+  );
+  const none = playlists.length === 0;
   return (
-    <div className="card-grid">
-      <button className="liked-tile" onClick={() => go({ page: "collection", source: { kind: "liked" } })}>
-        <Heart size={30} weight="fill" /><b>Liked songs</b><i>{count(counts[1])}</i>
-      </button>
-      {playlists.map(card)}
-      {playlists.length === 0 && (
-        <Empty icon={BookmarkSimple} title="No playlists yet">
-          <p>Make one here, save an album from its page, or import a playlist from YouTube.</p>
-        </Empty>
-      )}
-    </div>
+    <>
+      <div className="library-tools">
+        <FindBox value={query} set={setQuery} label="Find a playlist" />
+        <select value={sort} onChange={(e) => setSort(e.currentTarget.value as typeof sort)} aria-label="Sort playlists">
+          {SORTS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+        </select>
+        <IconButton icon={view === "covers" ? ListBullets : SquaresFour} label={view === "covers" ? "Show as a list" : "Show as covers"} onClick={() => setView(view === "covers" ? "list" : "covers")} />
+      </div>
+      <div className={view === "covers" ? "card-grid" : "find-list"}>
+        {!query.trim() && (view === "covers"
+          ? <button className="liked-tile" onClick={() => go({ page: "collection", source: { kind: "liked" } })}>
+              <Heart size={30} weight="fill" /><b>Liked songs</b><i>{count(counts[1])}</i>
+            </button>
+          : <button className="find-row" onClick={() => go({ page: "collection", source: { kind: "liked" } })}>
+              <span className="cover liked-mini"><Heart size={20} weight="fill" /></span>
+              <span className="song-row-words"><b>Liked songs</b><i>{count(counts[1])}</i></span>
+            </button>)}
+        {found.map(view === "covers" ? card : row)}
+        {none && (
+          <Empty icon={BookmarkSimple} title="No playlists yet">
+            <p>Make one here, save an album from its page, or import a playlist from YouTube.</p>
+          </Empty>
+        )}
+        {!none && found.length === 0 && <p className="hint">No playlist has that name.</p>}
+      </div>
+    </>
   );
 }
 
@@ -142,16 +195,20 @@ const EMPTY: Record<Exclude<LibraryTab, "playlists">, [string, string]> = {
 function LibrarySongs({ tab }: { tab: Exclude<LibraryTab, "playlists"> }) {
   const version = useLibrary((l) => l.counts.join());
   const [list, again] = useLoad(() => api.songs({ kind: tab }), [tab, version], `songs ${tab}`);
+  const [query, setQuery] = useState("");
   if (list === undefined) return null; // the library on this PC: there in a blink, a note would only flash
   if (failed(list)) return <Failed message={list.failed} retry={again} />;
   if (list.length === 0) return <Empty title={EMPTY[tab][0]}><p>{EMPTY[tab][1]}</p></Empty>;
+  const found = query.trim() ? list.filter((s) => has(query, s.title, s.artist, s.album)) : list;
   return (
     <>
       <div className="list-actions">
-        <Button icon={Play} kind="primary" onClick={() => void attempt(api.play(list, 0, false))}>Play</Button>
-        <Button icon={Shuffle} onClick={() => void attempt(api.play(list, Math.floor(Math.random() * list.length), true))}>Shuffle</Button>
+        <Button icon={Play} kind="primary" disabled={!found.length} onClick={() => void attempt(api.play(found, 0, false))}>Play</Button>
+        <Button icon={Shuffle} disabled={!found.length} onClick={() => void attempt(api.play(found, Math.floor(Math.random() * found.length), true))}>Shuffle</Button>
+        <FindBox value={query} set={setQuery} label="Find a song" />
       </div>
-      <SongList songs={list} remove={tab === "local" ? (s) => ({ label: "Remove from Mero", run: () => void attempt(api.removeLocal(s.id)) }) : undefined} />
+      {found.length === 0 && <p className="hint">Nothing here matches.</p>}
+      <SongList songs={found} remove={tab === "local" ? (s) => ({ label: "Remove from Mero", run: () => void attempt(api.removeLocal(s.id)) }) : undefined} />
     </>
   );
 }
