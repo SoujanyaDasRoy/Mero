@@ -2,10 +2,11 @@
 import { motion } from "motion/react";
 import { Switch } from "radix-ui";
 import { OutputMenu } from "./OutputPicker";
-import { Infinity as InfinityIcon, SpeakerHigh, SpeakerHifi, HardDrives, ClockCounterClockwise, FloppyDisk, DownloadSimple, CellTower, Moon, AppWindow, CaretRight, Code, Copy, Drop, FileArrowUp, FolderOpen, Info, LinkSimple, MusicNotes, MusicNotesPlus, Palette, ShieldCheck, Sliders, UserCircle, type Icon } from "@phosphor-icons/react";
+import { Infinity as InfinityIcon, SpeakerHigh, SpeakerHifi, HardDrives, Key, ClockCounterClockwise, FloppyDisk, DownloadSimple, CellTower, Moon, AppWindow, CaretRight, Code, Copy, Drop, FileArrowUp, FolderOpen, Info, LinkSimple, MusicNotes, MusicNotesPlus, Palette, ShieldCheck, Sliders, UserCircle, type Icon } from "@phosphor-icons/react";
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "./api";
+import { askSpotifyKeys } from "./SpotifyImport";
 import { version } from "../src-tauri/tauri.conf.json";
 import { MeroIdSection } from "./Account";
 import { importPlaylist } from "./Library";
@@ -115,7 +116,8 @@ export function Settings({ tab = "look" }: { tab?: SettingsTab }) {
           </Row>
           <StorageRows />
           <BackupRows />
-          <Row icon={LinkSimple} title="Import a playlist" detail="Paste a YouTube or YouTube Music playlist address">
+          <SpotifyRow />
+          <Row icon={LinkSimple} title="Import a playlist" detail="Paste a YouTube Music or Spotify playlist address">
             <Button onClick={() => void importPlaylist()}>Paste link</Button>
           </Row>
         </div>
@@ -195,6 +197,20 @@ function BackupRows() {
         <Button onClick={() => void attempt(api.chooseBackupFolder().then((chosen) => { if (chosen) { toast("Backed up"); look(); } }))}>Choose folder</Button>
       </Row>
     </>
+  );
+}
+
+/** The person's own Spotify app, which reading a Spotify playlist needs. */
+function SpotifyRow() {
+  const [ready, setReady] = useState(false);
+  const look = () => void api.spotifyReady().then(setReady);
+  useEffect(look, []);
+  return (
+    <Row icon={Key} title="Spotify keys" detail={ready ? "Saved on this PC, encrypted" : "Needed to read a Spotify playlist. Only titles and artists are read"}>
+      {ready
+        ? <Button onClick={() => void attempt(api.spotifyForgetKeys().then(look))}>Forget</Button>
+        : <Button onClick={() => askSpotifyKeys()}>Add</Button>}
+    </Row>
   );
 }
 

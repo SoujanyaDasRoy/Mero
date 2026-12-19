@@ -13,6 +13,7 @@ import { Guard, QuestionDialog, ScrollRoot } from "./parts";
 import { Equalizer, Settings } from "./Settings";
 import { Friends } from "./Friends";
 import { Popups } from "./Popups";
+import { SpotifyDialogs } from "./SpotifyImport";
 import { type Route, art, back, forward, usePlayer, useSettings, useUi } from "./state";
 
 /** Space plays and pauses (unless typing); Ctrl+arrows skip; Ctrl+K or Ctrl+F searches; Alt+Left goes back; Escape closes what is on top. */
@@ -120,6 +121,7 @@ export function App() {
       <WindowButtons />
       <Popups />
       <QuestionDialog />
+      <SpotifyDialogs />
       <Toaster position="bottom-center" offset={126} theme={dark ? "dark" : "light"} toastOptions={{ className: "toast" }} />
     </>
   );

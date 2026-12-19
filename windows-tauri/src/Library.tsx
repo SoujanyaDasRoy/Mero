@@ -9,6 +9,7 @@ import { type CollectionPage, type PlaylistCard, type Song, type Source, api, wh
 import { Button, Card, Cover, Empty, Failed, IconButton, SongList, ask, attempt, newPlaylistWith } from "./parts";
 import { copyPlaylistCard } from "./share-card";
 import { AddSongs, SmartPlaylistForm } from "./PlaylistDialogs";
+import { importSpotify, isSpotify } from "./SpotifyImport";
 import { type LibraryTab, failed, go, songs as count, swap, useLibrary, useLoad } from "./state";
 import { toast } from "sonner";
 
@@ -17,10 +18,11 @@ const COUNT_OF: Partial<Record<LibraryTab, number>> = { all: 0, liked: 1, recent
 
 /** Opens whatever a pasted address leads to: a YouTube song or playlist, a friend's group playlist, or a friend link. */
 /** Whether pasted words are something Mero can open, rather than ordinary words to search for. */
-export const isLink = (text: string) => /^mero:\/\/|youtu\.?be|meroapp\.pages\.dev\/|\/[fgp]\/[A-Za-z0-9]{8}|\.github\.io\/(playlist|song)\//.test(text);
+export const isLink = (text: string) => isSpotify(text) || /^mero:\/\/|youtu\.?be|meroapp\.pages\.dev\/|\/[fgp]\/[A-Za-z0-9]{8}|\.github\.io\/(playlist|song)\//.test(text);
 
 export async function openPasted(text: string) {
   try {
+    if (isSpotify(text)) return await importSpotify(text);
     const shared = /\/p\/[A-Za-z0-9]{8}|\.github\.io\/playlist\//.test(text) ? await api.sharedPreview(text.trim()) : null;
     if (shared) {
       if (!confirm(`Add "${shared.name}", ${count(shared.count)}, to your library?`)) return;
@@ -57,7 +59,7 @@ export async function openPasted(text: string) {
 }
 
 export async function importPlaylist() {
-  const link = await ask("Import a playlist", "A YouTube, YouTube Music or Mero playlist link", "", "Open");
+  const link = await ask("Import a playlist", "A YouTube Music, Spotify or Mero playlist link", "", "Open");
   if (link) await openPasted(link);
 }
 

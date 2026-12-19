@@ -12,5 +12,6 @@ pub mod radio;
 pub mod versions;
 pub mod evaluate;
 pub mod recommender;
+pub mod spotify;
 mod visionos;
 pub mod ytdlp;

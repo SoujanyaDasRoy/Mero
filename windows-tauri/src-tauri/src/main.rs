@@ -11,6 +11,7 @@ mod social;
 mod sync;
 mod voice;
 mod backup;
+mod spotify;
 mod watch;
 mod window;
 
@@ -185,6 +186,10 @@ fn main() {
             library::delete_smart_playlist,
             library::keep,
             backup::save_backup,
+            spotify::spotify_ready,
+            spotify::spotify_save_keys,
+            spotify::spotify_forget_keys,
+            spotify::spotify_import,
             backup::restore_backup,
             backup::backup_folder,
             backup::choose_backup_folder,

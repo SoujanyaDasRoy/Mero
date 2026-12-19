@@ -123,6 +123,15 @@ impl MeroIdStore {
     }
 }
 
+/// Scrambles text so that only this Windows user can read it back.
+pub fn protect(plain: &str) -> String {
+    dpapi::seal(plain)
+}
+
+pub fn unprotect(sealed: &str) -> Option<String> {
+    dpapi::open(sealed.trim())
+}
+
 #[cfg(windows)]
 mod dpapi {
     use windows::Win32::{
