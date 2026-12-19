@@ -183,6 +183,7 @@ export const api = {
   importMusic: (folder: boolean) => call<number>("import_music", { folder }),
   removeLocal: (id: string) => call<void>("remove_local", { id }),
   chooseCover: (id: string) => call<boolean>("choose_cover", { id }),
+  clearCover: (id: string) => call<void>("clear_cover", { id }),
   importEqProfile: () => call<{ name: string; gains: number[]; preamp: number } | null>("import_eq_profile"),
 
   idStatus: () => call<import("./Account").IdStatus>("id_status"),

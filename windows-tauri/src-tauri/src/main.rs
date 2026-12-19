@@ -187,6 +187,7 @@ fn main() {
             library::import_music,
             library::remove_local,
             library::choose_cover,
+            library::clear_cover,
             library::import_eq_profile,
             home::taste,
             home::more_like,

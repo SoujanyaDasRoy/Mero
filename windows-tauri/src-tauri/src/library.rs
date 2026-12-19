@@ -283,6 +283,14 @@ pub fn remove_local(app: AppHandle, mero: App, id: String) -> Answer<()> {
     Ok(())
 }
 
+/// Back to the first songs' own pictures.
+#[tauri::command]
+pub fn clear_cover(app: AppHandle, mero: App, id: String) -> Answer<()> {
+    mero.library.set_playlist_cover(&id, None).map_err(disk)?;
+    mero.changed(&app);
+    Ok(())
+}
+
 /// A picture of the person's own for a playlist, made small: a square JPEG under 190 kB, as sync takes it.
 #[tauri::command]
 pub async fn choose_cover(app: AppHandle, mero: App<'_>, id: String) -> Answer<bool> {

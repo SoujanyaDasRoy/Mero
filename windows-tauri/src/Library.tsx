@@ -8,6 +8,7 @@ import { useState } from "react";
 import { type CollectionPage, type PlaylistCard, type Song, type Source, api, why } from "./api";
 import { Button, Card, Cover, Empty, Failed, SongList, ask, attempt, newPlaylistWith } from "./parts";
 import { copyPlaylistCard } from "./share-card";
+import { AddSongs, SmartPlaylistForm } from "./PlaylistDialogs";
 import { type LibraryTab, failed, go, songs as count, swap, useLibrary, useLoad } from "./state";
 import { toast } from "sonner";
 
@@ -60,13 +61,6 @@ export async function importPlaylist() {
   if (link) await openPasted(link);
 }
 
-async function newSmartPlaylist() {
-  const artist = await ask("New smart playlist", "Songs by (leave the artist's name to fill it with everything you play twice or more)", "", "Next");
-  if (artist === null) return;
-  const name = await ask("New smart playlist", "Name", artist ? `More ${artist}` : "On repeat", "Create");
-  if (name) await attempt(api.createSmartPlaylist(name, "custom", 2, artist), `Made ${name}`);
-}
-
 export function Library({ tab = "playlists" }: { tab?: LibraryTab }) {
   const counts = useLibrary((l) => l.counts);
   return (
@@ -93,20 +87,24 @@ export function Library({ tab = "playlists" }: { tab?: LibraryTab }) {
 
 /** The ways in that are not a blank playlist. */
 function MoreAdd() {
+  const [smart, setSmart] = useState(false);
   return (
+    <>
+    {smart && <SmartPlaylistForm close={() => setSmart(false)} />}
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild><button className="button plain"><DotsThree size={18} weight="bold" />More</button></DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className="menu" align="end" sideOffset={6}>
           <DropdownMenu.Item className="menu-item" onSelect={() => void importPlaylist()}><LinkSimple size={16} />Import a playlist from a link</DropdownMenu.Item>
           <DropdownMenu.Item className="menu-item" onSelect={() => void attempt(api.openPlaylistFile().then((id) => { if (id) go({ page: "collection", source: { kind: "playlist", id } }); }))}><FileArrowUp size={16} />Open a playlist file…</DropdownMenu.Item>
-          <DropdownMenu.Item className="menu-item" onSelect={() => void newSmartPlaylist()}><Sparkle size={16} />New smart playlist</DropdownMenu.Item>
+          <DropdownMenu.Item className="menu-item" onSelect={() => setSmart(true)}><Sparkle size={16} />New smart playlist</DropdownMenu.Item>
           <DropdownMenu.Separator className="menu-line" />
           <DropdownMenu.Item className="menu-item" onSelect={() => void attempt(api.importMusic(false).then((n) => n && toast(`Added ${count(n)} from this PC`)))}><MusicNotesPlus size={16} />Add music files…</DropdownMenu.Item>
           <DropdownMenu.Item className="menu-item" onSelect={() => void attempt(api.importMusic(true).then((n) => n && toast(`Added ${count(n)} from this PC`)))}><FolderOpen size={16} />Add a folder of music…</DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+    </>
   );
 }
 
@@ -180,6 +178,7 @@ const minutes = (list: Song[]) => {
 
 export function Collection({ source }: { source: CollectionSource }) {
   const { playlists, counts } = useLibrary();
+  const [adding, setAdding] = useState(false);
   const remote = source.kind === "album" || source.kind === "youtube";
   // the library's own lists follow its changes; YouTube's stay as fetched
   const [page, again] = useLoad(() => load(source, playlists), [JSON.stringify(source), remote ? 0 : playlists.length + counts.join() + JSON.stringify(playlists.find((p) => "id" in source && p.id === source.id))], `page ${JSON.stringify(source)}`);
@@ -199,14 +198,16 @@ export function Collection({ source }: { source: CollectionSource }) {
           <div className="list-actions">
             <Button icon={Play} kind="primary" disabled={!list.length} onClick={() => void attempt(api.play(list, 0, false))}>Play</Button>
             <Button icon={Shuffle} disabled={!list.length} onClick={() => void attempt(api.play(list, Math.floor(Math.random() * list.length), true))}>Shuffle</Button>
+            {own && <Button icon={Plus} onClick={() => setAdding(true)}>Add songs</Button>}
             {remote && <Button icon={BookmarkSimple} disabled={!list.length} onClick={() => void attempt(api.createPlaylist(page.title, list), `Saved ${page.title} to your library`)}>Save to library</Button>}
             <CollectionMenu songs={list} own={own} smart={page.own?.kind === "smart" ? page.own : undefined} title={page.title} />
           </div>
         </div>
       </header>
       {list.length === 0
-        ? <Empty title="No songs here yet"><p>{own ? "Add songs from any song's menu: Add to playlist." : "Nothing to show."}</p></Empty>
+        ? <Empty title="No songs here yet"><p>{own ? "Press Add songs, or use any song's menu: Add to playlist." : "Nothing to show."}</p></Empty>
         : <SongList songs={list} numbered={source.kind === "album"} remove={own ? (s) => ({ label: "Remove from this playlist", run: () => void attempt(api.removeFromPlaylist(own.id, s.id)) }) : undefined} />}
+      {own && adding && <AddSongs id={own.id} name={own.name} close={() => setAdding(false)} />}
     </>
   );
 }
@@ -267,6 +268,7 @@ function CollectionMenu({ songs, own, smart, title }: { songs: Song[]; own?: Pla
             {item(PencilSimple, "Rename", () => void ask("Rename playlist", "Name", own.name).then((n) => { if (n) void attempt(api.renamePlaylist(own.id, n)); }))}
             {item(PencilSimple, "Edit description", () => void ask("Description", "Description", own.description ?? "").then((d) => { if (d !== null) void attempt(api.describePlaylist(own.id, d)); }))}
             {item(Image, "Choose a cover…", () => void attempt(api.chooseCover(own.id)))}
+            {own.cover && item(Image, "Use the first song's cover", () => void attempt(api.clearCover(own.id)))}
             {item(Trash, "Delete playlist", () => { if (confirm(`Delete ${own.name}? Its songs stay in your library.`)) void attempt(api.deletePlaylist(own.id).then(() => go({ page: "library" }))); }, true)}
           </>}
           {smart && item(Trash, "Delete smart playlist", () => void attempt(api.deleteSmartPlaylist(smart.id).then(() => go({ page: "library" }))), true)}

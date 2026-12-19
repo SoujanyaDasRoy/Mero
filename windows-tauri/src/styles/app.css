@@ -668,3 +668,19 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 /* speed and the speakers */
 .speed-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
 @container (width < 900px) { .bar-right .output-button { display: none; } } /* also in Settings */
+
+/* adding songs from inside a playlist, and a smart playlist's rule */
+.add-songs { width: min(560px, 92vw); height: min(640px, 84vh); padding: 20px; }
+.add-songs[open] { display: flex; flex-direction: column; gap: 14px; }
+.add-songs header { display: flex; justify-content: space-between; align-items: start; }
+.add-songs header i { font-style: normal; color: var(--text-2); }
+.add-search { display: flex !important; align-items: center; gap: 10px !important; }
+.add-search input { flex: 1; min-width: 0; }
+.add-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+.add-list h3 { font-size: 13px; font-weight: 600; color: var(--text-2); padding: 0 0 6px; }
+.add-row { display: flex; align-items: center; gap: 12px; padding: 4px 0; }
+.add-row .cover { width: 40px; height: 40px; flex: none; }
+.add-row .song-row-words { flex: 1; min-width: 0; }
+.add-row .added { color: var(--accent); }
+.add-list .hint { color: var(--text-2); }
+.smart-form select { height: 40px; padding: 0 10px; border: 1px solid var(--outline); border-radius: var(--radius); background: var(--surface-1); color: var(--text); }
