@@ -6,7 +6,7 @@ use std::{f64::consts::PI, sync::LazyLock};
 
 use regex_lite::Regex;
 
-use super::equalizer::{BAND_FREQUENCIES, BANDS, Coefficients, DEFAULT_Q};
+use super::equalizer::{BAND_FREQUENCIES, BANDS, Bands, Coefficients, DEFAULT_Q};
 
 const SAMPLE_RATE: f64 = 48_000.;
 
@@ -87,8 +87,8 @@ fn weight(f: f64) -> f64 {
 
 /// The preamp that makes these gains about as loud as flat: minus their loudness-weighted average, so a bass boost is turned down
 /// and a cut is turned up. Never lifts more than 6 dB, and keeps the loudest point at or under +6 dB.
-pub fn auto_preamp_db(gains_db: &[f32; BANDS]) -> f64 {
-    let filters = bands(gains_db);
+pub fn auto_preamp_db(curve: &Bands) -> f64 {
+    let filters: Vec<Filter> = curve.iter().map(|b| Filter { kind: Kind::Peak, freq: b.freq as f64, gain_db: b.gain as f64, q: b.q as f64 }).collect();
     let resp: Vec<(f64, f64)> = grid().map(|f| (f, response_db(&filters, f))).collect();
     let mean = resp.iter().map(|(f, r)| weight(*f) * r).sum::<f64>() / resp.iter().map(|(f, _)| weight(*f)).sum::<f64>();
     let peak = resp.iter().map(|r| r.1).fold(f64::MIN, f64::max);
@@ -159,7 +159,11 @@ pub fn fit(p: &Profile) -> [f32; BANDS] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::playback::equalizer::PRESETS;
+    use crate::playback::equalizer::{EqSettings, PRESETS};
+
+    fn auto(gains: [f32; BANDS]) -> f64 {
+        auto_preamp_db(&EqSettings::from_gains(gains, 0.).bands)
+    }
 
     fn preset(name: &str) -> [f32; BANDS] {
         PRESETS.iter().find(|p| p.0 == name).unwrap().1.map(|g| g as f32)
@@ -187,9 +191,9 @@ mod tests {
 
     #[test]
     fn presets_play_at_about_the_same_loudness() {
-        assert_eq!(auto_preamp_db(&[0.; BANDS]), 0.);
-        assert!(auto_preamp_db(&preset("Bass Boost")) < -1. && auto_preamp_db(&preset("Less Bass")) > 0.5);
-        assert!(PRESETS.iter().all(|p| (-12. ..=6.).contains(&auto_preamp_db(&p.1.map(|g| g as f32)))));
+        assert_eq!(auto([0.; BANDS]), 0.);
+        assert!(auto(preset("Bass Boost")) < -1. && auto(preset("Less Bass")) > 0.5);
+        assert!(PRESETS.iter().all(|p| (-12. ..=6.).contains(&auto(p.1.map(|g| g as f32)))));
     }
 
     #[test]
@@ -197,7 +201,7 @@ mod tests {
         let mut gains = [0.; BANDS];
         gains[..2].fill(12.);
         let peak = grid().map(|f| response_db(&bands(&gains), f)).fold(f64::MIN, f64::max);
-        assert!(peak + auto_preamp_db(&gains) <= 6.05);
+        assert!(peak + auto(gains) <= 6.05);
     }
 
     #[test]

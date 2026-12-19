@@ -43,6 +43,7 @@ fn run(app: AppHandle) {
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let (started, mut awake, mut interruption) = (Instant::now(), false, Interruption::default());
     let mut copied: Option<Instant> = None;
+    let mut speakers: Option<String> = None;
     loop {
         thread::sleep(Duration::from_millis(500));
         let Some(mero) = app.try_state::<Mero>() else { continue };
@@ -54,6 +55,15 @@ fn run(app: AppHandle) {
         }
         let status = mero.player.state().status;
         let playing = matches!(status, Status::Playing | Status::Loading);
+
+        // headphones plugged in or pulled out while playing: their own equalizer profile, if they have one
+        if playing {
+            let now = crate::sound::playing_on(&mero.library);
+            if now != speakers {
+                speakers = now;
+                crate::sound::apply(&mero.library, &mero.player);
+            }
+        }
 
         // the screen may still turn off; only sleep is held back, and only while music plays
         if playing != awake {

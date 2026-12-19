@@ -9,7 +9,7 @@ use lofty::{file::{AudioFile, TaggedFileExt}, tag::Accessor};
 use mero_core::{
     data::{library::{SmartPlaylist, now_ms}, local_songs},
     music::models::Song,
-    playback::{eq_design, equalizer::BANDS},
+    playback::{eq_design, equalizer::EqSettings, equalizer::BANDS},
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State, async_runtime::spawn_blocking};
@@ -408,5 +408,5 @@ pub async fn import_eq_profile(app: AppHandle) -> Answer<Option<Imported>> {
     let profile = eq_design::parse(&text).ok_or_else(|| Failure("That file isn't an EQ profile. Mero reads AutoEq and Equalizer APO files.".into()))?;
     let gains = eq_design::fit(&profile);
     let name = file.file_stem().map(|n| n.to_string_lossy().replace(" ParametricEQ", "").replace(" GraphicEQ", "")).unwrap_or_default();
-    Ok(Some(Imported { name, preamp: profile.preamp_db.unwrap_or_else(|| eq_design::auto_preamp_db(&gains)), gains }))
+    Ok(Some(Imported { name, preamp: profile.preamp_db.unwrap_or_else(|| eq_design::auto_preamp_db(&EqSettings::from_gains(gains, 0.).bands)), gains }))
 }

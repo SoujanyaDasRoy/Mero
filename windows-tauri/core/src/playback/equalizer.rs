@@ -50,7 +50,7 @@ impl Coefficients {
 
 /// A running filter, one per channel per band. Direct Form I: the form whose behaviour is easiest to trust when coefficients change mid-stream.
 #[derive(Clone, Copy)]
-struct Biquad {
+pub(crate) struct Biquad {
     c: Coefficients,
     x1: f64,
     x2: f64,
@@ -59,9 +59,13 @@ struct Biquad {
 }
 
 impl Biquad {
-    const NEW: Self = Self { c: Coefficients::PASSTHROUGH, x1: 0., x2: 0., y1: 0., y2: 0. };
+    pub(crate) const NEW: Self = Self { c: Coefficients::PASSTHROUGH, x1: 0., x2: 0., y1: 0., y2: 0. };
 
-    fn process(&mut self, input: f32) -> f32 {
+    pub(crate) fn new(c: Coefficients) -> Self {
+        Self { c, ..Self::NEW }
+    }
+
+    pub(crate) fn process(&mut self, input: f32) -> f32 {
         let (c, x) = (self.c, input as f64);
         let y = c.b0 * x + c.b1 * self.x1 + c.b2 * self.x2 - c.a1 * self.y1 - c.a2 * self.y2;
         (self.x2, self.x1, self.y2, self.y1) = (self.x1, x, self.y1, y);
@@ -69,11 +73,76 @@ impl Biquad {
     }
 }
 
-/// What the person set: ten gains (dB) and a preamp (dB).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub const MIN_Q: f32 = 0.3;
+pub const MAX_Q: f32 = 6.;
+
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct EqBand {
+    pub freq: f32,
+    pub gain: f32,
+    pub q: f32,
+}
+
+pub type Bands = [EqBand; BANDS];
+
+/// What the person set: ten bands and a preamp (dB).
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EqSettings {
-    pub gains_db: [f32; BANDS],
+    pub bands: Bands,
     pub preamp_db: f32,
+}
+
+impl Default for EqSettings {
+    fn default() -> Self {
+        Self::from_gains([0.; BANDS], 0.)
+    }
+}
+
+impl EqSettings {
+    pub fn from_gains(gains: [f32; BANDS], preamp_db: f32) -> Self {
+        Self { bands: std::array::from_fn(|i| EqBand { freq: BAND_FREQUENCIES[i], gain: gains[i], q: DEFAULT_Q }), preamp_db }
+    }
+}
+
+/// The phone's way of writing bands: `freq:gain:q`, comma between.
+pub fn encode(bands: &Bands) -> String {
+    bands.iter().map(|b| format!("{}:{}:{}", b.freq, b.gain, b.q)).collect::<Vec<_>>().join(",")
+}
+
+/// None unless it is ten whole bands; each is brought within range.
+pub fn decode(text: &str) -> Option<Bands> {
+    let bands: Vec<EqBand> = text
+        .split(',')
+        .filter_map(|entry| {
+            let mut parts = entry.split(':').map(|p| p.trim().parse::<f32>().ok().filter(|v| v.is_finite()));
+            let band = EqBand { freq: parts.next()??.clamp(20., 20_000.), gain: parts.next()??.clamp(-MAX_GAIN_DB, MAX_GAIN_DB), q: parts.next()??.clamp(MIN_Q, MAX_Q) };
+            parts.next().is_none().then_some(band)
+        })
+        .collect();
+    bands.try_into().ok()
+}
+
+/// Where a profile is kept: the device's own keys when `device` is given, else the shared ones.
+pub fn key(name: &str, device: Option<&str>) -> String {
+    device.map_or_else(|| name.to_owned(), |d| format!("{name}_{d}"))
+}
+
+/// Which profile is being looked at or changed: the device asked for; or, on Auto, the one in use (the playing device's own if it
+/// has one, else the shared one).
+pub fn target<'a>(get: impl Fn(&str) -> Option<String>, asked: Option<&'a str>, playing: Option<&'a str>) -> Option<&'a str> {
+    let own = |d: &str| get(&key("eq_bands", Some(d))).is_some_and(|b| !b.is_empty());
+    asked.or_else(|| playing.filter(|d| own(d)))
+}
+
+/// The saved profile for `device`, falling back to the shared one, and that to what an older Mero saved.
+pub fn saved(get: impl Fn(&str) -> Option<String>, device: Option<&str>) -> EqSettings {
+    let device = device.filter(|d| get(&key("eq_bands", Some(d))).is_some_and(|b| !b.is_empty()));
+    let preamp_db = get(&key("eq_preamp", device)).and_then(|p| p.parse().ok()).unwrap_or(0.);
+    if let Some(bands) = get(&key("eq_bands", device)).and_then(|b| decode(&b)) {
+        return EqSettings { bands, preamp_db };
+    }
+    let gains: Vec<f32> = get("eq_gains").unwrap_or_default().split(',').filter_map(|g| g.trim().parse().ok()).collect();
+    gains.try_into().map_or_else(|_| EqSettings { preamp_db, ..EqSettings::default() }, |g| EqSettings::from_gains(g, preamp_db))
 }
 
 /// Ten bands and a preamp over interleaved samples. Settings can change while it runs.
@@ -91,12 +160,12 @@ impl Equalizer {
 
     /// Gains are clamped to ±12 dB. Flat gains and 0 dB leave the audio untouched.
     pub fn configure(&mut self, s: &EqSettings) {
-        for (band, gain) in s.gains_db.iter().enumerate() {
-            let c = Coefficients::peaking(BAND_FREQUENCIES[band], gain.clamp(-MAX_GAIN_DB, MAX_GAIN_DB), DEFAULT_Q, self.sample_rate);
+        for (band, b) in s.bands.iter().enumerate() {
+            let c = Coefficients::peaking(b.freq.min(self.sample_rate as f32 * 0.45), b.gain.clamp(-MAX_GAIN_DB, MAX_GAIN_DB), b.q.clamp(MIN_Q, MAX_Q), self.sample_rate);
             self.filters.iter_mut().for_each(|channel| channel[band].c = c);
         }
         self.preamp = 10f32.powf(s.preamp_db / 20.);
-        self.enabled = *s != EqSettings::default();
+        self.enabled = s.preamp_db != 0. || s.bands.iter().any(|b| b.gain != 0.);
     }
 
     pub fn process(&mut self, interleaved: &mut [f32]) {
@@ -122,7 +191,7 @@ mod tests {
     /// Gain in dB of the settled signal: the RMS of the last second against the input's.
     fn measure_db(freq: f64, gains_db: [f32; BANDS], preamp_db: f32) -> f64 {
         let mut eq = Equalizer::new(44_100, 1);
-        eq.configure(&EqSettings { gains_db, preamp_db });
+        eq.configure(&EqSettings::from_gains(gains_db, preamp_db));
         let mut buf = sine(freq, 0.1, 88_200);
         eq.process(&mut buf);
         let rms = (buf[44_100..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 44_100.).sqrt();
@@ -137,6 +206,41 @@ mod tests {
 
     fn in_range(v: f64, lo: f64, hi: f64) {
         assert!((lo..=hi).contains(&v), "{v} is not in {lo}..{hi}");
+    }
+
+    #[test]
+    fn bands_are_written_as_the_phone_writes_them_and_read_back_within_range() {
+        let mut bands = EqSettings::default().bands;
+        bands[0] = EqBand { freq: 40., gain: 3.5, q: 2. };
+        assert!(encode(&bands).starts_with("40:3.5:2,62:0:1.414,"));
+        assert_eq!(decode(&encode(&bands)), Some(bands));
+        let wild = encode(&bands).replacen("40:3.5:2", "5:40:99", 1);
+        assert_eq!(decode(&wild).unwrap()[0], EqBand { freq: 20., gain: 12., q: 6. });
+        for bad in ["", "1:2:3", "a:b:c", &encode(&bands).replacen("40:", "NaN:", 1)] {
+            assert_eq!(decode(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_device_without_its_own_profile_uses_the_shared_one_and_old_gains_still_load() {
+        let kept: std::collections::HashMap<&str, &str> = [("eq_gains", "0,0,0,0,0,9,0,0,0,0"), ("eq_preamp", "-2"), ("eq_bands_Buds", "31:6:1,62:0:1,125:0:1,250:0:1,500:0:1,1000:0:1,2000:0:1,4000:0:1,8000:0:1,16000:0:1")].into();
+        let get = |k: &str| kept.get(k).map(|v| v.to_string());
+        let shared = saved(get, Some("Speakers"));
+        assert_eq!((shared.bands[5].gain, shared.preamp_db), (9., -2.));
+        assert_eq!(saved(get, Some("Buds")).bands[0].gain, 6.);
+        assert_eq!((target(get, None, Some("Buds")), target(get, None, Some("Speakers")), target(get, Some("Speakers"), Some("Buds"))), (Some("Buds"), None, Some("Speakers")));
+    }
+
+    #[test]
+    fn a_flat_curve_moved_about_is_still_untouched() {
+        let mut s = EqSettings::default();
+        s.bands[3] = EqBand { freq: 333., gain: 0., q: 5. };
+        let mut eq = Equalizer::new(44_100, 1);
+        eq.configure(&s);
+        let mut buf = sine(1000., 0.3, 1000);
+        let was = buf.clone();
+        eq.process(&mut buf);
+        assert_eq!(buf, was);
     }
 
     #[test]
@@ -167,7 +271,7 @@ mod tests {
     #[test]
     fn a_huge_boost_is_clipped_not_wrapped() {
         let mut eq = Equalizer::new(44_100, 1);
-        eq.configure(&EqSettings { gains_db: [0.; BANDS], preamp_db: 12. });
+        eq.configure(&EqSettings::from_gains([0.; BANDS], 12.));
         let mut buf = sine(1000., 0.9, 1000);
         eq.process(&mut buf);
         assert!(buf.iter().all(|s| (-1. ..=1.).contains(s)));
@@ -187,7 +291,7 @@ mod tests {
     #[test]
     fn each_channel_keeps_its_own_filter_state() {
         let mut eq = Equalizer::new(44_100, 2);
-        eq.configure(&EqSettings { gains_db: only(5, 9.), preamp_db: 0. });
+        eq.configure(&EqSettings::from_gains(only(5, 9.), 0.));
         let mut buf: Vec<f32> = sine(1000., 0.1, 4_410).into_iter().flat_map(|s| [s, 0.]).collect();
         eq.process(&mut buf);
         assert!(buf.iter().skip(1).step_by(2).all(|&s| s == 0.)); // a silent right channel stays silent

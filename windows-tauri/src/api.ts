@@ -117,12 +117,16 @@ export interface TasteNow {
 
 export type Linked = { kind: "song"; song: Song } | { kind: "playlist"; id: string };
 
-export type Settings = Partial<Record<"theme_mode" | "accent" | "close_to_tray" | "display_name" | "glass" | "eq_on" | "eq_gains" | "eq_preamp" | "eq_preset" | "infinite" | "autopause" | "resumeafter" | "output_device" | "no_metered", string> & { lyrics_scale: number; speed: number }>;
+export type Settings = Partial<Record<"theme_mode" | "accent" | "close_to_tray" | "display_name" | "glass" | "eq_on" | "eqmatch" | "norm" | "silence" | "infinite" | "autopause" | "resumeafter" | "output_device" | "no_metered", string> & { lyrics_scale: number; speed: number; crossfeed: number }>;
 
 const call = <T>(command: string, args?: Record<string, unknown>) => invoke<T>(command, args);
 
 /** A song as people share it: Mero's own short link (a preview with its name and cover; whoever has no Mero lands in YouTube Music). */
 export const songLink = (id: string) => `https://meroapp.pages.dev/s/${id}`;
+
+export interface EqBand { freq: number; gain: number; q: number }
+/** `device` is whose profile this is; null is the one every output shares. */
+export interface EqProfile { device: string | null; own: boolean; bands: EqBand[]; preamp: number; preset: string }
 
 export const api = {
   player: () => call<PlayerState>("player"),
@@ -146,8 +150,11 @@ export const api = {
   setSpeed: (speed: number) => call<void>("set_speed", { speed }),
   outputDevices: () => call<string[]>("output_devices"),
   setOutputDevice: (name: string | null) => call<void>("set_output_device", { name }),
-  autoPreamp: (gains: number[]) => call<number>("auto_preamp", { gains }),
-  setEq: (on: boolean, gains: number[], preamp: number, preset: string) => call<void>("set_eq", { on, gains, preamp, preset }),
+  autoPreamp: (bands: EqBand[]) => call<number>("auto_preamp", { bands }),
+  setEq: (bands: EqBand[], preamp: number, preset: string, device: string | null) => call<void>("set_eq", { bands, preamp, preset, device }),
+  eqProfile: (device: string | null) => call<EqProfile>("eq_profile", { device }),
+  forgetEqProfile: (device: string) => call<void>("forget_eq_profile", { device }),
+  eqSpectrum: () => call<number[]>("eq_spectrum"),
 
   search: (query: string, kind: ItemKind) => call<SearchItem[]>("search", { query, kind }),
   listen: () => call<string>("listen"),

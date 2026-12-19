@@ -11,7 +11,6 @@ use mero_core::{
     },
     playback::{
         engine::{PlayerState, QueueState},
-        equalizer::{BANDS, EqSettings},
         queue::Repeat,
         recorder::Origin,
     },
@@ -154,25 +153,9 @@ pub fn output_devices() -> Vec<String> {
 pub fn set_output_device(app: AppHandle, mero: App, name: Option<String>) -> Answer<()> {
     mero.library.set_setting("output_device", name.as_deref().unwrap_or_default()).map_err(|e| Failure(e.to_string()))?;
     mero.player.set_device(name.filter(|n| !n.is_empty()));
+    crate::sound::apply(&mero.library, &mero.player); // each output may have its own equalizer
     mero.changed(&app);
     Ok(())
-}
-
-/// The equalizer, heard at once and kept. Off keeps the curve for when it comes back on.
-#[tauri::command]
-pub fn set_eq(mero: App, on: bool, gains: [f32; BANDS], preamp: f32, preset: String) {
-    mero.player.set_eq(if on { EqSettings { gains_db: gains, preamp_db: preamp } } else { EqSettings::default() });
-    let l = &mero.library;
-    let gains = gains.map(|g| g.to_string()).join(",");
-    for (key, value) in [("eq_on", if on { "on" } else { "off" }), ("eq_gains", &gains), ("eq_preamp", &preamp.to_string()), ("eq_preset", &preset)] {
-        let _ = l.set_setting(key, value);
-    }
-}
-
-/// The preamp that keeps a curve from clipping without making it quieter than it needs to be.
-#[tauri::command]
-pub fn auto_preamp(gains: [f32; BANDS]) -> f64 {
-    mero_core::playback::eq_design::auto_preamp_db(&gains)
 }
 
 #[tauri::command]
@@ -240,7 +223,7 @@ pub async fn search_lyrics(mero: App<'_>, song: Song, query: String) -> Answer<L
 }
 
 /// The settings the window uses, as plain values. Lyric size is a number, everything else words.
-const SETTINGS: [&str; 16] = ["theme_mode", "accent", "close_to_tray", "display_name", "glass", "eq_on", "eq_gains", "eq_preamp", "eq_preset", "lyrics_scale", "infinite", "autopause", "resumeafter", "speed", "output_device", "no_metered"];
+const SETTINGS: [&str; 17] = ["theme_mode", "accent", "close_to_tray", "display_name", "glass", "eq_on", "crossfeed", "norm", "silence", "eqmatch", "lyrics_scale", "infinite", "autopause", "resumeafter", "speed", "output_device", "no_metered"];
 
 #[tauri::command]
 pub fn settings(mero: App) -> HashMap<&'static str, Value> {
@@ -255,6 +238,9 @@ pub fn set_setting(app: AppHandle, mero: App, key: String, value: Value) -> Answ
     // the shapes the phone uses, so they sync: {"t":"f","v":1.2} for a number, {"t":"s","v":"dark"} for words
     let typed = if value.is_number() { json!({ "t": "f", "v": value }) } else { json!({ "t": "s", "v": value.as_str().unwrap_or_default() }) };
     mero.library.put_pref(&key, Some(&typed)).map_err(|e| Failure(e.to_string()))?;
+    if crate::sound::is_sound_setting(&key) {
+        crate::sound::apply(&mero.library, &mero.player);
+    }
     mero.changed(&app);
     Ok(())
 }

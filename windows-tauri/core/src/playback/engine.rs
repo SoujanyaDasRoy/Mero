@@ -11,7 +11,7 @@ use std::{
 use serde::Serialize;
 use tokio::{runtime::Handle, task::{JoinHandle, spawn_blocking}};
 
-use super::{decode::{DecodeError, Decoder}, equalizer::EqSettings, output::{Output, OutputEvent}, queue::{Queue, Repeat, Step}, recorder::{Origin, Recorder}, resume::Resume, sleep::SleepTimer};
+use super::{decode::{DecodeError, Decoder}, equalizer::EqSettings, output::{Output, OutputEvent, Sound}, queue::{Queue, Repeat, Step}, recorder::{Origin, Recorder}, resume::Resume, sleep::SleepTimer, spectrum};
 use crate::data::{library::Library, local_songs};
 use crate::music::{audio_cache::AudioCache, fetch::{AudioSource, FetchError}, models::Song};
 
@@ -76,6 +76,7 @@ struct Inner {
     error: Option<String>,
     output: Option<Output>,
     eq: EqSettings,
+    sound: Sound,
     volume: f32,
     speed: f32,
     device: Option<String>,
@@ -141,7 +142,7 @@ impl<S> Clone for Engine<S> {
 impl<S: AudioSource + 'static> Engine<S> {
     /// `on_change` is called after every change, on whatever thread made it and never while the player is held.
     pub fn new(cache: AudioCache<S>, library: Arc<Library>, runtime: Handle, on_change: impl Fn(Change) + Send + Sync + 'static) -> Self {
-        let inner = Inner { queue: Queue::default(), status: Status::Idle, error: None, output: None, eq: EqSettings::default(), volume: 1., speed: 1., device: None, recorder: Recorder::new(library.clone()), origins: HashMap::new(), resume: None, turn: 0, loading: None, warming: None, sleep: SleepTimer::default(), watching: None };
+        let inner = Inner { queue: Queue::default(), status: Status::Idle, error: None, output: None, eq: EqSettings::default(), sound: Sound::default(), volume: 1., speed: 1., device: None, recorder: Recorder::new(library.clone()), origins: HashMap::new(), resume: None, turn: 0, loading: None, warming: None, sleep: SleepTimer::default(), watching: None };
         Self(Arc::new(Shared { inner: Mutex::new(inner), library, cache, runtime, on_change: Box::new(on_change) }))
     }
 
@@ -354,7 +355,7 @@ impl<S: AudioSource + 'static> Engine<S> {
             let from = if near_the_end || from.is_zero() || d.seek(from).is_err() { Duration::ZERO } else { from };
             (d, from)
         });
-        let started = opened.and_then(|(d, from)| Output::start(d, from, &i.eq, i.volume, i.speed, i.device.clone(), move |e| this.finished(e, turn)).map_err(|_| "There is nothing to play through. Connect headphones or speakers.".to_owned()));
+        let started = opened.and_then(|(d, from)| Output::start(d, from, &i.eq, i.sound, i.volume, i.speed, i.device.clone(), move |e| this.finished(e, turn)).map_err(|_| "There is nothing to play through. Connect headphones or speakers.".to_owned()));
         match started {
             Ok(o) => {
                 let origin = i.origins.get(&song.id).copied().unwrap_or_default();
@@ -585,6 +586,26 @@ impl<S: AudioSource + 'static> Engine<S> {
         }
         drop(i);
         self.tell(&[Change::Player]);
+    }
+
+    pub fn set_sound(&self, sound: Sound) {
+        let mut i = self.lock();
+        i.sound = sound;
+        if let Some(o) = &i.output {
+            o.set_sound(sound);
+        }
+    }
+
+    /// The bars for the equalizer page; flat when nothing is sounding.
+    pub fn spectrum(&self) -> Vec<f32> {
+        let i = self.lock();
+        match &i.output {
+            Some(o) if i.status == Status::Playing => {
+                let (heard, rate) = o.recent();
+                spectrum::bars(&heard, rate)
+            }
+            _ => vec![0.; spectrum::BARS],
+        }
     }
 
     pub fn set_eq(&self, eq: EqSettings) {

@@ -9,3 +9,7 @@ pub mod recorder;
 pub mod resume;
 pub mod sleep;
 pub mod stretch;
+pub mod crossfeed;
+pub mod loudness;
+pub mod silence;
+pub mod spectrum;

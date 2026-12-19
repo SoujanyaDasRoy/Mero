@@ -12,6 +12,7 @@ mod sync;
 mod voice;
 mod backup;
 mod spotify;
+mod sound;
 mod watch;
 mod window;
 
@@ -20,7 +21,7 @@ use std::{path::PathBuf, sync::{Arc, Mutex}, time::Duration};
 use mero_core::{
     data::library::Library,
     music::{audio_cache::AudioCache, fetch::YouTube, innertube::InnerTube, lyrics::LyricsClient, radio::Radio, recommender::taste_from},
-    playback::{engine::{Change, Engine}, equalizer::{BANDS, EqSettings}, recorder::Origin, resume::{self, Resume}},
+    playback::{engine::{Change, Engine}, recorder::Origin, resume::{self, Resume}},
 };
 use tauri::{AppHandle, Emitter, Manager, async_runtime};
 
@@ -68,16 +69,6 @@ fn region() -> String {
     let length = unsafe { windows::Win32::Globalization::GetUserDefaultGeoName(&mut name) };
     let name = String::from_utf16_lossy(&name[..(length.max(1) - 1) as usize]);
     if name.len() == 2 { name } else { "US".into() }
-}
-
-/// The equalizer as it was left.
-pub(crate) fn saved_eq(library: &Library) -> EqSettings {
-    if library.setting("eq_on").as_deref() == Some("off") {
-        return EqSettings::default();
-    }
-    let gains: Vec<f32> = library.setting("eq_gains").unwrap_or_default().split(',').filter_map(|g| g.trim().parse().ok()).collect();
-    let preamp_db = library.setting("eq_preamp").and_then(|p| p.parse().ok()).unwrap_or(0.);
-    gains.try_into().map_or_else(|_| EqSettings::default(), |gains_db: [f32; BANDS]| EqSettings { gains_db, preamp_db })
 }
 
 /// Infinite playback: when the last song of the queue starts, queue more like it, ranked for this listener, so the music does not
@@ -151,11 +142,14 @@ fn main() {
             commands::set_volume,
             commands::set_shuffle,
             commands::set_repeat,
-            commands::set_eq,
+            sound::set_eq,
             commands::set_speed,
             commands::output_devices,
             commands::set_output_device,
-            commands::auto_preamp,
+            sound::auto_preamp,
+            sound::eq_profile,
+            sound::forget_eq_profile,
+            sound::eq_spectrum,
             commands::search,
             commands::search_page,
             voice::listen,
@@ -270,7 +264,7 @@ fn main() {
                     extend_queue(&handle);
                 }
             });
-            player.set_eq(saved_eq(&library));
+            sound::apply(&library, &player);
             if let Some(speed) = library.pref("speed").ok().flatten().and_then(|p| p["v"].as_f64()) {
                 player.set_speed(speed as f32);
             }

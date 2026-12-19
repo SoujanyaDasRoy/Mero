@@ -72,7 +72,7 @@ pub async fn restore_backup(app: AppHandle, mero: State<'_, Mero>) -> Answer<Opt
             mero.library.set_downloaded(&song.id, false).map_err(disk)?;
         }
     }
-    mero.player.set_eq(crate::saved_eq(&mero.library));
+    crate::sound::apply(&mero.library, &mero.player);
     mero.changed(&app);
     Ok(Some(Back { songs: done.songs, playlists: done.playlists, plays: done.plays, recovery: done.recovery }))
 }
