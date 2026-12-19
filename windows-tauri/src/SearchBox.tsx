@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { type SearchItem, api } from "./api";
 import { isLink, openPasted } from "./Library";
 import { Cover, attempt } from "./parts";
+import { StartPage, recentResults, remember } from "./StartPage";
+import { openItem } from "./Home";
 import { go, kept, refreshLibrary, useUi } from "./state";
 
 // what Windows' speech recognition reports, as advice (see voice.rs)
@@ -45,10 +47,12 @@ export function SearchBox() {
     return () => { wanted = false; clearTimeout(quick); clearTimeout(full); };
   }, [text]);
 
-  const entries: Entry[] = [...asks.map((t): Entry => ({ kind: "words", text: t })), ...songs.map((item): Entry => ({ kind: "song", item }))];
+  // with nothing typed, the arrows walk the recent searches
+  const entries: Entry[] = text ? [...asks.map((t): Entry => ({ kind: "words", text: t })), ...songs.map((item): Entry => ({ kind: "song", item }))]
+    : recentResults().map((item): Entry => ({ kind: "song", item }));
   const finish = () => { setWords(""); useUi.setState({ searching: false }); };
   const show = (what: string) => { finish(); go({ page: "search", query: what }); };
-  const play = (item: SearchItem) => { finish(); if (item.song) void attempt(api.play([item.song], 0)); };
+  const play = (item: SearchItem) => { finish(); remember(item); if (item.song) void attempt(api.play([item.song], 0)); else openItem(item, [item]); };
 
   /** Tap to speak, tap again (or stop talking) to search for what was heard. */
   const listen = async () => {
@@ -73,21 +77,23 @@ export function SearchBox() {
       e.preventDefault();
       return setAt((a) => Math.min(entries.length - 1, Math.max(-1, a + (e.key === "ArrowDown" ? 1 : -1))));
     }
-    if (e.key !== "Enter" || !text) return;
+    if (e.key !== "Enter" || e.target !== input.current) return;
     const pick = entries[at];
     if (pick?.kind === "song") return play(pick.item);
+    if (!text) return;
     if (pick) return show(pick.text);
     if (isLink(text)) { finish(); return void openPasted(text); }
     show(text);
   };
 
-  const open = searching && text.length > 0;
+  const open = searching && !listening;
   return (
-    <div className="search-field" data-open={open || undefined} data-on={searching || undefined} data-listening={listening || undefined} onKeyDown={keys}>
+    <div className="search-field" data-open={open || undefined} data-on={searching || undefined} data-listening={listening || undefined} onKeyDown={keys}
+      // focus may move to the offers (Tab) without closing them
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) useUi.setState({ searching: false }); }}>
       <MagnifyingGlass size={17} className="mag" />
       <input ref={input} aria-label="Search songs, artists, albums" placeholder={listening ? "Listening…" : searching ? "Search songs, artists, albums, or paste a YouTube link" : "Search songs, artists, albums"}
-        value={words} onChange={(e) => setWords(e.currentTarget.value)} onFocus={() => useUi.setState({ searching: true })}
-        onBlur={() => useUi.setState({ searching: false })} spellCheck={false} autoComplete="off" />
+        value={words} onChange={(e) => setWords(e.currentTarget.value)} onFocus={() => useUi.setState({ searching: true })} spellCheck={false} autoComplete="off" />
       {!searching && <kbd className="hint-key" aria-hidden>Ctrl K</kbd>}
       <button className="mic" aria-label={listening ? "Stop listening" : "Search by voice"} title={listening ? "Stop listening" : "Search by voice"}
         onMouseDown={(e) => e.preventDefault()} onClick={() => void listen()}>
@@ -98,7 +104,10 @@ export function SearchBox() {
           <ArrowClockwise size={17} />
         </button>
       )}
-      {open && (
+      {open && !text && (
+        <div className="offers start" role="listbox" onMouseDown={(e) => e.preventDefault()}><StartPage at={at} hover={setAt} /></div>
+      )}
+      {open && text && (
         <div className="offers" role="listbox" onMouseDown={(e) => e.preventDefault()}>
           {asks.map((t, i) => (
             <button key={t} role="option" aria-selected={at === i} className="offer" onClick={() => show(t)} onMouseEnter={() => setAt(i)}>

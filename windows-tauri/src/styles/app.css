@@ -135,6 +135,23 @@ dialog footer { display: flex; justify-content: end; gap: 8px; }
 .offer.song[aria-selected="true"] .go { opacity: 1; color: var(--accent); }
 .offer.all { margin-top: 4px; border-top: 1px solid var(--hairline); border-radius: 0 0 10px 10px; color: var(--text-2); }
 .offers-title { padding: 10px 12px 4px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.offers.start { max-height: min(640px, calc(100vh - 160px)); }
+.offers-head { display: flex; align-items: center; justify-content: space-between; }
+.offers-head button { display: flex; align-items: center; gap: 4px; margin-right: 8px; font-size: 12px; color: var(--text-2); }
+.offers-head button:hover { color: var(--text); }
+.start-recents { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 2px; }
+.start-recents .offer span { display: grid; }
+.start-row { display: flex; gap: 10px; overflow-x: auto; padding: 4px 8px 6px; }
+.start-row::-webkit-scrollbar { height: 6px; }
+.start-row::-webkit-scrollbar-thumb { border-radius: 3px; background: color-mix(in srgb, var(--text-2) 35%, transparent); }
+.start-row button { flex: none; display: grid; gap: 4px; justify-items: start; padding: 4px; border-radius: 10px; text-align: left; color: var(--text); }
+.start-row button:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.start-row b, .start-row i { max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-style: normal; }
+.start-row i { color: var(--text-2); }
+.start-row .start-face { width: 84px; justify-items: center; }
+.start-face b { max-width: 76px; }
+.start-genres { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 12px 10px; }
+.start-genres .chip.quiet { color: var(--text-2); background: none; }
 .more { min-height: 56px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--text-2); font-size: 13px; }
 kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; background: var(--surface-4); }
 

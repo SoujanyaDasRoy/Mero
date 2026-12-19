@@ -322,13 +322,13 @@ export function More({ more, hasMore, busy }: { more: () => void; hasMore: boole
   return hasMore ? <div className="more" ref={mark}>{busy && <><SpinnerGap size={18} className="spin" /> Loading more…</>}</div> : null;
 }
 
-export function SongList({ songs, numbered, remove }: { songs: Song[]; numbered?: boolean; remove?: (s: Song) => MenuProps["remove"] }) {
+export function SongList({ songs, numbered, remove, opened }: { songs: Song[]; numbered?: boolean; remove?: (s: Song) => MenuProps["remove"]; opened?: (s: Song) => void }) {
   const root = useContext(ScrollRoot);
   const list = useRef<HTMLDivElement>(null);
   const [offset, setOffset] = useState(0);
   useLayoutEffect(() => setOffset(list.current && root ? list.current.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop : 0), [root, songs.length]);
   const rows = useVirtualizer({ count: songs.length, getScrollElement: () => root, estimateSize: () => 60, overscan: 8, scrollMargin: offset, enabled: songs.length > 80 && !!root });
-  const row = (i: number) => <SongRow song={songs[i]} number={numbered ? i + 1 : undefined} remove={remove?.(songs[i])} onPlay={() => void attempt(api.play(songs, i))} />;
+  const row = (i: number) => <SongRow song={songs[i]} number={numbered ? i + 1 : undefined} remove={remove?.(songs[i])} onPlay={() => { opened?.(songs[i]); void attempt(api.play(songs, i)); }} />;
   if (songs.length <= 80 || !root) return <div className="song-list" ref={list}>{songs.map((s, i) => <div key={`${s.id}-${i}`}>{row(i)}</div>)}</div>;
   return (
     <div className="song-list" ref={list} style={{ height: rows.getTotalSize(), position: "relative" }}>

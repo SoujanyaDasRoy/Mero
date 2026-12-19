@@ -4,10 +4,11 @@
 use std::collections::{HashMap, HashSet};
 
 use futures::future::join_all;
+use mero_core::music::fetch::is_video_id;
 use mero_core::{
     data::{library::now_ms, local_songs},
     music::{
-        freshness::{add_served, daily_pick, discover_filter, mix_seeds_for_day, parse_served, rediscover, today},
+        freshness::{add_served, daily_pick, discover_filter, mix_seeds_for_day, parse_served, rediscover, today, top_artists},
         models::{ItemKind, Shelf, Song},
         radio::DailyMix,
         recommender::{Blend, blend_radios, stats_from, taste_from},
@@ -44,6 +45,18 @@ pub struct TasteNow {
     liked: Vec<Song>,
     mixes: Vec<ArtistMix>,
     rediscover: Vec<Song>,
+}
+
+/// The artists played most (or else lately), for the faces on the search box's start page. Files on this PC are left out: their
+/// artist tag is not a name to search YouTube for.
+#[tauri::command]
+pub fn front_artists(mero: App) -> Vec<String> {
+    let mut history = mero.library.most_played(50).unwrap_or_default();
+    if history.is_empty() {
+        history = mero.library.recently_played(50).unwrap_or_default();
+    }
+    history.retain(|s| is_video_id(&s.id));
+    top_artists(&history, 8)
 }
 
 #[tauri::command]

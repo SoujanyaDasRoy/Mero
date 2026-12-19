@@ -200,6 +200,7 @@ fn main() {
             library::clear_cover,
             library::import_eq_profile,
             home::taste,
+            home::front_artists,
             home::more_like,
             home::top_picks,
             home::youtube_home,

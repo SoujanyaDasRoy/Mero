@@ -161,6 +161,7 @@ export const api = {
   stopListening: () => call<void>("stop_listening"),
   openSpeechSettings: () => call<void>("open_speech_settings"),
   searchPage: (query: string, kind: ItemKind, continuation: string | null) => call<SearchPage>("search_page", { query, kind, continuation }),
+  topArtists: () => call<string[]>("front_artists"),
   suggest: (input: string) => call<string[]>("suggest", { input }),
   radio: (videoId: string) => call<Song[]>("radio", { videoId }),
   artist: (id: string) => call<ArtistPage>("artist", { id }),
