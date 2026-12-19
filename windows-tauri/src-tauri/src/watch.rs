@@ -31,6 +31,9 @@ use crate::Mero;
 /// "Pause when idle": the phone's hour.
 const IDLE: Duration = Duration::from_secs(60 * 60);
 
+const BACKUP_AFTER: Duration = Duration::from_secs(60);
+const BACKUP_EVERY: Duration = Duration::from_secs(60 * 60);
+
 pub fn start(app: AppHandle) {
     thread::Builder::new().name("mero-watch".into()).spawn(move || run(app)).expect("a thread");
 }
@@ -39,10 +42,16 @@ fn run(app: AppHandle) {
     // SAFETY: this thread's own COM apartment, for as long as the thread lives.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let (started, mut awake, mut interruption) = (Instant::now(), false, Interruption::default());
+    let mut copied: Option<Instant> = None;
     loop {
         thread::sleep(Duration::from_millis(500));
         let Some(mero) = app.try_state::<Mero>() else { continue };
         let on = |key: &str| mero.library.setting(key).as_deref() == Some("on");
+        // the automatic backup: a minute after starting, then hourly
+        if started.elapsed() >= BACKUP_AFTER && copied.is_none_or(|at| at.elapsed() >= BACKUP_EVERY) {
+            copied = Some(Instant::now());
+            crate::backup::keep_copy(&mero);
+        }
         let status = mero.player.state().status;
         let playing = matches!(status, Status::Playing | Status::Loading);
 

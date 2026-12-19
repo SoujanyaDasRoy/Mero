@@ -189,6 +189,11 @@ export const api = {
   removeDownloads: () => call<number>("remove_downloads"),
   chooseDownloadFolder: () => call<number | null>("choose_download_folder"),
   forgetDownloadFolder: () => call<void>("forget_download_folder"),
+  saveBackup: (withRecovery: boolean) => call<boolean>("save_backup", { withRecovery }),
+  restoreBackup: () => call<{ songs: number; playlists: number; plays: number; recovery: string | null } | null>("restore_backup"),
+  backupFolder: () => call<string | null>("backup_folder"),
+  chooseBackupFolder: () => call<boolean>("choose_backup_folder"),
+  forgetBackupFolder: () => call<void>("forget_backup_folder"),
   importEqProfile: () => call<{ name: string; gains: number[]; preamp: number } | null>("import_eq_profile"),
 
   idStatus: () => call<import("./Account").IdStatus>("id_status"),

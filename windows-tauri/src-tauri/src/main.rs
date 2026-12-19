@@ -10,6 +10,7 @@ mod share;
 mod social;
 mod sync;
 mod voice;
+mod backup;
 mod watch;
 mod window;
 
@@ -69,7 +70,7 @@ fn region() -> String {
 }
 
 /// The equalizer as it was left.
-fn saved_eq(library: &Library) -> EqSettings {
+pub(crate) fn saved_eq(library: &Library) -> EqSettings {
     if library.setting("eq_on").as_deref() == Some("off") {
         return EqSettings::default();
     }
@@ -183,6 +184,11 @@ fn main() {
             library::create_smart_playlist,
             library::delete_smart_playlist,
             library::keep,
+            backup::save_backup,
+            backup::restore_backup,
+            backup::backup_folder,
+            backup::choose_backup_folder,
+            backup::forget_backup_folder,
             library::storage,
             library::clear_cache,
             library::remove_downloads,

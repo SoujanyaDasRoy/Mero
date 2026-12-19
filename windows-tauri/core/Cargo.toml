@@ -26,6 +26,7 @@ symphonia-adapter-libopus = { version = "0.3.0", features = ["bundled"] }
 thiserror = "2.0.21"
 tokio = { version = "1.54.2", features = ["process", "time", "rt-multi-thread", "macros", "sync", "fs", "io-util"] }
 windows = { version = "0.62", features = ["Win32_System_Time", "Win32_Security_Cryptography", "Win32_Foundation"] }
+zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"

@@ -2,7 +2,7 @@
 import { motion } from "motion/react";
 import { Switch } from "radix-ui";
 import { OutputMenu } from "./OutputPicker";
-import { Infinity as InfinityIcon, SpeakerHigh, SpeakerHifi, HardDrives, DownloadSimple, CellTower, Moon, AppWindow, CaretRight, Code, Copy, Drop, FileArrowUp, FolderOpen, Info, LinkSimple, MusicNotes, MusicNotesPlus, Palette, ShieldCheck, Sliders, UserCircle, type Icon } from "@phosphor-icons/react";
+import { Infinity as InfinityIcon, SpeakerHigh, SpeakerHifi, HardDrives, ClockCounterClockwise, FloppyDisk, DownloadSimple, CellTower, Moon, AppWindow, CaretRight, Code, Copy, Drop, FileArrowUp, FolderOpen, Info, LinkSimple, MusicNotes, MusicNotesPlus, Palette, ShieldCheck, Sliders, UserCircle, type Icon } from "@phosphor-icons/react";
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "./api";
@@ -114,6 +114,7 @@ export function Settings({ tab = "look" }: { tab?: SettingsTab }) {
             <Button icon={FolderOpen} onClick={() => void attempt(api.importMusic(true).then((n) => n && toast(`Added ${songs(n)}`)))}>Folder</Button>
           </Row>
           <StorageRows />
+          <BackupRows />
           <Row icon={LinkSimple} title="Import a playlist" detail="Paste a YouTube or YouTube Music playlist address">
             <Button onClick={() => void importPlaylist()}>Paste link</Button>
           </Row>
@@ -164,6 +165,34 @@ function StorageRows() {
       </Row>
       <Row icon={CellTower} title="Don't download on a metered connection" detail="Playing still works">
         <Toggle label="Don't download on a metered connection" on={s.no_metered === "on"} set={(v) => set("no_metered", v ? "on" : "off")} />
+      </Row>
+    </>
+  );
+}
+
+/** The library as a file (Backup.kt), by hand or kept up to date in a folder. */
+function BackupRows() {
+  const [folder, setFolder] = useState<string | null>(null);
+  const [withCode, setWithCode] = useState(false);
+  const look = () => void api.backupFolder().then(setFolder);
+  useEffect(look, []);
+  const restore = async () => {
+    if (!confirm("Restoring replaces your library here with what's in the backup. Go on?")) return;
+    const back = await api.restoreBackup();
+    if (!back) return;
+    toast(`Restored ${songs(back.songs)} and ${back.playlists} ${back.playlists === 1 ? "playlist" : "playlists"}`);
+    if (back.recovery && confirm("This backup holds a Mero ID recovery code. Log in with it now?")) await api.idLogInCode(back.recovery);
+  };
+  return (
+    <>
+      <Row icon={FloppyDisk} title="Back up" detail={withCode ? "The file can then log in as you: keep it to yourself" : "Playlists, likes, history and settings in one file"}>
+        <label className="with-code"><input type="checkbox" checked={withCode} onChange={(e) => setWithCode(e.currentTarget.checked)} />Include my recovery code</label>
+        <Button onClick={() => void attempt(api.saveBackup(withCode).then((saved) => { if (saved) toast("Backed up"); }))}>Save</Button>
+        <Button onClick={() => void attempt(restore())}>Restore</Button>
+      </Row>
+      <Row icon={ClockCounterClockwise} title="Automatic backup" detail={folder ? `Kept up to date in ${folder}, hourly` : "Keep a copy in a folder of yours, such as OneDrive"}>
+        {folder && <Button onClick={() => void attempt(api.forgetBackupFolder().then(look))}>Stop</Button>}
+        <Button onClick={() => void attempt(api.chooseBackupFolder().then((chosen) => { if (chosen) { toast("Backed up"); look(); } }))}>Choose folder</Button>
       </Row>
     </>
   );
