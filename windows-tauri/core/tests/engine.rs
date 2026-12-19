@@ -13,7 +13,7 @@ const MS: fn(u64) -> Duration = Duration::from_millis;
 struct Tones(Arc<AtomicUsize>);
 
 impl AudioSource for Tones {
-    async fn fetch(&self, id: &str, dest: &Path) -> Result<(), FetchError> {
+    async fn fetch(&self, id: &str, dest: &Path, _: mero_core::music::fetch::Want) -> Result<(), FetchError> {
         self.0.fetch_add(1, SeqCst);
         tokio::time::sleep(if id == "slow" { Duration::from_secs(60) } else { MS(100) }).await;
         if id == "broken" {
