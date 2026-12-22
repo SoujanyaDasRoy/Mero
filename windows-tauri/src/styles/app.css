@@ -306,6 +306,12 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .now-close { position: absolute; top: 80px; left: 20px; width: 44px; height: 44px; }
 .now-song { min-width: 0; place-self: center; display: grid; grid-template-columns: minmax(0, 1fr); width: clamp(240px, min(100vh - 378px, 40vw - 96px), 460px); padding-top: 24px; }
 .now-song .cover { width: 100%; border-radius: 14px; box-shadow: var(--shadow); }
+.cover-touch { position: relative; cursor: grab; touch-action: pan-y; }
+.cover-touch:active { cursor: grabbing; }
+.cover-heart { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; filter: drop-shadow(0 4px 18px rgb(0 0 0 / 0.5)); pointer-events: none; }
+.playing-from { position: absolute; top: 80px; left: 76px; height: 44px; display: grid; align-content: center; justify-items: start; max-width: min(30vw, 360px); pointer-events: none; }
+.playing-from small { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-2); }
+.playing-from b { font-size: 14px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .now-heading { display: flex; align-items: center; gap: 2px; margin-top: 20px; }
 .now-heading > div { flex: 1; min-width: 0; display: grid; }
 .now-title { font-size: 28px; line-height: 1.3; font-weight: 600; }
@@ -325,7 +331,7 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .tabs button:hover { background: var(--glass); }
 .tabs [aria-selected="true"] { color: var(--text); }
 .tab-line { position: absolute; left: 0; bottom: 0; width: 22px; height: 3px; border-radius: 2px; background: var(--accent); transition: translate 220ms ease; }
-.tab-page { min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; animation: arrive 160ms ease; }
+.tab-page { position: relative; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; animation: arrive 160ms ease; }
 
 .lyrics { position: relative; overflow-y: auto; scrollbar-width: none; padding: 0 24px 0 12px; mask-image: linear-gradient(transparent 2%, #000 16%, #000 84%, transparent 98%); }
 .lyrics::before, .lyrics::after { content: ""; display: block; height: 42vh; } /* room for the first and last line to reach the middle; as padding it would not shrink in a short window */
@@ -334,6 +340,7 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .lyrics .past { opacity: 0.36; }
 .lyrics .now { opacity: 1; }
 .lyrics button:not(:disabled, .now):hover { opacity: 0.8; }
+.lyrics-back { position: absolute; left: 50%; bottom: 52px; translate: -50% 0; display: flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--accent); color: var(--on-accent, #fff); box-shadow: var(--shadow); animation: arrive 160ms ease; }
 .lyric-tools { display: flex; align-items: center; gap: 6px; padding: 8px 0 0 8px; }
 .lyric-tools small { margin-left: auto; font-size: 12px; color: var(--text-2); opacity: 0.8; }
 .now-playing .list { padding-left: 4px; }

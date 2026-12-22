@@ -7,7 +7,7 @@ import { isLink, openPasted } from "./Library";
 import { Cover, attempt } from "./parts";
 import { StartPage, recentResults, remember } from "./StartPage";
 import { openItem } from "./Home";
-import { go, kept, refreshLibrary, useUi } from "./state";
+import { go, kept, playFrom, refreshLibrary, useUi } from "./state";
 
 // what Windows' speech recognition reports, as advice (see voice.rs)
 const VOICE_TROUBLE: Record<string, string> = {
@@ -52,7 +52,7 @@ export function SearchBox() {
     : recentResults().map((item): Entry => ({ kind: "song", item }));
   const finish = () => { setWords(""); useUi.setState({ searching: false }); };
   const show = (what: string) => { finish(); go({ page: "search", query: what }); };
-  const play = (item: SearchItem) => { finish(); remember(item); if (item.song) void attempt(api.play([item.song], 0)); else openItem(item, [item]); };
+  const play = (item: SearchItem) => { finish(); remember(item); if (item.song) void attempt(playFrom("Search", [item.song], 0)); else openItem(item, [item], "Search"); };
 
   /** Tap to speak, tap again (or stop talking) to search for what was heard. */
   const listen = async () => {

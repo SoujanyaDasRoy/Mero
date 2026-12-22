@@ -3,7 +3,7 @@ import { Play, Sparkle } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { type SearchItem, type Shelf as ShelfData, type Song, api } from "./api";
 import { Card, Cover, Empty, Failed, Shelf, attempt } from "./parts";
-import { failed, go, kept, useLibrary, useLoad } from "./state";
+import { failed, go, kept, playFrom, useLibrary, useLoad } from "./state";
 
 const MOODS = ["Chill", "Focus", "Workout", "Party", "Romance", "Sad", "Sleep", "Commute"];
 
@@ -13,16 +13,16 @@ const greeting = () => {
 };
 
 /** Opens an item from a YouTube shelf: a song plays with its shelf after it, anything else opens its page. */
-export function openItem(item: SearchItem, shelf: SearchItem[]) {
+export function openItem(item: SearchItem, shelf: SearchItem[], from = "Home") {
   if (item.kind === "song" && item.song) {
     const songs = shelf.flatMap((i) => (i.song ? [i.song] : []));
-    return void attempt(api.play(songs, songs.findIndex((s) => s.id === item.id)));
+    return void attempt(playFrom(from, songs, songs.findIndex((s) => s.id === item.id)));
   }
   go(item.kind === "artist" ? { page: "artist", id: item.id } : { page: "collection", source: { kind: item.kind === "album" ? "album" : "youtube", id: item.id } });
 }
 
 const songCard = (list: Song[]) => (s: Song, i: number) => (
-  <Card key={s.id} title={s.title} subtitle={s.artist} url={s.thumbnailUrl} play={() => void attempt(api.play(list, i))} size={168} />
+  <Card key={s.id} title={s.title} subtitle={s.artist} url={s.thumbnailUrl} play={() => void attempt(playFrom("Home", list, i))} size={168} />
 );
 
 export function Home() {
@@ -45,7 +45,7 @@ export function Home() {
           {taste.recent.length > 0 && (
             <section className="quick-grid" aria-label="Played lately">
               {taste.recent.slice(0, 8).map((s, i) => (
-                <button key={s.id} className="quick-tile" onClick={() => void attempt(api.play(taste.recent, i))}>
+                <button key={s.id} className="quick-tile" onClick={() => void attempt(playFrom("Where you left off", taste.recent, i))}>
                   <Cover url={s.thumbnailUrl} size={56} /><span><b>{s.title}</b><i>{s.artist}</i></span><Play size={18} weight="fill" className="quick-play" />
                 </button>
               ))}

@@ -9,7 +9,7 @@ import { useState } from "react";
 import { type Song, api, songLink } from "./api";
 import { live, useFriends, useWaiting } from "./Friends";
 import { goToArtist, AddButton, Cover, IconButton, LikeButton, Marquee, SongMenuButton, attempt, newPlaylistWith } from "./parts";
-import { type Route, art, fromYouTube, go, songs as count, useLibrary, usePlayer, useQueue, useUi } from "./state";
+import { type Route, art, fromYouTube, go, playFrom, songs as count, useLibrary, usePlayer, useQueue, useUi } from "./state";
 
 type Page = "home" | "library" | "friends" | "settings";
 const PAGES: [Page, string, Icon][] = [["home", "Home", House], ["library", "Library", Books], ["friends", "Friends", UsersThree]];
@@ -38,7 +38,7 @@ function Playlists() {
   const [filter, setFilter] = useState("");
   const open = useUi((u) => { const r = u.history.at(-1)!; return r.page === "collection" && "id" in r.source ? r.source.id : r.page === "collection" ? r.source.kind : null; });
   const shown = playlists.filter((p) => p.name.toLowerCase().includes(filter.trim().toLowerCase()));
-  const play = (source: Parameters<typeof api.songs>[0]) => void attempt(api.songs(source).then(async (s) => { if (s.length) await api.play(s); }));
+  const play = (source: Parameters<typeof api.songs>[0], name: string) => void attempt(api.songs(source).then(async (s) => { if (s.length) await playFrom(name, s); }));
   return (
     <section className="playlists" aria-label="Playlists">
       <header>
@@ -52,13 +52,13 @@ function Playlists() {
         <button className="playlist-row" aria-current={open === "liked" ? "page" : undefined} title="Liked songs" onClick={() => go({ page: "collection", source: { kind: "liked" } })}>
           <span className="playlist-art liked"><Heart size={18} weight="fill" /></span>
           <span className="playlist-words"><b>Liked songs</b><i>{count(counts[1])}</i></span>
-          <span className="playlist-play" role="button" aria-label="Play Liked songs" onClick={(e) => { e.stopPropagation(); play({ kind: "liked" }); }}><Play size={14} weight="fill" /></span>
+          <span className="playlist-play" role="button" aria-label="Play Liked songs" onClick={(e) => { e.stopPropagation(); play({ kind: "liked" }, "Liked songs"); }}><Play size={14} weight="fill" /></span>
         </button>
         {shown.map((p) => (
           <button key={p.id} className="playlist-row" aria-current={open === p.id ? "page" : undefined} title={p.name} onClick={() => go({ page: "collection", source: { kind: p.kind, id: p.id } })}>
             <span className="playlist-art"><Cover url={p.cover ?? p.art[0]} mosaic={p.cover ? undefined : p.art} size={40} /></span>
             <span className="playlist-words"><b>{p.name}</b><i>{p.kind === "smart" ? "Smart playlist" : p.group ? `Group · ${count(p.count)}` : count(p.count)}</i></span>
-            {p.count > 0 && <span className="playlist-play" role="button" aria-label={`Play ${p.name}`} onClick={(e) => { e.stopPropagation(); play({ kind: p.kind, id: p.id }); }}><Play size={14} weight="fill" /></span>}
+            {p.count > 0 && <span className="playlist-play" role="button" aria-label={`Play ${p.name}`} onClick={(e) => { e.stopPropagation(); play({ kind: p.kind, id: p.id }, p.name); }}><Play size={14} weight="fill" /></span>}
           </button>
         ))}
         {playlists.length === 0 && <p className="playlist-empty">Make a playlist, or save an album from its page.</p>}

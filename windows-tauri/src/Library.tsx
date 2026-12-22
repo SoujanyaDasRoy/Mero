@@ -10,7 +10,7 @@ import { Button, Card, Cover, Empty, Failed, IconButton, SongList, ask, attempt,
 import { copyPlaylistCard } from "./share-card";
 import { AddSongs, SmartPlaylistForm } from "./PlaylistDialogs";
 import { importSpotify, isSpotify } from "./SpotifyImport";
-import { type LibraryTab, failed, fromYouTube, go, songs as count, swap, useLibrary, useLoad } from "./state";
+import { type LibraryTab, failed, fromYouTube, go, playFrom, songs as count, swap, useLibrary, useLoad } from "./state";
 import { toast } from "sonner";
 
 const TABS: [LibraryTab, string][] = [["playlists", "Playlists"], ["all", "Songs"], ["liked", "Liked"], ["recent", "Recent"], ["most", "Most played"], ["downloads", "Downloads"], ["local", "On this PC"]];
@@ -51,7 +51,7 @@ export async function openPasted(text: string) {
     }
     const found = await api.openLink(text);
     if (!found) return toast.error("That isn't a YouTube or YouTube Music address.");
-    if (found.kind === "song") return void (await api.play([found.song]));
+    if (found.kind === "song") return void (await playFrom("Search", [found.song]));
     go({ page: "collection", source: { kind: "youtube", id: found.id } });
   } catch (e) {
     toast.error(why(e));
@@ -157,7 +157,7 @@ function Playlists() {
   const open = (p: PlaylistCard) => go({ page: "collection", source: { kind: p.kind, id: p.id } });
   const card = (p: PlaylistCard) => (
     <Card key={p.id} title={p.name} subtitle={about(p)} url={p.cover} mosaic={p.cover ? undefined : p.art} open={() => open(p)}
-      play={p.count ? () => void attempt(api.songs({ kind: p.kind, id: p.id }).then((s) => api.play(s))) : undefined} size={176} />
+      play={p.count ? () => void attempt(api.songs({ kind: p.kind, id: p.id }).then((s) => playFrom(p.name, s))) : undefined} size={176} />
   );
   const row = (p: PlaylistCard) => (
     <button key={p.id} className="find-row" onClick={() => open(p)}>
@@ -205,6 +205,8 @@ const EMPTY: Record<Exclude<LibraryTab, "playlists">, [string, string]> = {
   local: ["No music from this PC", "Add music files or a folder from More, above."],
 };
 
+const TAB_NAMES: Record<Exclude<LibraryTab, "playlists">, string> = { all: "Your songs", liked: "Liked songs", recent: "Recently played", most: "Most played", downloads: "Downloads", local: "On this PC" };
+
 function LibrarySongs({ tab }: { tab: Exclude<LibraryTab, "playlists"> }) {
   const version = useLibrary((l) => l.counts.join());
   const [list, again] = useLoad(() => api.songs({ kind: tab }), [tab, version], `songs ${tab}`);
@@ -216,12 +218,12 @@ function LibrarySongs({ tab }: { tab: Exclude<LibraryTab, "playlists"> }) {
   return (
     <>
       <div className="list-actions">
-        <Button icon={Play} kind="primary" disabled={!found.length} onClick={() => void attempt(api.play(found, 0, false))}>Play</Button>
-        <Button icon={Shuffle} disabled={!found.length} onClick={() => void attempt(api.play(found, Math.floor(Math.random() * found.length), true))}>Shuffle</Button>
+        <Button icon={Play} kind="primary" disabled={!found.length} onClick={() => void attempt(playFrom(TAB_NAMES[tab], found, 0, false))}>Play</Button>
+        <Button icon={Shuffle} disabled={!found.length} onClick={() => void attempt(playFrom(TAB_NAMES[tab], found, Math.floor(Math.random() * found.length), true))}>Shuffle</Button>
         <FindBox value={query} set={setQuery} label="Find a song" />
       </div>
       {found.length === 0 && <p className="hint">Nothing here matches.</p>}
-      <SongList songs={found} remove={tab === "local" ? (s) => ({ label: "Remove from Mero", run: () => void attempt(api.removeLocal(s.id)) }) : undefined} />
+      <SongList songs={found} from={TAB_NAMES[tab]} remove={tab === "local" ? (s) => ({ label: "Remove from Mero", run: () => void attempt(api.removeLocal(s.id)) }) : undefined} />
     </>
   );
 }
@@ -266,8 +268,8 @@ export function Collection({ source }: { source: CollectionSource }) {
           {page.subtitle && <p className="subtitle">{page.subtitle}</p>}
           <p className="facts">{count(list.length)}{list.length > 0 && `, ${minutes(list)}`}</p>
           <div className="list-actions">
-            <Button icon={Play} kind="primary" disabled={!list.length} onClick={() => void attempt(api.play(list, 0, false))}>Play</Button>
-            <Button icon={Shuffle} disabled={!list.length} onClick={() => void attempt(api.play(list, Math.floor(Math.random() * list.length), true))}>Shuffle</Button>
+            <Button icon={Play} kind="primary" disabled={!list.length} onClick={() => void attempt(playFrom(page.title, list, 0, false))}>Play</Button>
+            <Button icon={Shuffle} disabled={!list.length} onClick={() => void attempt(playFrom(page.title, list, Math.floor(Math.random() * list.length), true))}>Shuffle</Button>
             {own && <Button icon={Plus} onClick={() => setAdding(true)}>Add songs</Button>}
             {remote && <Button icon={BookmarkSimple} disabled={!list.length} onClick={() => void attempt(api.createPlaylist(page.title, list), `Saved ${page.title} to your library`)}>Save to library</Button>}
             <CollectionMenu songs={list} own={own} smart={page.own?.kind === "smart" ? page.own : undefined} title={page.title} />
@@ -276,7 +278,7 @@ export function Collection({ source }: { source: CollectionSource }) {
       </header>
       {list.length === 0
         ? <Empty title="No songs here yet"><p>{own ? "Press Add songs, or use any song's menu: Add to playlist." : "Nothing to show."}</p></Empty>
-        : <SongList songs={list} numbered={source.kind === "album"} remove={own ? (s) => ({ label: "Remove from this playlist", run: () => void attempt(api.removeFromPlaylist(own.id, s.id)) }) : undefined} />}
+        : <SongList songs={list} from={page.title} numbered={source.kind === "album"} remove={own ? (s) => ({ label: "Remove from this playlist", run: () => void attempt(api.removeFromPlaylist(own.id, s.id)) }) : undefined} />}
       {own && adding && <AddSongs id={own.id} name={own.name} close={() => setAdding(false)} />}
     </>
   );

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { type SearchItem, type Song, api } from "./api";
 import { openItem } from "./Home";
 import { Cover, attempt } from "./parts";
-import { failed, go, useLoad, useUi } from "./state";
+import { failed, go, playFrom, useLoad, useUi } from "./state";
 
 const KEY = "mero.recent-results";
 const MAX_RECENT = 15;
@@ -83,7 +83,7 @@ export function StartPage({ at, hover }: { at: number; hover: (i: number) => voi
           <p className="offers-title">Pick up where you left off</p>
           <div className="start-row">
             {songs.map((s, i) => (
-              <button key={s.id} className="start-song" onClick={() => { leave(); void attempt(api.play(songs, i)); }}>
+              <button key={s.id} className="start-song" onClick={() => { leave(); void attempt(playFrom("Where you left off", songs, i)); }}>
                 <Cover url={s.thumbnailUrl} size={92} /><b>{s.title}</b><i>{s.artist}</i>
               </button>
             ))}

@@ -4,7 +4,7 @@ import { type ItemKind, api } from "./api";
 import { openItem } from "./Home";
 import { Button, Card, Cover, Empty, Failed, Loading, More, Section, Shelf, SongList, attempt } from "./parts";
 import { remember } from "./StartPage";
-import { failed, go, swap, useInfinite, useLoad } from "./state";
+import { failed, go, playFrom, swap, useInfinite, useLoad } from "./state";
 
 const KINDS: [ItemKind | "podcast", string][] = [["song", "Songs"], ["album", "Albums"], ["artist", "Artists"], ["playlist", "Playlists"], ["podcast", "Podcasts"]];
 
@@ -46,8 +46,8 @@ function CatalogueResults({ query, kind }: { query: string; kind: ItemKind }) {
       {found === undefined ? <Loading what="Searching…" />
         : failed(found) ? <Failed message={found.failed} retry={again} />
         : found.length === 0 ? <Empty title={`Nothing found for “${query}”`}><p>Check the spelling, or try fewer words.</p></Empty>
-        : kind === "song" ? <SongList songs={found.flatMap((i) => (i.song ? [i.song] : []))} opened={(s) => { const item = found.find((i) => i.id === s.id); if (item) remember(item); }} />
-        : <div className="card-grid">{found.map((i) => <Card key={i.id} title={i.title} subtitle={i.subtitle} url={i.thumbnailUrl} round={i.kind === "artist"} open={() => { remember(i); openItem(i, found); }} size={176} />)}</div>}
+        : kind === "song" ? <SongList songs={found.flatMap((i) => (i.song ? [i.song] : []))} from="Search" opened={(s) => { const item = found.find((i) => i.id === s.id); if (item) remember(item); }} />
+        : <div className="card-grid">{found.map((i) => <Card key={i.id} title={i.title} subtitle={i.subtitle} url={i.thumbnailUrl} round={i.kind === "artist"} open={() => { remember(i); openItem(i, found, "Search"); }} size={176} />)}</div>}
       <More more={feed.more} hasMore={feed.hasMore} busy={feed.busy} />
     </>
   );
@@ -69,14 +69,14 @@ export function Podcast({ feed, title, cover }: { feed: string; title: string; c
           <h1>{title}</h1>
           {songs.length > 0 && <p className="facts">{songs[0].artist === title ? `${songs.length} episodes` : `${songs[0].artist} · ${songs.length} episodes`}</p>}
           <div className="list-actions">
-            <Button icon={Play} kind="primary" disabled={!songs.length} onClick={() => void attempt(api.play(songs, 0, false))}>Play latest</Button>
+            <Button icon={Play} kind="primary" disabled={!songs.length} onClick={() => void attempt(playFrom(title, songs, 0, false))}>Play latest</Button>
           </div>
         </div>
       </header>
       {episodes === undefined ? <Loading what="Reading the show's feed…" />
         : failed(episodes) ? <Failed message={episodes.failed} retry={again} />
         : songs.length === 0 ? <Empty title="No episodes"><p>This show lists no audio episodes.</p></Empty>
-        : <SongList songs={songs} notes={notes} />}
+        : <SongList songs={songs} notes={notes} from={title} />}
     </>
   );
 }
@@ -95,13 +95,13 @@ export function Artist({ id }: { id: string }) {
           <h1>{artist.name}</h1>
           {artist.subscribers && <p className="facts">{artist.subscribers}</p>}
           <div className="list-actions">
-            <Button icon={Play} kind="primary" disabled={!top.length} onClick={() => void attempt(api.play(top, 0, false))}>Play</Button>
-            <Button icon={Shuffle} disabled={!top.length} onClick={() => void attempt(api.play(top, Math.floor(Math.random() * top.length), true))}>Shuffle</Button>
+            <Button icon={Play} kind="primary" disabled={!top.length} onClick={() => void attempt(playFrom(artist.name, top, 0, false))}>Play</Button>
+            <Button icon={Shuffle} disabled={!top.length} onClick={() => void attempt(playFrom(artist.name, top, Math.floor(Math.random() * top.length), true))}>Shuffle</Button>
             {top[0] && <Button onClick={() => void attempt(api.playArtistMix(top[0]))}>Play {artist.name} mix</Button>}
           </div>
         </div>
       </header>
-      {top.length > 0 && <><Section title="Top songs" /><SongList songs={top.slice(0, 10)} numbered /></>}
+      {top.length > 0 && <><Section title="Top songs" /><SongList songs={top.slice(0, 10)} numbered from={artist.name} /></>}
       {artist.shelves.map((shelf) => (
         <Shelf key={shelf.title} title={shelf.title}>
           {shelf.items.map((i) => <Card key={i.id} title={i.title} subtitle={i.subtitle} url={i.thumbnailUrl} round={i.kind === "artist"} size={168} open={i.kind === "song" ? undefined : () => openItem(i, shelf.items)} play={i.kind === "song" ? () => openItem(i, shelf.items) : undefined} />)}

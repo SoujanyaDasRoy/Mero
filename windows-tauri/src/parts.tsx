@@ -8,7 +8,7 @@ import { Component, type CSSProperties, type FormEvent, type ReactNode, createCo
 import { toast } from "sonner";
 import { create } from "zustand";
 import { type Song, api, songLink, why } from "./api";
-import { go, art, clock, useLibrary, usePlayer, useQueue } from "./state";
+import { go, art, clock, playFrom, useLibrary, usePlayer, useQueue } from "./state";
 import { copySongCard } from "./share-card";
 
 interface IconButtonProps {
@@ -159,7 +159,7 @@ export async function goToArtist(name: string) {
 }
 
 /** This song, then more like it. */
-export const startRadio = (song: Song) => attempt(api.radio(song.id).then((more) => api.play([song, ...more.filter((s) => s.id !== song.id)])), `Radio from ${song.title}`);
+export const startRadio = (song: Song) => attempt(api.radio(song.id).then((more) => playFrom("Radio", [song, ...more.filter((s) => s.id !== song.id)])), `Radio from ${song.title}`);
 
 // --- the song menu: the same everywhere, from the ⋯ button or a right-click ---
 
@@ -326,13 +326,13 @@ export function More({ more, hasMore, busy }: { more: () => void; hasMore: boole
   return hasMore ? <div className="more" ref={mark}>{busy && <><SpinnerGap size={18} className="spin" /> Loading more…</>}</div> : null;
 }
 
-export function SongList({ songs, numbered, remove, opened, notes }: { songs: Song[]; numbered?: boolean; remove?: (s: Song) => MenuProps["remove"]; opened?: (s: Song) => void; notes?: Record<string, string> }) {
+export function SongList({ songs, numbered, remove, opened, notes, from = "Mero" }: { songs: Song[]; numbered?: boolean; from?: string; remove?: (s: Song) => MenuProps["remove"]; opened?: (s: Song) => void; notes?: Record<string, string> }) {
   const root = useContext(ScrollRoot);
   const list = useRef<HTMLDivElement>(null);
   const [offset, setOffset] = useState(0);
   useLayoutEffect(() => setOffset(list.current && root ? list.current.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop : 0), [root, songs.length]);
   const rows = useVirtualizer({ count: songs.length, getScrollElement: () => root, estimateSize: () => 60, overscan: 8, scrollMargin: offset, enabled: songs.length > 80 && !!root });
-  const row = (i: number) => <SongRow song={songs[i]} note={notes?.[songs[i].id]} number={numbered ? i + 1 : undefined} remove={remove?.(songs[i])} onPlay={() => { opened?.(songs[i]); void attempt(api.play(songs, i)); }} />;
+  const row = (i: number) => <SongRow song={songs[i]} note={notes?.[songs[i].id]} number={numbered ? i + 1 : undefined} remove={remove?.(songs[i])} onPlay={() => { opened?.(songs[i]); void attempt(playFrom(from, songs, i)); }} />;
   if (songs.length <= 80 || !root) return <div className="song-list" ref={list}>{songs.map((s, i) => <div key={`${s.id}-${i}`}>{row(i)}</div>)}</div>;
   return (
     <div className="song-list" ref={list} style={{ height: rows.getTotalSize(), position: "relative" }}>

@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
-import { type ItemKind, type Lyrics, type Overview, type PlayerState, type QueueState, type Settings, type Source, api } from "./api";
+import { type ItemKind, type Lyrics, type Overview, type PlayerState, type QueueState, type Settings, type Song, type Source, api } from "./api";
 
 export const usePlayer = create<PlayerState>(() => ({
   status: "idle", song: null, positionMs: 0, atMs: 0, durationMs: 0, error: null, shuffle: false, repeat: "off", volume: 1, speed: 1, elsewhere: false, sleepUntilMs: null, sleepAfterTrack: false,
@@ -9,6 +9,16 @@ export const usePlayer = create<PlayerState>(() => ({
 
 /** Whether YouTube knows this song: not a file on this PC, not a podcast episode. */
 export const fromYouTube = (song: { id: string }) => !song.id.startsWith("local-") && !song.id.startsWith("pod:");
+
+/** Where what is playing was picked from ("Playing from …"). Kept across restarts, like the queue it belongs to. */
+const SOURCE_KEY = "mero.play-source";
+export const usePlaySource = create<{ source: string }>(() => ({ source: localStorage.getItem(SOURCE_KEY) ?? "Mero" }));
+/** Plays songs and remembers the name of where they came from. */
+export const playFrom = (source: string, songs: Song[], start = 0, shuffle?: boolean) => {
+  localStorage.setItem(SOURCE_KEY, source);
+  usePlaySource.setState({ source });
+  return api.play(songs, start, shuffle);
+};
 
 export const useQueue = create<QueueState>(() => ({ songs: [], index: null, suggested: [] }));
 

@@ -1,11 +1,12 @@
-import { CaretDown, DotsSixVertical, MusicNotes, ThumbsDown, X } from "@phosphor-icons/react";
+import { ArrowDown, CaretDown, DotsSixVertical, Heart, MusicNotes, ThumbsDown, X } from "@phosphor-icons/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { toast } from "sonner";
 import { type FormEvent, type UIEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Lyrics, type Song, api } from "./api";
 import { Timeline, Transport } from "./Frame";
 import { attempt, newPlaylistWith, goToArtist, AddButton, Cover, Failed, Guard, IconButton, LikeButton, Marquee, SongMenuButton, SongRow } from "./parts";
 import { SleepButton } from "./SleepButton";
-import { art, currentLine, fromYouTube, usePlayer, usePosition, useQueue, useUi } from "./state";
+import { art, currentLine, fromYouTube, playFrom, useLibrary, usePlaySource, usePlayer, usePosition, useQueue, useUi } from "./state";
 
 export type Tab = "lyrics" | "queue" | "related";
 const TABS: [Tab, string][] = [["lyrics", "Lyrics"], ["queue", "Up next"], ["related", "Related"]];
@@ -33,6 +34,32 @@ export function Backdrop({ url }: { url?: string }) {
     return () => { wanted = false; };
   }, [url]);
   return <div className="backdrop" ref={box} aria-hidden />;
+}
+
+/** How far the cover has to be pulled sideways before it changes track (the phone's 160). */
+const SKIP_PX = 160;
+
+/**
+ * The cover as something to touch: pull it left for the next song, right for the previous; it follows the pointer and springs back.
+ * Double-click likes the song, with a heart over it. Only ever likes: a double-click that quietly un-liked would be found out too late.
+ */
+function CoverGestures({ song }: { song: Song }) {
+  const liked = useLibrary((l) => l.liked.has(song.id));
+  const still = useReducedMotion();
+  const [pops, setPops] = useState(0);
+  return (
+    <motion.div
+      className="cover-touch" drag="x" dragSnapToOrigin dragElastic={0.35} dragMomentum={false} whileDrag={still ? undefined : { rotate: 0 }}
+      style={{ touchAction: "pan-y" }}
+      onDragEnd={(_, { offset }) => { if (Math.abs(offset.x) > SKIP_PX) void (offset.x < 0 ? api.next() : api.previous()); }}
+      onDoubleClick={() => { if (!liked) void attempt(api.toggleLike(song)); setPops((n) => n + 1); }}
+    >
+      <Cover url={song.thumbnailUrl} size={460} under={120} />
+      <AnimatePresence>
+        {pops > 0 && <motion.span key={pops} className="cover-heart" aria-hidden initial={{ scale: 0.3, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ opacity: 0 }} transition={{ type: "spring", stiffness: 380, damping: 14 }} onAnimationComplete={() => setTimeout(() => setPops(0), 350)}><Heart size={96} weight="fill" /></motion.span>}
+      </AnimatePresence>
+    </motion.div>
+  );
 }
 
 /** The lyric size, remembered. The phone's range: 70% to 180% of 34 pixels. */
@@ -78,6 +105,16 @@ function LyricsTab({ song }: { song: Song }) {
   const position = usePosition();
   const lyrics = typeof found === "object" ? found : null;
   const current = lyrics?.synced ? currentLine(lyrics.lines, position) : -1;
+  // scrolling by hand stops the following; it comes back by the pill, or after a few quiet seconds (the phone's 4)
+  const [following, setFollowing] = useState(true);
+  const touched = useRef(0);
+  const scrolledByHand = () => { touched.current = Date.now(); setFollowing(false); };
+  useEffect(() => {
+    if (following) return;
+    const back = setInterval(() => { if (Date.now() - touched.current >= 4000) setFollowing(true); }, 500);
+    return () => clearInterval(back);
+  }, [following]);
+  useEffect(() => setFollowing(true), [song.id]);
 
   useEffect(() => {
     let wanted = true;
@@ -90,7 +127,7 @@ function LyricsTab({ song }: { song: Song }) {
     const line = box.current?.querySelector<HTMLElement>(`[data-line="${current}"]`);
     if (line && box.current) box.current.scrollTo({ top: line.offsetTop + line.offsetHeight / 2 - box.current.clientHeight / 2, behavior });
   };
-  useEffect(() => centre("smooth"), [current]);
+  useEffect(() => { if (following) centre("smooth"); }, [current, following]);
   useLayoutEffect(() => centre("instant"), [scale]);
 
   const body = found === null ? <p className="note">Loading lyrics…</p>
@@ -99,7 +136,8 @@ function LyricsTab({ song }: { song: Song }) {
     : (
       <div
         className="lyrics" ref={box} data-synced={found.synced} style={{ fontSize: Math.round(34 * scale) }}
-        onWheel={(e) => { if (e.ctrlKey) zoom(e.deltaY < 0 ? 0.1 : -0.1); }}
+        onWheel={(e) => { if (e.ctrlKey) zoom(e.deltaY < 0 ? 0.1 : -0.1); else scrolledByHand(); }}
+        onTouchMove={scrolledByHand} onPointerDown={(e) => { if (e.target === e.currentTarget) scrolledByHand(); }}
       >
         {found.lines.map((l, i) => (
           <button
@@ -114,6 +152,7 @@ function LyricsTab({ song }: { song: Song }) {
   return (
     <>
       {body}
+      {!following && lyrics?.synced && current >= 0 && <button className="lyrics-back" onClick={() => setFollowing(true)}><ArrowDown size={14} weight="bold" />Back to current line</button>}
       <footer className="lyric-tools">
         <button className="text-button" aria-label="Smaller text" title="Smaller text" onClick={() => zoom(-0.1)}>A−</button>
         <button className="text-button" aria-label="Larger text" title="Larger text" onClick={() => zoom(0.1)}>A+</button>
@@ -178,7 +217,13 @@ function RelatedTab({ song }: { song: Song }) {
   if (found === null) return <p className="note">Loading similar songs…</p>;
   if (typeof found === "string") return <Failed message={found} retry={() => setAttempt((a) => a + 1)} />;
   if (found.length === 0) return <p className="note">No similar songs found.</p>;
-  return <div className="list">{found.map((s, i) => <SongRow key={s.id} song={s} onPlay={() => void api.play(found, i)} />)}</div>;
+  return <div className="list">{found.map((s, i) => <SongRow key={s.id} song={s} onPlay={() => void playFrom("Radio", found, i)} />)}</div>;
+}
+
+/** Where this music was picked from. */
+function PlayingFrom() {
+  const source = usePlaySource((s) => s.source);
+  return <p className="playing-from"><small>Playing from</small><b>{source}</b></p>;
 }
 
 export function NowPlaying({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
@@ -197,8 +242,9 @@ export function NowPlaying({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void
       <Backdrop url={art(song.thumbnailUrl, 120)} />
       <div className="now-drag" data-tauri-drag-region />
       <IconButton icon={CaretDown} label="Close Now Playing (Esc)" className="now-close glass" onClick={() => useUi.setState({ nowPlaying: false })} />
+      <PlayingFrom />
       <div className="now-song">
-        <Cover url={song.thumbnailUrl} size={460} under={120} />
+        <CoverGestures song={song} />
         <div className="now-heading">
           <div><Marquee text={song.title} className="now-title" /><button className="artist-link" title={`Go to ${song.artist}`} disabled={!song.artist || !fromYouTube(song)} onClick={() => void goToArtist(song.artist)}><Marquee text={[song.artist, song.album].filter(Boolean).join(" · ")} className="now-artist" /></button></div>
           <AddButton song={song} size={24} />
