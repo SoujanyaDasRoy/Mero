@@ -10,6 +10,9 @@ export interface Song {
   thumbnailUrl: string | null;
 }
 
+/** A newer Mero that is downloaded and waiting to be installed. */
+export interface UpdateReady { version: string; size: number; notes: string | null }
+
 export type ItemKind = "song" | "album" | "artist" | "playlist";
 
 /** One page of search results; `continuation` asks for the next (null on the last). */
@@ -231,8 +234,8 @@ export const api = {
   friendRemove: (id: number) => call<void>("friend_remove", { id }),
   friendProfile: (name: string | undefined, share: boolean | undefined) => call<void>("friend_profile", { name, share }),
   /** The version GitHub offers, if it is newer than this one. */
-  pendingUpdate: () => call<string | null>("pending_update"),
-  checkUpdate: () => call<string | null>("check_update"),
+  pendingUpdate: () => call<UpdateReady | null>("pending_update"),
+  checkUpdate: () => call<UpdateReady | null>("check_update"),
   installUpdate: () => call<void>("install_update"),
   listenAsk: (host: number) => call<void>("listen_ask", { host }),
   listenAllow: (follower: number) => call<void>("listen_allow", { follower }),

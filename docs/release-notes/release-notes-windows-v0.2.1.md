@@ -7,7 +7,8 @@
   Settings. Before, Mero made a new empty Mero ID by itself, so a PC and a phone ended up with two different ones and
   nothing moved between them.
 - **Updates download by themselves.** Mero looks for a newer version when it starts and every few hours, and downloads
-  it quietly. When it's ready you get "Mero X is ready" with an **Install** button. Nothing installs until you press it.
+  it quietly. When it's ready, a bar across the top shows the version and size with an **Update** button. Nothing
+  installs until you press it, and the X hides the bar until next time.
 - **Settings, Mero ID** has **Make a new Mero ID** for a PC that has none yet.
 
 ## If your PC already has its own empty Mero ID

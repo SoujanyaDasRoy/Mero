@@ -4,6 +4,7 @@
 
 use std::{sync::Mutex, time::Duration};
 
+use serde::Serialize;
 use tauri::{async_runtime, AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
@@ -11,22 +12,31 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 #[derive(Default)]
 pub struct Waiting(Mutex<Option<(Update, Vec<u8>)>>);
 
-fn version(app: &AppHandle) -> Option<String> {
-    app.state::<Waiting>().0.lock().unwrap().as_ref().map(|(u, _)| u.version.clone())
+/// What the window shows about the update that is ready.
+#[derive(Serialize, Clone)]
+pub struct Ready {
+    version: String,
+    /// Bytes downloaded.
+    size: usize,
+    notes: Option<String>,
 }
 
-/// Looks for a newer version and downloads it. The version that is ready, if any (also one found by an earlier look).
-async fn fetch(app: &AppHandle) -> Result<Option<String>, String> {
+fn ready(app: &AppHandle) -> Option<Ready> {
+    app.state::<Waiting>().0.lock().unwrap().as_ref().map(|(u, b)| Ready { version: u.version.clone(), size: b.len(), notes: u.body.clone() })
+}
+
+/// Looks for a newer version and downloads it. The update that is ready, if any (also one found by an earlier look).
+async fn fetch(app: &AppHandle) -> Result<Option<Ready>, String> {
     let found = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?;
-    let Some(update) = found else { return Ok(version(app)) };
-    if version(app).as_deref() == Some(update.version.as_str()) {
-        return Ok(version(app));
+    let Some(update) = found else { return Ok(ready(app)) };
+    if ready(app).is_some_and(|r| r.version == update.version) {
+        return Ok(ready(app));
     }
     let bytes = update.download(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
-    let ready = update.version.clone();
     *app.state::<Waiting>().0.lock().unwrap() = Some((update, bytes));
-    let _ = app.emit("update-ready", &ready);
-    Ok(Some(ready))
+    let now = ready(app);
+    let _ = app.emit("update-ready", &now);
+    Ok(now)
 }
 
 /// ponytail: every 6 hours is enough for a release that comes every few weeks; no backoff when offline, the next turn tries again.
@@ -44,19 +54,19 @@ pub fn start(app: AppHandle) {
 
 /// The version downloaded and waiting, if any: what Settings shows when it opens.
 #[tauri::command]
-pub fn pending_update(app: AppHandle) -> Option<String> {
-    version(&app)
+pub fn pending_update(app: AppHandle) -> Option<Ready> {
+    ready(&app)
 }
 
 /// "Check for updates": looks now, and downloads what it finds.
 #[tauri::command]
-pub async fn check_update(app: AppHandle) -> Result<Option<String>, String> {
+pub async fn check_update(app: AppHandle) -> Result<Option<Ready>, String> {
     fetch(&app).await
 }
 
 #[tauri::command]
 pub async fn install_update(app: AppHandle) -> Result<(), String> {
-    if version(&app).is_none() {
+    if ready(&app).is_none() {
         fetch(&app).await?;
     }
     let waiting = app.state::<Waiting>().0.lock().unwrap().take();

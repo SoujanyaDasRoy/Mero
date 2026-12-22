@@ -1,6 +1,6 @@
 // Settings and the Equalizer. What sync carries between devices (theme, accent, name) is kept as the phone keeps it.
-import { listen } from "@tauri-apps/api/event";
 import { motion } from "motion/react";
+import { megabytes, useReadyUpdate } from "./UpdateBar";
 import { Switch } from "radix-ui";
 import { OutputMenu } from "./OutputPicker";
 import { Infinity as InfinityIcon, SpeakerHigh, SpeakerHifi, HardDrives, Gauge, Waveform, Key, ClockCounterClockwise, FloppyDisk, DownloadSimple, CellTower, Moon, AppWindow, CaretRight, Code, Copy, Drop, FolderOpen, Info, LinkSimple, MusicNotes, MusicNotesPlus, Palette, ShieldCheck, Sliders, UserCircle, type Icon } from "@phosphor-icons/react";
@@ -49,12 +49,7 @@ export function Toggle({ label, on, disabled, set }: { label: string; on: boolea
 /** Looks for a newer Mero on GitHub, and installs it when asked. */
 function UpdateRow() {
   const [state, setState] = useState<"idle" | "checking" | "installing">("idle");
-  const [ready, setReady] = useState<string | null>(null);
-  useEffect(() => {
-    void api.pendingUpdate().then(setReady, () => {});
-    const heard = listen<string>("update-ready", (e) => setReady(e.payload));
-    return () => { void heard.then((off) => off()); };
-  }, []);
+  const [ready, setReady] = useReadyUpdate();
   const check = async () => {
     setState("checking");
     try { const v = await api.checkUpdate(); setReady(v); if (!v) toast("Mero is up to date"); }
@@ -66,7 +61,7 @@ function UpdateRow() {
     try { await api.installUpdate(); } catch { toast.error("The update didn't install. Try again."); setState("idle"); }
   };
   return (
-    <Row icon={ArrowsClockwise} title="Updates" detail={ready ? `Mero ${ready} is downloaded. Mero closes, updates and opens again.` : "Mero looks for updates by itself and downloads them"}>
+    <Row icon={ArrowsClockwise} title="Updates" detail={ready ? `Mero ${ready.version} (${megabytes(ready.size)}) is downloaded. Mero closes, updates and opens again.` : "Mero looks for updates by itself and downloads them"}>
       {ready
         ? <Button kind="primary" onClick={() => void install()} disabled={state === "installing"}>{state === "installing" ? "Installing…" : "Install and restart"}</Button>
         : <Button onClick={() => void check()} disabled={state === "checking"}>{state === "checking" ? "Checking…" : "Check for updates"}</Button>}
