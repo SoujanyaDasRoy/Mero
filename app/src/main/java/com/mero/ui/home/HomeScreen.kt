@@ -83,8 +83,8 @@ fun HomeScreen(
     onSongClick: (Song, List<Song>) -> Unit,
     displayName: String,
     recentlyPlayed: List<Song>,
-    updateAvailableVersion: String?,
-    onUpdateClick: () -> Unit,
+    /** A pull-down, on top of the feed reloading. */
+    onPull: () -> Unit = {},
     contentPadding: PaddingValues,
     /** "Made for you": one mix per artist this listener loves. */
     mixes: List<com.mero.data.MixSeed> = emptyList(),
@@ -220,20 +220,13 @@ fun HomeScreen(
                 onRefresh = {
                     pulled = true
                     onRetry()
+                    onPull()
                 },
             ) {
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
             ) {
-                // Nothing else tells anyone a new build exists, so the one
-                // place everybody opens has to.
-                item {
-                    androidx.compose.animation.AnimatedVisibility(updateAvailableVersion != null) {
-                        UpdateBanner(updateAvailableVersion.orEmpty(), onUpdateClick)
-                    }
-                }
-
                 item(key = "moods") { Box(Modifier.reveal("home-moods", 0)) { MoodPills(onMood) } }
 
                 if (friendsListening.isNotEmpty()) {
@@ -597,45 +590,6 @@ private fun ShelfTitle(title: String, subtitle: String? = null) {
                 Modifier.padding(top = 2.dp),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun UpdateBanner(version: String, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(scheme.primaryContainer)
-            .clickableScaled(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            Icons.Rounded.SystemUpdate,
-            null,
-            tint = scheme.onPrimaryContainer,
-            modifier = Modifier.size(20.dp),
-        )
-        Column(
-            Modifier
-                .weight(1f)
-                .padding(start = 12.dp),
-        ) {
-            Text(
-                "Mero $version is out",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = scheme.onPrimaryContainer,
-            )
-            Text(
-                "Tap to update",
-                fontSize = 12.sp,
-                color = scheme.onPrimaryContainer.copy(alpha = 0.8f),
             )
         }
     }

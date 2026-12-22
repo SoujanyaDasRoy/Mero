@@ -5,6 +5,7 @@ import { type FormEvent, type UIEvent, memo, useEffect, useLayoutEffect, useRef,
 import { type Lyrics, type Song, api } from "./api";
 import { Timeline, Transport } from "./Frame";
 import { attempt, newPlaylistWith, goToArtist, AddButton, Cover, Failed, Guard, IconButton, LikeButton, Marquee, SongMenuButton, SongRow } from "./parts";
+import { OutputButton } from "./OutputPicker";
 import { SleepButton } from "./SleepButton";
 import { art, currentLine, fromYouTube, playFrom, songLine, useLibrary, usePlaySource, usePlayer, usePosition, useQueue, useSettings, useUi } from "./state";
 
@@ -272,11 +273,12 @@ export function NowPlaying({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void
         <div className="now-heading">
           <div><Marquee text={song.title} className="now-title" /><button className="artist-link" title={`Go to ${song.artist}`} disabled={!song.artist || !fromYouTube(song)} onClick={() => void goToArtist(song.artist)}><Marquee text={songLine(song)} className="now-artist" /></button></div>
           <LikeButton song={song} size={24} />
+          <AddButton song={song} size={22} />
           <SongMenuButton song={song} />
         </div>
         <Timeline stacked />
         <Transport large />
-        <div className="now-extras"><AddButton song={song} size={22} /><SleepButton /></div>
+        <div className="now-extras"><SleepButton /><OutputButton /></div>
         {variant === "upnext" && <UpNextPeek all={() => setTab("queue")} />}
         {status === "failed" && <Failed message={error ?? "This song couldn't be played."} retry={() => void api.retry()} />}
       </div>

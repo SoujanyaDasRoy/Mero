@@ -7,6 +7,7 @@ import android.app.NotificationChannel
 import android.app.Notification
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -41,6 +42,8 @@ class UpdateRepository(
     private val context: Context,
     private val settings: SettingsStore,
 ) {
+
+    private var lastCheckAt = 0L
 
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state.asStateFlow()
@@ -94,7 +97,9 @@ class UpdateRepository(
             context.getSystemService(DownloadManager::class.java)?.getUriForDownloadedFile(id)
         }.getOrNull()
         if (uri == null || !canRead(uri)) {
-            forgetDownload()
+            // Still coming down (the app was closed mid-way): keep the record, download() picks it back up.
+            val manager = context.getSystemService(DownloadManager::class.java)
+            if (manager == null || poll(manager, id) !is Progress.Running) forgetDownload()
             return
         }
         _state.value = UpdateState.Downloaded(
@@ -134,6 +139,11 @@ class UpdateRepository(
      */
     suspend fun check(manual: Boolean = false) {
         if (_state.value is UpdateState.Downloading) return
+        // Mero checks every time it comes to the front, but not more than twice an hour: opening and closing it
+        // ten times is one question to GitHub, not ten.
+        if (!manual && System.currentTimeMillis() - lastCheckAt < CHECK_EVERY_MS) return
+        val before = _state.value
+        lastCheckAt = System.currentTimeMillis()
         _state.value = UpdateState.Checking
         val result = withContext(Dispatchers.IO) { runCatchingCancellable { fetchLatest() } }
         _state.value = result.fold(
@@ -147,7 +157,7 @@ class UpdateRepository(
                     isNewer(release.versionName, installedVersion) -> {
                         // Already on disk from a previous run? Offer that
                         // rather than fetching the same hundred megabytes.
-                        val held = _state.value as? UpdateState.Downloaded
+                        val held = before as? UpdateState.Downloaded
                         if (held != null && held.release.versionName == release.versionName) {
                             held.copy(release = release)
                         } else {
@@ -164,8 +174,24 @@ class UpdateRepository(
         )
     }
 
+    /** Wi-Fi (or any network the phone's owner is not paying per byte for). */
+    private fun onUnmetered(): Boolean =
+        context.getSystemService(ConnectivityManager::class.java)?.let { !it.isActiveNetworkMetered } == true
+
+    /**
+     * Fetches a new version on its own, but only over an unmetered connection: a hundred megabytes of
+     * someone's mobile data is not Mero's to spend. Does nothing unless [check] just found one waiting.
+     * When it lands, says so outside the app, so the only thing left for the person is to tap Install.
+     */
+    suspend fun fetchInBackground() {
+        val available = _state.value as? UpdateState.Available ?: return
+        if (!onUnmetered()) return
+        download(available.release, wifiOnly = true)
+        (_state.value as? UpdateState.Downloaded)?.let { announce(available.release, ready = true) }
+    }
+
     /** Hands the APK to Android's downloader, then polls it for progress. */
-    suspend fun download(release: Release) {
+    suspend fun download(release: Release, wifiOnly: Boolean = false) {
         val manager = context.getSystemService(DownloadManager::class.java)
         if (manager == null) {
             _state.value = UpdateState.Failed("No download manager on this device")
@@ -183,10 +209,16 @@ class UpdateRepository(
             .setTitle("Mero " + release.versionName)
             .setDescription("Downloading update")
             .setMimeType(APK_MIME)
+            .apply { if (wifiOnly) setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI) }
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
             .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
 
-        val id = runCatching { manager.enqueue(request) }.getOrElse {
+        // The app was closed while this very version was coming down: carry on with that one.
+        val earlier = settings.long(SettingsStore.UPDATE_DOWNLOAD_ID, -1L)
+        val resumable = earlier > 0 &&
+            settings.string(SettingsStore.UPDATE_FILE_VERSION, "") == release.versionName &&
+            withContext(Dispatchers.IO) { poll(manager, earlier) } is Progress.Running
+        val id = if (resumable) earlier else runCatching { manager.enqueue(request) }.getOrElse {
             _state.value = UpdateState.Failed(it.message ?: "Couldn't start the download")
             return
         }
@@ -256,8 +288,8 @@ class UpdateRepository(
      * month. Said once per version: a notification that returns every launch
      * is one people learn to swipe away without reading.
      */
-    private fun announce(release: Release) {
-        if (settings.string(SettingsStore.UPDATE_NOTIFIED_VERSION, "") == release.versionName) return
+    private fun announce(release: Release, ready: Boolean = false) {
+        if (!ready && settings.string(SettingsStore.UPDATE_NOTIFIED_VERSION, "") == release.versionName) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -287,18 +319,21 @@ class UpdateRepository(
             val headline = updateHeadline(release.notes)
             val notification = Notification.Builder(context, UPDATE_CHANNEL)
                 .setSmallIcon(com.mero.R.drawable.ic_stat_mero)
-                .setContentTitle("Mero " + release.versionName + " is here 🎉")
-                .setContentText(headline ?: "Tap to update. Your music and playlists stay as they are.")
+                .setContentTitle("Mero " + release.versionName + (if (ready) " is ready to install" else " is here 🎉"))
+                .setContentText(
+                    if (ready) "Already downloaded. Tap to install." else headline ?: "Tap to update. Your music and playlists stay as they are.",
+                )
                 .setStyle(
                     Notification.BigTextStyle().bigText(
                         (headline?.let { it + "\n\n" } ?: "") +
-                            "Tap Update to get it. Your music, playlists and downloads stay as they are.",
+                            (if (ready) "It downloaded on Wi-Fi. Tap Install, and your music, playlists and downloads stay as they are."
+                            else "Tap Update to get it. Your music, playlists and downloads stay as they are."),
                     ),
                 )
                 .addAction(
                     Notification.Action.Builder(
                         android.graphics.drawable.Icon.createWithResource(context, android.R.drawable.stat_sys_download),
-                        "Update",
+                        if (ready) "Install" else "Update",
                         open,
                     ).build(),
                 )
@@ -534,7 +569,9 @@ class UpdateCheckWorker(context: Context, params: androidx.work.WorkerParameters
     androidx.work.CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        (applicationContext as com.mero.MeroApplication).container.updateRepository.check()
+        val updates = (applicationContext as com.mero.MeroApplication).container.updateRepository
+        updates.check()
+        updates.fetchInBackground()
         return Result.success()
     }
 
@@ -556,6 +593,8 @@ class UpdateCheckWorker(context: Context, params: androidx.work.WorkerParameters
         }
     }
 }
+
+private const val CHECK_EVERY_MS = 30 * 60 * 1000L
 
 /** Set on the update notification's intent: open Settings at the update card. */
 const val EXTRA_OPEN_UPDATE = "com.mero.OPEN_UPDATE"

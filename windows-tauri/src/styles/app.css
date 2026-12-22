@@ -94,9 +94,20 @@ dialog footer { display: flex; justify-content: end; gap: 8px; }
 /* the glow stays still: a slow drift cost a quarter of a core in the graphics process */
 @keyframes drift { from { transform: scale(1.04) translate(0, 0); } to { transform: scale(1.16) translate(-2%, 1.5%); } }
 
-.frame { --left-w: 272px; --right-w: 320px; height: 100%; display: grid; grid-template: 68px minmax(0, 1fr) 90px / var(--left-w) minmax(0, 1fr) var(--right-w); gap: 12px; padding: 0 12px 12px; transition: grid-template-columns 320ms var(--ease); }
+.frame { --left-w: 272px; --right-w: 320px; height: calc(100% - var(--update-h, 0px)); display: grid; grid-template: 68px minmax(0, 1fr) 90px / var(--left-w) minmax(0, 1fr) var(--right-w); gap: 12px; padding: 0 12px 12px; transition: grid-template-columns 320ms var(--ease), padding 320ms var(--ease); }
+/* A newer Mero is downloaded: a bar across the top, and the window below it shrinks by its height. */
+.update-bar { height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 150px 0 18px; /* room for Windows' own minimise, maximise and close */ background: var(--surface-2); border-bottom: 1px solid var(--hairline); color: var(--text); }
+.update-bar > svg { flex: none; color: var(--text-2); }
+.update-what { flex: 1; min-width: 0; display: grid; line-height: 1.25; }
+.update-what b { font-size: 15px; font-weight: 600; }
+.update-what span { font-size: 12.5px; color: var(--text-2); }
+.update-go { height: 36px; padding: 0 18px; border-radius: 18px; background: var(--primary); color: var(--on-primary); font-weight: 600; font-size: 14px; transition: background 160ms, scale 120ms, opacity 160ms; }
+.update-go:hover:not(:disabled) { background: var(--primary-hover); }
+.update-go:active:not(:disabled) { scale: 0.97; }
+.update-go:disabled { opacity: 0.5; }
 .frame[data-left="rail"] { --left-w: 72px; }
-.frame[data-right="closed"] { grid-template-columns: var(--left-w) minmax(0, 1fr); }
+/* closed is a third column of no width (and no right padding to make up for its gap), so opening and closing animate like the left one */
+.frame[data-right="closed"] { --right-w: 0px; padding-right: 0; }
 .panel { min-height: 0; border: 1px solid var(--hairline); border-radius: var(--radius-group); background: var(--panel); box-shadow: var(--shadow-soft); }
 
 /* the top bar, copied from Safari's toolbar: soft pills of plain icons around one rounded field */
@@ -112,8 +123,8 @@ dialog footer { display: flex; justify-content: end; gap: 8px; }
 .tb-chevron { width: 26px; height: 34px; margin-left: -6px; display: grid; place-items: center; border-radius: 13px; color: var(--icon-2); }
 .tb-chevron:hover, .tb-chevron[data-state="open"] { background: var(--hover); color: var(--icon); }
 .mirror { transform: scaleX(-1); }
-.search-field { position: relative; height: 42px; display: flex; align-items: center; padding: 0 14px; border: 1px solid color-mix(in srgb, var(--text) 20%, transparent); border-radius: 21px; background: color-mix(in srgb, var(--text) 8%, var(--panel)); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16); color: var(--text-2); font-size: 14.5px; cursor: text; transition: border-color 140ms, box-shadow 180ms, background 140ms; }
-.search-field:hover { background: color-mix(in srgb, var(--text) 12%, var(--panel)); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.search-field { position: relative; height: 42px; display: flex; align-items: center; padding: 0 14px; border: 1px solid var(--hairline); border-radius: 21px; background: color-mix(in srgb, var(--text) 8%, var(--panel)); color: var(--text-2); font-size: 14.5px; cursor: text; transition: border-color 140ms, box-shadow 180ms, background 140ms; }
+.search-field:hover { background: color-mix(in srgb, var(--text) 12%, var(--panel)); }
 .search-field[data-on] { border-color: var(--accent); background: color-mix(in srgb, var(--text) 10%, var(--panel-solid, var(--panel))); }
 .search-field[data-on] { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 14%, transparent); }
 .search-field .mag { position: absolute; left: 18px; color: var(--icon); }
@@ -125,25 +136,28 @@ dialog footer { display: flex; justify-content: end; gap: 8px; }
 .hint-key { position: absolute; right: 90px; padding: 0; border: 0; background: none; box-shadow: none; font: inherit; font-size: 12px; letter-spacing: 0.02em; color: var(--text-2); opacity: 0.55; pointer-events: none; }
 .search-field .reload { position: absolute; right: 8px; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 16px; color: var(--icon-2); z-index: 1; }
 .search-field .reload:hover { background: var(--hover); color: var(--icon); }
-.search-field[data-open] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-.offers { position: absolute; z-index: 30; top: calc(100% - 1px); left: -1px; right: -1px; max-height: min(520px, calc(100vh - 160px)); overflow-y: auto; padding: 6px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--hairline)); border-top-color: var(--hairline); border-radius: 0 0 21px 21px; background: var(--panel-solid); box-shadow: var(--shadow); text-align: left; animation: arrive 120ms ease; }
-.offer { width: 100%; display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 12px; border-radius: 10px; color: var(--text); font-size: 14px; text-align: left; }
+/* the offers float under the field as a panel of their own, like the Music app's: a gap, soft corners, a frosted surface (it is short-lived, so the blur is allowed) */
+.offers { position: absolute; z-index: 30; top: calc(100% + 8px); left: 0; right: 0; max-height: min(520px, calc(100vh - 160px)); overflow-y: auto; padding: 8px; border: 1px solid var(--hairline); border-radius: 16px; background: color-mix(in srgb, var(--panel-solid) 86%, transparent); -webkit-backdrop-filter: blur(28px) saturate(1.5); backdrop-filter: blur(28px) saturate(1.5); box-shadow: 0 24px 60px rgb(0 0 0 / 38%), 0 2px 8px rgb(0 0 0 / 18%); text-align: left; scrollbar-width: thin; }
+.offer { width: 100%; display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 10px; border-radius: 8px; color: var(--text); font-size: 14px; text-align: left; }
 .offer svg { flex: none; color: var(--icon-2); }
-.offer[aria-selected="true"], .offer:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+/* the row under the pointer or the arrow keys is filled with the accent, as in the Music app */
+.offer[aria-selected="true"], .offer:hover { background: var(--accent); color: var(--on-accent); }
+.offer[aria-selected="true"] svg, .offer:hover svg, .offer[aria-selected="true"] span, .offer:hover span, .offer[aria-selected="true"] i, .offer:hover i { color: inherit; }
+.offer[aria-selected="true"] i, .offer:hover i { opacity: 0.75; }
 .offer span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .offer.song { height: 52px; }
 .offer.song span { display: grid; }
 .offer.song i { color: var(--text-2); font-size: 12px; }
 .offer.song .go { opacity: 0; }
-.offer.song[aria-selected="true"] .go { opacity: 1; color: var(--accent); }
+.offer.song[aria-selected="true"] .go { opacity: 1; }
 .offer span b { font-weight: 700; }
 .offer span { color: var(--text-2); }
 .offer.song span { color: var(--text); }
-.offers-foot { position: sticky; bottom: -6px; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 6px -6px -6px; padding: 10px 18px; border-top: 1px solid var(--hairline); background: var(--panel-solid); font-size: 12.5px; color: var(--text-2); }
-.offers-foot button { color: var(--text-2); } .offers-foot button:hover { color: var(--text); } .offers-foot b { color: var(--text); font-weight: 600; }
-.offers-foot span { opacity: 0.7; white-space: nowrap; }
+.offers-all { width: 100%; display: flex; align-items: center; gap: 12px; height: 38px; margin-top: 6px; padding: 0 10px; border-top: 1px solid var(--hairline); border-radius: 0 0 8px 8px; font-size: 13.5px; color: var(--text-2); text-align: left; }
+.offers-all b { color: var(--text); font-weight: 600; }
+.offers-all:hover { color: var(--text); background: var(--hover); }
 @media (prefers-reduced-motion: no-preference) { .offers { animation: offers-in 180ms var(--ease); transform-origin: top center; } @keyframes offers-in { from { opacity: 0; translate: 0 -6px; scale: 0.985; } } }
-.offers-title { padding: 10px 12px 4px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.offers-title { padding: 10px 10px 4px; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
 .offers.start { max-height: min(520px, calc(100vh - 160px)); }
 .offers-head { display: flex; align-items: center; justify-content: space-between; }
 .offers-head button { display: flex; align-items: center; gap: 4px; margin-right: 8px; font-size: 12px; color: var(--text-2); }
@@ -223,6 +237,7 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 
 /* right panel: now, up next, friends playing */
 .right-panel { display: flex; flex-direction: column; overflow: hidden; }
+.right-panel > * { min-width: 318px; }
 .panel-head { display: flex; align-items: center; padding: 14px 18px 6px; font-size: 15px; }
 .right-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 14px 16px; scrollbar-width: thin; }
 .now-card { display: grid; gap: 12px; }
@@ -291,7 +306,9 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .bar-center .transport { gap: 8px; }
 .bar-controls { display: flex; align-items: center; gap: 8px; }
 @container (width < 900px) { .bar-controls { gap: 4px; } .bar-right .bar-expand { display: none; } /* the cover opens Now Playing too */ }
-.bar-slot { flex: none; width: 38px; height: 38px; display: grid; place-items: center; }
+/* the song's own actions sit beside its name; the middle is the player only */
+.bar-actions { flex: none; display: flex; align-items: center; gap: 2px; }
+@container (width < 1000px) { .bar-actions .opt { display: none; } }
 .bar-center .play { width: 42px; height: 42px; box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 38%, transparent); }
 .bar-center .timeline { font-size: 12px; }
 .timeline { width: 100%; display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 10px; color: var(--text-2); font-variant-numeric: tabular-nums; }
@@ -305,8 +322,8 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 @container (width < 600px) { .volume { display: none; } }
 @container (width < 800px) { .player-bar { gap: 12px; } .player-bar > .bar-song { min-width: 120px; } .player-bar > .bar-center { flex-basis: 0; } .bar-right { gap: 0; } }
 /* a bar this narrow is a small window at 125% or 150% Windows scaling: first the extras go, then all but the three buttons that matter */
-@container (width < 700px) { .bar-controls > .bar-slot:first-child, .bar-controls > .bar-slot:last-child { display: none; } .bar-right > :not(:first-child) { display: none; } }
-@container (width < 560px) { .bar-controls > .bar-slot { display: none; } .bar-center .transport > :first-child, .bar-center .transport > :last-child { display: none; } .bar-center .transport { gap: 14px; } }
+@container (width < 700px) { .bar-right > :not(:first-child) { display: none; } }
+@container (width < 560px) { .bar-actions { display: none; } .bar-center .transport > :first-child, .bar-center .transport > :last-child { display: none; } .bar-center .transport { gap: 14px; } }
 
 /* --- Now Playing --- */
 
@@ -627,7 +644,7 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 /* --- narrower windows: the Now panel floats over the page, then the left panel folds to a rail --- */
 
 @media (width < 1200px) {
-  .frame[data-right="open"] { grid-template-columns: var(--left-w) minmax(0, 1fr); }
+  .frame[data-right="open"] { --right-w: 0px; padding-right: 0; }
   .right-panel { position: fixed; z-index: 6; top: 76px; right: 12px; bottom: 114px; width: 320px; background: var(--panel-solid); box-shadow: var(--shadow); }
 }
 @media (width < 920px) {
@@ -773,23 +790,10 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .ob-primary:hover:not(:disabled) { background: var(--primary-hover); }
 .ob-primary:active:not(:disabled) { scale: 0.98; }
 .ob-primary:disabled { opacity: 0.4; }
-.ob-form { width: 100%; display: grid; gap: 12px; text-align: left; }
-.ob-form label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: var(--text-2); }
-.ob-form input { width: 100%; height: 42px; padding: 0 14px; border: 1px solid var(--hairline); border-radius: 12px; background: var(--surface-2); color: var(--text); font-size: 15px; font-weight: 400; }
-.ob-form input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.ob-form small { font-size: 12px; font-weight: 400; color: var(--text-2); }
-.ob-form small[data-bad] { color: var(--error); }
-.ob-name { position: relative; display: block; }
-.ob-name i { position: absolute; left: 14px; top: 50%; translate: 0 -50%; font-style: normal; color: var(--text-2); }
-.ob-name input { padding-left: 30px; }
-.ob-form .secret { position: relative; display: block; }
-.ob-form .secret input { padding-right: 44px; }
-.ob-form .secret .icon-button { position: absolute; right: 4px; top: 3px; }
 .ob-error { color: var(--error); font-size: 13px; }
 .ob-links { display: flex; justify-content: space-between; }
 .ob-links button { font-size: 13px; color: var(--text-2); padding: 4px 2px; }
 .ob-links button:hover { color: var(--text); }
-.ob-code { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 8px 12px 16px; border: 1px solid var(--hairline); border-radius: 14px; background: var(--surface-2); font-size: 15px; word-break: break-all; text-align: left; }
 .ob-starts { width: 100%; display: grid; gap: 8px; margin-bottom: 6px; }
 .ob-starts button { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border: 1px solid var(--hairline); border-radius: 14px; background: var(--surface-1); text-align: left; transition: background 140ms; }
 .ob-starts button:hover { background: var(--surface-3); }
@@ -838,7 +842,7 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .marquee[data-run] { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 8px, #000 calc(100% - 28px), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 8px, #000 calc(100% - 28px), transparent 100%); }
 .now-heading > div { -webkit-mask-image: none; }
 @container (width < 300px) { .transport.large > :first-child, .transport.large > :last-child { display: none; } .transport.large { justify-content: center; gap: 16px; } }
-.now-extras { display: flex; align-items: center; justify-content: center; gap: 28px; margin-top: 10px; opacity: 0.8; transition: opacity 160ms; } .now-extras:hover, .now-extras:focus-within { opacity: 1; }
+.now-extras { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 10px; opacity: 0.8; transition: opacity 160ms; } .now-extras:hover, .now-extras:focus-within { opacity: 1; }
 
 /* Quiet: nobody is looking, or a game has the screen. Nothing moves and nothing is blurred; the music does not care. */
 :root[data-quiet] *, :root[data-quiet] *::before, :root[data-quiet] *::after { animation: none !important; transition: none !important; backdrop-filter: none !important; }

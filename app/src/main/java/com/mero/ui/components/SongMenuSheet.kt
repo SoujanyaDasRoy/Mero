@@ -1,5 +1,12 @@
 package com.mero.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -31,9 +38,11 @@ import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,19 +85,32 @@ fun SongMenuSheet(
     val scheme = MaterialTheme.colorScheme
     HideKeyboardWhen()
 
+    // The sheet slides up over a scrim that fades in, and goes the same way back: `close` plays the exit, and only
+    // then tells the caller, which is what takes the sheet off the screen.
+    val shown = remember { MutableTransitionState(false).apply { targetState = true } }
+    val close = { shown.targetState = false }
+    LaunchedEffect(shown.currentState, shown.targetState) { if (!shown.currentState && !shown.targetState) onClose() }
+
     // Scrim plus bottom alignment: a sheet that opens from the top of the
     // screen reads as a screen, not a menu, and leaves the list it belongs to
     // invisible behind it.
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.5f))
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-                onClick = onClose,
-            ),
-        contentAlignment = Alignment.BottomCenter,
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+    AnimatedVisibility(shown, enter = fadeIn(tween(180)), exit = fadeOut(tween(160))) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.5f))
+                .clickable(
+                    indication = null,
+                    interactionSource = remember { MutableInteractionSource() },
+                    onClick = { close() },
+                ),
+        )
+    }
+    AnimatedVisibility(
+        shown,
+        enter = slideInVertically(tween(260)) { it },
+        exit = slideOutVertically(tween(200)) { it },
     ) {
     Column(
         Modifier
@@ -133,37 +155,43 @@ fun SongMenuSheet(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            // Sharing is the thing people open this for most: one tap here, not the last of eight rows.
+            if (song.isYouTube) {
+                IconButton(onClick = { close(); onShare() }) {
+                    Icon(Icons.Rounded.Share, "Share", tint = scheme.primary)
+                }
+            }
         }
         HorizontalDivider(color = scheme.outlineVariant)
 
-        MenuRow(Icons.Rounded.PlaylistPlay, "Play next") { onClose(); onPlayNext() }
-        MenuRow(Icons.Rounded.LibraryAdd, "Add to queue") { onClose(); onAddToQueue() }
+        MenuRow(Icons.Rounded.PlaylistPlay, "Play next") { close(); onPlayNext() }
+        MenuRow(Icons.Rounded.LibraryAdd, "Add to queue") { close(); onAddToQueue() }
         MenuRow(Icons.Rounded.PlaylistAdd, "Add to playlist") { onAddToPlaylist() }
         onRemoveFromPlaylist?.let { remove ->
-            MenuRow(Icons.Rounded.RemoveCircleOutline, "Remove from this playlist") { onClose(); remove() }
+            MenuRow(Icons.Rounded.RemoveCircleOutline, "Remove from this playlist") { close(); remove() }
         }
         onNotInterested?.let { nope ->
-            MenuRow(Icons.Rounded.ThumbDown, "Not interested") { onClose(); nope() }
+            MenuRow(Icons.Rounded.ThumbDown, "Not interested") { close(); nope() }
         }
         MenuRow(
             if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
             if (liked) "Remove from liked" else "Add to liked",
-        ) { onClose(); onToggleLike() }
+        ) { close(); onToggleLike() }
         // A file already on the phone has nothing to download.
         if (!song.isOnDevice) {
             MenuRow(
                 if (downloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
                 if (downloaded) "Remove from device" else "Download to device",
-            ) { onClose(); onDownload() }
+            ) { close(); onDownload() }
         }
         // Radio, artist pages and share links are all YouTube's. A podcast
         // episode or a phone file offered them would fail quietly or share
         // a link to nothing.
         if (song.isYouTube) {
-            MenuRow(Icons.Rounded.Radio, "Start radio") { onClose(); onStartRadio() }
-            MenuRow(Icons.Rounded.Person, "Go to artist") { onClose(); onGoToArtist() }
-            MenuRow(Icons.Rounded.Share, "Share") { onClose(); onShare() }
+            MenuRow(Icons.Rounded.Radio, "Start radio") { close(); onStartRadio() }
+            MenuRow(Icons.Rounded.Person, "Go to artist") { close(); onGoToArtist() }
         }
+    }
     }
     }
 }

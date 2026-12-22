@@ -9,9 +9,10 @@ import { LeftPanel, RightPanel } from "./Panels";
 import { Home } from "./Home";
 import { Collection, Library, isLink, openGiven, openPasted } from "./Library";
 import { Backdrop, NowPlaying, type Tab } from "./NowPlaying";
+import { UpdateBar } from "./UpdateBar";
 import { Onboarding } from "./Onboarding";
 import { Guard, QuestionDialog, ScrollRoot } from "./parts";
-import { Settings } from "./Settings";
+import { Settings, accentKey } from "./Settings";
 import { Equalizer } from "./Equalizer";
 import { Friends } from "./Friends";
 import { Popups } from "./Popups";
@@ -54,7 +55,8 @@ function useShortcuts() {
 
 /** The theme and accent chosen in Settings (the phone's defaults until one is chosen); System follows Windows. */
 function useTheme() {
-  const { theme_mode: mode = "Dark", accent = "violet" } = useSettings();
+  const { theme_mode: mode = "Dark", accent: stored } = useSettings();
+  const accent = accentKey(stored);
   useEffect(() => {
     const dark = matchMedia("(prefers-color-scheme: dark)");
     const apply = () => Object.assign(document.documentElement.dataset, { theme: mode === "System" ? (dark.matches ? "dark" : "light") : mode.toLowerCase(), accent });
@@ -85,16 +87,6 @@ function useRememberScroll(el: HTMLElement | null, key: string) {
 }
 
 /** Nobody is looking (the window is hidden, or a game has the screen): the page stops animating, see the "quiet" rules in app.css. */
-/** Once, a little after start: say so if a newer Mero is out, with a button to install it. */
-function useUpdateNotice() {
-  useEffect(() => {
-    const t = setTimeout(() => void api.checkUpdate().then((v) => {
-      if (v) toast(`Mero ${v} is out`, { duration: 15000, action: { label: "Update", onClick: () => void api.installUpdate().catch(() => toast.error("The update didn't install. Try again in Settings.")) } });
-    }, () => {}), 20000);
-    return () => clearTimeout(t);
-  }, []);
-}
-
 function useQuiet() {
   useEffect(() => {
     let away = false;
@@ -149,12 +141,12 @@ export function App() {
   useTheme();
   useFloatingPanel();
   useQuiet();
-  useUpdateNotice();
   const pageKey = `${JSON.stringify({ ...route, tab: undefined, kind: undefined })}-${reload}`;
   useRememberScroll(scroller, pageKey);
   const covered = nowPlaying && hasSong;
   return (
     <>
+      <UpdateBar />
       <Ambient />
       <div className="frame" data-left={left ? "open" : "rail"} data-right={right ? "open" : "closed"} inert={covered}>
         <TopBar />
@@ -173,7 +165,7 @@ export function App() {
             <ScrollRoot value={scroller}><Guard><Page route={route} /></Guard></ScrollRoot>
           </motion.main>
         </AnimatePresence>
-        {right && !covered && <RightPanel />}
+        <AnimatePresence initial={false}>{right && !covered && <RightPanel key="right" />}</AnimatePresence>
         <PlayerBar showQueue={() => { setTab("queue"); useUi.setState({ nowPlaying: true }); }} />
       </div>
       {covered && <Guard><NowPlaying tab={tab} setTab={setTab} /></Guard>}

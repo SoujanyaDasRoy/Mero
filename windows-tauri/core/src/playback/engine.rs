@@ -85,6 +85,8 @@ struct Inner {
     origins: HashMap<String, Origin>,
     /// A song brought back from last time and where it was, until play is pressed.
     resume: Option<(String, Duration)>,
+    /// The speakers went away mid-song: it waits, at its place, for some to come back.
+    lost_output: bool,
     /// Counts the songs asked for: work for an older one sees it is out of date and stops.
     turn: u64,
     loading: Option<JoinHandle<()>>,
@@ -143,7 +145,7 @@ impl<S> Clone for Engine<S> {
 impl<S: AudioSource + 'static> Engine<S> {
     /// `on_change` is called after every change, on whatever thread made it and never while the player is held.
     pub fn new(cache: AudioCache<S>, library: Arc<Library>, runtime: Handle, on_change: impl Fn(Change) + Send + Sync + 'static) -> Self {
-        let inner = Inner { queue: Queue::default(), status: Status::Idle, error: None, output: None, eq: EqSettings::default(), sound: Sound::default(), volume: 1., speed: 1., device: None, recorder: Recorder::new(library.clone()), origins: HashMap::new(), resume: None, turn: 0, loading: None, warming: None, sleep: SleepTimer::default(), watching: None };
+        let inner = Inner { queue: Queue::default(), status: Status::Idle, error: None, output: None, eq: EqSettings::default(), sound: Sound::default(), volume: 1., speed: 1., device: None, recorder: Recorder::new(library.clone()), origins: HashMap::new(), resume: None, lost_output: false, turn: 0, loading: None, warming: None, sleep: SleepTimer::default(), watching: None };
         let episodes = Episodes::new(cache.beside("episodes"));
         Self(Arc::new(Shared { inner: Mutex::new(inner), library, cache, episodes, runtime, on_change: Box::new(on_change) }))
     }
@@ -366,6 +368,7 @@ impl<S: AudioSource + 'static> Engine<S> {
         if i.turn != turn {
             return; // another song was asked for meanwhile
         }
+        i.lost_output = false;
         let this = self.clone();
         let Some(song) = i.queue.current().cloned() else { return };
         let from = match i.resume.take() {
@@ -415,8 +418,12 @@ impl<S: AudioSource + 'static> Engine<S> {
                 self.advance(true);
             }
             OutputEvent::Lost => {
+                // keep the place, so playing again (by hand or by `recover_output`) carries on from it
+                let (at, current) = (i.position(), i.queue.current().map(|s| s.id.clone()));
                 i.close_song();
-                (i.status, i.error) = (Status::Failed, Some("The speakers went away. Connect some and try again.".into()));
+                i.resume = current.map(|id| (id, at));
+                i.lost_output = true;
+                (i.status, i.error) = (Status::Failed, Some("The speakers went away. Mero carries on when some are back, or pick others with Play on.".into()));
                 drop(i);
                 self.tell(&[Change::Player]);
             }
@@ -500,6 +507,17 @@ impl<S: AudioSource + 'static> Engine<S> {
         i.status = if on { Status::Playing } else { Status::Paused };
         drop(i);
         self.tell(&[Change::Player]);
+    }
+
+    /// Called now and then: if the music stopped for want of speakers and some are there again, carry on from the same place.
+    pub fn recover_output(&self) {
+        let waiting = {
+            let i = self.lock();
+            i.status == Status::Failed && i.lost_output
+        };
+        if waiting && super::output::current(None).is_some() {
+            self.play_current();
+        }
     }
 
     pub fn pause(&self) {

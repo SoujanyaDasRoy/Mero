@@ -1,5 +1,6 @@
 // Settings and the Equalizer. What sync carries between devices (theme, accent, name) is kept as the phone keeps it.
 import { motion } from "motion/react";
+import { megabytes, useReadyUpdate } from "./UpdateBar";
 import { Switch } from "radix-ui";
 import { OutputMenu } from "./OutputPicker";
 import { Infinity as InfinityIcon, SpeakerHigh, SpeakerHifi, HardDrives, Gauge, Waveform, Key, ClockCounterClockwise, FloppyDisk, DownloadSimple, CellTower, Moon, AppWindow, CaretRight, Code, Copy, Drop, FolderOpen, Info, LinkSimple, MusicNotes, MusicNotesPlus, Palette, ShieldCheck, Sliders, UserCircle, type Icon } from "@phosphor-icons/react";
@@ -15,6 +16,10 @@ import { Button, ask, attempt } from "./parts";
 import { useLibrary, type SettingsTab, go, songs, swap, useSettings } from "./state";
 
 /** Each accent as the dark theme shows it, for its swatch. */
+/** The phone stores an accent as its enum name ("Peach"); the stylesheet and ACCENTS key it in lowercase. Read either, write the phone's. */
+export const accentKey = (a?: string) => { const k = a?.toLowerCase(); return k && k in ACCENTS ? k : "violet"; }; // an unknown one never leaves the UI colourless
+export const accentName = (key: string) => key[0].toUpperCase() + key.slice(1);
+
 export const ACCENTS: Record<string, string> = { cherry: "#ff375f", glacier: "#7dbfcf", violet: "#c5a8ff", blue: "#a8c7fa", peach: "#ffb59d", green: "#a6d3a0", amber: "#fed703", rose: "#ffb1c8", teal: "#7fd8ca", lime: "#c6e77d", crimson: "#ffb3b0", sky: "#8cd8f0", orchid: "#edb4e8", sand: "#e2c39b" };
 
 /** One line in a settings card: an icon, the name and what it does, and the control on the right. */
@@ -48,10 +53,10 @@ export function Toggle({ label, on, disabled, set }: { label: string; on: boolea
 /** Looks for a newer Mero on GitHub, and installs it when asked. */
 function UpdateRow() {
   const [state, setState] = useState<"idle" | "checking" | "installing">("idle");
-  const [offer, setOffer] = useState<string | null>(null);
+  const [ready, setReady] = useReadyUpdate();
   const check = async () => {
     setState("checking");
-    try { const v = await api.checkUpdate(); setOffer(v); if (!v) toast("Mero is up to date"); }
+    try { const v = await api.checkUpdate(); setReady(v); if (!v) toast("Mero is up to date"); }
     catch { toast.error("Couldn't check for updates. Check your connection."); }
     setState("idle");
   };
@@ -60,8 +65,8 @@ function UpdateRow() {
     try { await api.installUpdate(); } catch { toast.error("The update didn't install. Try again."); setState("idle"); }
   };
   return (
-    <Row icon={ArrowsClockwise} title="Updates" detail={offer ? `Mero ${offer} is out. Mero closes, updates and opens again.` : "Mero updates from GitHub when you ask"}>
-      {offer
+    <Row icon={ArrowsClockwise} title="Updates" detail={ready ? `Mero ${ready.version} (${megabytes(ready.size)}) is downloaded. Mero closes, updates and opens again.` : "Mero looks for updates by itself and downloads them"}>
+      {ready
         ? <Button kind="primary" onClick={() => void install()} disabled={state === "installing"}>{state === "installing" ? "Installing…" : "Install and restart"}</Button>
         : <Button onClick={() => void check()} disabled={state === "checking"}>{state === "checking" ? "Checking…" : "Check for updates"}</Button>}
     </Row>
@@ -76,7 +81,7 @@ const SOURCE = "https://github.com/SoujanyaDasRoy/Mero";
 export function Settings({ tab = "look" }: { tab?: SettingsTab }) {
   const s = useSettings();
   const theme = s.theme_mode ?? "Dark";
-  const accent = s.accent ?? "violet";
+  const accent = accentKey(s.accent);
   return (
     <div className="settings">
       <header className="page-head"><h1>Settings</h1></header>
@@ -98,7 +103,7 @@ export function Settings({ tab = "look" }: { tab?: SettingsTab }) {
             <span className="row-icon"><Drop size={18} /></span>
             <div><b>Accent colour</b><i>Synced with your phone when you sign in</i></div>
             <div className="swatches" role="radiogroup" aria-label="Accent colour">
-              {Object.entries(ACCENTS).map(([a, colour]) => <button key={a} role="radio" aria-checked={accent === a} aria-label={a} title={a[0].toUpperCase() + a.slice(1)} className="swatch" style={{ "--swatch": colour } as CSSProperties} onClick={() => setting("accent", a)} />)}
+              {Object.entries(ACCENTS).map(([a, colour]) => <button key={a} role="radio" aria-checked={accent === a} aria-label={a} title={a[0].toUpperCase() + a.slice(1)} className="swatch" style={{ "--swatch": colour } as CSSProperties} onClick={() => setting("accent", accentName(a))} />)}
             </div>
           </div>
           <Row icon={AppWindow} title="Now Playing layout" detail={{ classic: "Square cover, controls below", immersive: "The cover fills the left side", upnext: "What is coming, under the controls" }[s.player_variant ?? "classic"]}>

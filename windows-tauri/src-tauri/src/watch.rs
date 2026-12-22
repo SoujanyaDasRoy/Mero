@@ -53,6 +53,7 @@ fn run(app: AppHandle) {
             copied = Some(Instant::now());
             crate::backup::keep_copy(&mero);
         }
+        mero.player.recover_output(); // the speakers went away and are back: carry on from the same place
         let status = mero.player.state().status;
         let playing = matches!(status, Status::Playing | Status::Loading);
 

@@ -1,71 +1,20 @@
-// The first run: what Mero is, then a Mero ID (a name friends can find, and a library that follows you), then where to start.
-// Shown once, only while there is no Mero ID on this PC; every step can be left for later.
-import { ArrowRight, Check, Copy, Eye, EyeSlash, MagnifyingGlass, Playlist } from "@phosphor-icons/react";
+// The first run: bring the phone's library over by scanning a code, or skip it, then where to start.
+// Shown once, only while there is no Mero ID on this PC. Mero never makes an ID by itself: this PC joins the phone's, or stays
+// local until the person turns sync on in Settings.
+import { ArrowRight, MagnifyingGlass, Playlist } from "@phosphor-icons/react";
+import { listen } from "@tauri-apps/api/event";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
+import { toast } from "sonner";
 import { type IdStatus } from "./Account";
-import { api } from "./api";
+import { api, why } from "./api";
 import tile from "./assets/mero_tile.png";
 import { importPlaylist } from "./Library";
-import { attempt } from "./parts";
 import { go, useUi } from "./state";
 
 const DONE = "mero.onboarded";
-/** The phone's rule, and the share site's: 3 to 20 lower-case letters, numbers, dots or underscores. */
-const VALID = /^[a-z0-9._]{3,20}$/;
 
-type Step = "welcome" | "id" | "code" | "start";
-
-function Secret({ label, value, set, autoComplete }: { label: string; value: string; set: (v: string) => void; autoComplete: string }) {
-  const [shown, setShown] = useState(false);
-  return (
-    <label>{label}
-      <span className="secret">
-        <input type={shown ? "text" : "password"} value={value} onChange={(e) => set(e.currentTarget.value)} autoComplete={autoComplete} />
-        <button type="button" className="icon-button" aria-label={shown ? "Hide password" : "Show password"} onClick={() => setShown(!shown)}>{shown ? <EyeSlash size={18} /> : <Eye size={18} />}</button>
-      </span>
-    </label>
-  );
-}
-
-function MakeId({ allowed, made, skip, haveOne }: { allowed: boolean; made: () => void; skip: () => void; haveOne: () => void }) {
-  const [name, setName] = useState("");
-  const [pin, setPin] = useState("");
-  const [again, setAgain] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [working, setWorking] = useState(false);
-  const shape = name === "" ? null : VALID.test(name);
-  const ready = allowed && shape === true && pin.length >= 8 && pin === again && !working;
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setWorking(true);
-    setError(null);
-    try {
-      await api.idTurnOn();
-      await api.idSetCredentials(name, pin);
-      made();
-    } catch (x) { setError(typeof x === "string" ? x : "Couldn't make your Mero ID. Check your connection and try again."); }
-    setWorking(false);
-  };
-  return (
-    <form className="ob-form" onSubmit={(e) => void submit(e)}>
-      <label>Username
-        <span className="ob-name"><i>@</i><input value={name} onChange={(e) => setName(e.currentTarget.value.toLowerCase().replace(/\s/g, ""))} maxLength={20} spellCheck={false} autoFocus autoComplete="username" placeholder="yourname" /></span>
-        <small data-bad={shape === false || undefined}>{shape === false ? "3 to 20 letters, numbers, dots or underscores." : "Friends find you by this. It has to be one nobody else has."}</small>
-      </label>
-      <Secret label="Password" value={pin} set={setPin} autoComplete="new-password" />
-      <Secret label="Password again" value={again} set={setAgain} autoComplete="new-password" />
-      <small data-bad={(again !== "" && pin !== again) || (pin !== "" && pin.length < 8) || undefined}>{again !== "" && pin !== again ? "The two passwords don't match." : "8 or more characters."}</small>
-      {!allowed && <p className="ob-error">Sync is off in this test copy of Mero.</p>}
-      {error && <p className="ob-error" role="alert">{error}</p>}
-      <button className="ob-primary" disabled={!ready}>{working ? "Making it…" : "Make my Mero ID"}<ArrowRight size={18} weight="bold" /></button>
-      <div className="ob-links">
-        <button type="button" onClick={haveOne}>I already have one</button>
-        <button type="button" onClick={skip}>Not now</button>
-      </div>
-    </form>
-  );
-}
+type Step = "phone" | "start";
 
 function Frame({ title, lead, children }: { title: string; lead: string; children: ReactNode }) {
   const still = useReducedMotion();
@@ -78,19 +27,45 @@ function Frame({ title, lead, children }: { title: string; lead: string; childre
   );
 }
 
+/** The phone's QR and code; the phone approves, and this PC is in its Mero ID. */
+function PhoneStep({ done, skip }: { done: () => void; skip: () => void }) {
+  const [shown, setShown] = useState<Awaited<ReturnType<typeof api.idPhoneLogin>> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.idPhoneLogin().then(setShown, (e) => setError(why(e)));
+    const heard = listen<boolean | string>("phone-login", (e) => {
+      if (e.payload === true) { toast("Logged in. Your library is coming over."); done(); }
+      else setError(e.payload === false ? "The code ran out of time. Close this and try again from Settings." : String(e.payload));
+    });
+    return () => { void heard.then((stop) => stop()); void api.idPhoneLoginCancel(); };
+  }, []);
+  return (
+    <Frame title="Bring your library from your phone" lead="Scan this with your phone's camera. Your likes and playlists come over, and stay the same on both.">
+      {error ? <p className="ob-error" role="alert">{error}</p>
+        : !shown ? <p className="hint">Getting a code…</p>
+        : <div className="phone-login">
+          <img src={`data:image/svg+xml;utf8,${encodeURIComponent(shown.qr)}`} alt="QR code to scan with your phone" width={200} height={200} />
+          <ol>
+            <li>Scan it. Mero opens on your phone and asks you to approve.</li>
+            <li>Or in Mero on your phone: Settings, Mero ID, <b>Approve a login</b>, then type <b className="mono">{shown.code}</b>. Your phone shows <b className="mono">{shown.check}</b>.</li>
+          </ol>
+        </div>}
+      <div className="ob-links"><button type="button" onClick={skip}>Not now</button></div>
+    </Frame>
+  );
+}
+
 export function Onboarding() {
   const [status, setStatus] = useState<IdStatus | null>(null);
-  const [step, setStep] = useState<Step>("welcome");
-  const [code, setCode] = useState<string | null>(null);
+  const [step, setStep] = useState<Step>("phone");
   const [shown, setShown] = useState(false);
   useEffect(() => {
     if (localStorage.getItem(DONE)) return;
     void api.idStatus().then((s) => {
-      if (s.state === "never") { setStatus(s); setShown(true); } else localStorage.setItem(DONE, "1");
+      if (s.state === "never") { setStatus(s); setStep(s.allowed ? "phone" : "start"); setShown(true); } else localStorage.setItem(DONE, "1");
     }, () => undefined);
   }, []);
   const close = () => { localStorage.setItem(DONE, "1"); setShown(false); };
-  const order: Step[] = ["welcome", "id", "code", "start"];
   if (!shown || !status) return null;
   return (
     <div className="onboarding" role="dialog" aria-modal="true" aria-label="Welcome to Mero">
@@ -98,27 +73,7 @@ export function Onboarding() {
       <div className="ob-card">
         <img src={tile} alt="" className="ob-logo" draggable={false} />
         <AnimatePresence mode="wait">
-          {step === "welcome" && (
-            <Frame key="welcome" title="Welcome to Mero" lead="Free music with no ads. Search for anything, play it, and keep what you love.">
-              <button className="ob-primary" autoFocus onClick={() => setStep("id")}>Get started<ArrowRight size={18} weight="bold" /></button>
-            </Frame>
-          )}
-          {step === "id" && (
-            <Frame key="id" title="Make your Mero ID" lead="It keeps your likes and playlists safe, the same on your phone and this PC, and lets friends find you and listen along.">
-              <MakeId
-                allowed={status.allowed}
-                made={() => void api.idRecoveryCode().then((c) => { setCode(c); setStep(c ? "code" : "start"); }, () => setStep("start"))}
-                skip={() => setStep("start")}
-                haveOne={() => { close(); go({ page: "settings", tab: "meroid" }); }}
-              />
-            </Frame>
-          )}
-          {step === "code" && code && (
-            <Frame key="code" title="Keep this code" lead="If you ever forget your password, this gets you back in. Anyone who has it can open your library, so keep it private.">
-              <div className="ob-code"><span className="mono selectable">{code}</span><button type="button" className="icon-button" aria-label="Copy the recovery code" onClick={() => void attempt(navigator.clipboard.writeText(code), "Recovery code copied")}><Copy size={18} /></button></div>
-              <button className="ob-primary" onClick={() => setStep("start")}>I've saved it<Check size={18} weight="bold" /></button>
-            </Frame>
-          )}
+          {step === "phone" && <PhoneStep key="phone" done={close} skip={() => setStep("start")} />}
           {step === "start" && (
             <Frame key="start" title="Where to start" lead="Your music is on YouTube Music; nothing to download.">
               <div className="ob-starts">
@@ -126,10 +81,10 @@ export function Onboarding() {
                 <button onClick={() => { close(); void importPlaylist(); }}><Playlist size={20} /><span><b>Bring a playlist</b><i>From Spotify or YouTube</i></span></button>
               </div>
               <button className="ob-primary" onClick={close}>Start listening<ArrowRight size={18} weight="bold" /></button>
+              <div className="ob-links"><button type="button" onClick={() => { close(); go({ page: "settings", tab: "meroid" }); }}>Log in to a Mero ID later</button></div>
             </Frame>
           )}
         </AnimatePresence>
-        <div className="ob-dots" aria-hidden>{order.map((s) => <span key={s} data-on={s === step || undefined} />)}</div>
       </div>
     </div>
   );

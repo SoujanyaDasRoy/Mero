@@ -52,8 +52,8 @@ async fn run(app: &AppHandle) {
         return;
     }
     let _ = app.emit("sync", ());
-    let made = sync.id.store.state() == SyncState::Never;
-    let result = if made || sync.id.account().is_some() { sync.id.ensure_and_sync().await } else { Ok(()) };
+    // a PC with no Mero ID stays without one until the person logs in to the phone's or makes one
+    let result = sync.id.sync_if_signed_in().await;
     sync.running.store(false, std::sync::atomic::Ordering::SeqCst);
     let _ = result;
     // group playlists (also those another device of this Mero ID just brought along) catch up with their friends

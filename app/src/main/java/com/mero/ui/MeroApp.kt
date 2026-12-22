@@ -71,6 +71,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.mero.ui.components.barRelease
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Column
@@ -437,7 +439,16 @@ private fun MeroContent(
     val updateState by updates.state.collectAsStateWithLifecycle()
     // One quiet check per cold start. It says nothing unless there is
     // something to say — see UpdateRepository.check.
-    LaunchedEffect(Unit) { updates.check() }
+    // Every time Mero comes to the front (the first time included); the repository spaces repeats out.
+    val updateScope = rememberCoroutineScope()
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        updateScope.launch {
+            updates.check()
+            updates.fetchInBackground()
+        }
+    }
+    // The bar across the top is put off per version: a newer one brings it back.
+    var putOff by rememberSaveable { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) { onDispose { connection.release() } }
 
@@ -1246,7 +1257,7 @@ private fun MeroContent(
     var incomingGroup by remember { mutableStateOf<Pair<String, com.mero.data.GroupPreview>?>(null) }
     var incomingLogin by remember { mutableStateOf<com.mero.data.LoginLink?>(null) }
     var showMeroIdNotice by remember { mutableStateOf(false) }
-    // The update makes the Mero ID in the background; tell the person once, when it exists.
+    // A phone that made its Mero ID by itself (1.16) is told once; one that has none is asked instead (MeroIdOffer).
     LaunchedEffect(Unit) {
         val store = container.meroIdStore
         repeat(30) {
@@ -1278,6 +1289,7 @@ private fun MeroContent(
             },
         )
     }
+    com.mero.ui.settings.MeroIdOffer()
     incomingLogin?.let { link ->
         com.mero.ui.settings.ApproveLoginDialog(link.code, link.publicKey, onDone = { incomingLogin = null })
     }
@@ -1700,11 +1712,31 @@ private fun MeroContent(
         ) { _ ->
 
             Box(Modifier.fillMaxSize()) {
+                val barRelease = updateState.barRelease()?.takeIf { it.versionName != putOff }
+                androidx.compose.animation.AnimatedVisibility(
+                    barRelease != null,
+                    Modifier.align(Alignment.TopCenter),
+                    enter = androidx.compose.animation.expandVertically(),
+                    exit = androidx.compose.animation.shrinkVertically(),
+                ) {
+                    com.mero.ui.components.UpdateBar(
+                        state = updateState,
+                        onDownload = {
+                            (updateState as? UpdateState.Available)?.let { scope.launch { updates.download(it.release) } }
+                        },
+                        onInstall = { (updateState as? UpdateState.Downloaded)?.let { updates.install(it.uri) } },
+                        onDismiss = { putOff = barRelease?.versionName },
+                    )
+                }
                 NavHost(
                     navController = navController,
                     startDestination = Home,
                     modifier = Modifier
-                        .fillMaxSize(),
+                        .fillMaxSize()
+                        .padding(top = androidx.compose.animation.core.animateDpAsState(
+                            if (barRelease != null) com.mero.ui.components.UPDATE_BAR_HEIGHT else 0.dp,
+                            label = "update-bar",
+                        ).value),
                     enterTransition = {
                         androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(com.mero.ui.components.Motion.Page)) +
                             androidx.compose.animation.slideInVertically(
@@ -1789,14 +1821,23 @@ private fun MeroContent(
                             loading = homeLoading,
                             error = homeError,
                             onRetry = { loadHome() },
+                            // Pulling down is a deliberate "what's new": it looks for a new Mero too, and says so if there is one.
+                            onPull = {
+                                scope.launch {
+                                    updates.check(manual = true)
+                                    when (val u = updates.state.value) {
+                                        is UpdateState.Available -> say("Mero " + u.release.versionName + " is out")
+                                        is UpdateState.Downloaded -> say("Mero " + u.release.versionName + " is ready to install")
+                                        else -> Unit
+                                    }
+                                    updates.fetchInBackground()
+                                }
+                            },
                             onLoadMore = { loadMoreHome() },
                             loadingMore = homeLoadingMore,
                             onSongClick = { song, context -> playFrom(song, context, "Home") },
                             displayName = displayName,
                             recentlyPlayed = recentlyPlayed,
-                            updateAvailableVersion = (updateState as? UpdateState.Available)
-                                ?.release?.versionName,
-                            onUpdateClick = { openFrom(SettingsRoute) },
                             contentPadding = contentPadding,
                             customLogo = customLogo,
                         )
@@ -3077,6 +3118,7 @@ private fun MeroContent(
                             },
                             onSleepTimer = { overlay = "sleep" },
                             onMore = { menuSong = song },
+                            onAddToPlaylist = { addingToPlaylist = song },
                             onOutput = { com.mero.playback.openOutputSwitcher(context) },
                         ),
                     )
