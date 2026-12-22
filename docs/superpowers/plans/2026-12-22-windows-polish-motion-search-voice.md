@@ -130,38 +130,19 @@ compiled but has not been tried against a real full-screen game. 0.6 (audio buff
   Done: already on Home: Made for you (daily mixes and artist mixes), On repeat, More like, Top picks, Rediscover, Moods. "New releases from your most played artists" is not built: it needs a new network call per artist.
 - [x] Playlist results show the owner and song count and open without saving.
 
-## 4. Voice search (the owner decides: Whisper yes or no)
-  Done: the result rows already carry "owner · N songs" from the search response (checked live: "YouTube Music · 87 songs"); they open on their page without saving.
+## 4. Voice search: removed for now (2026-12-22, the owner's call)
 
-Now: Windows' own recognizer, then the words are snapped to an artist when they are a slip away from one (done). It is free and
-instant, but built for sentences, mishears names, and does poorly on Hindi and mixed titles.
+The microphone button, the Windows-recogniser path (`voice.rs`) and the artist snap are gone, and Whisper was never merged.
+What was learned, for when it comes back:
 
-### Option A (recommended): Whisper on this PC, downloaded once, used only while listening
-
-Nothing is bundled, so the installer stays at its budget. Needs the owner's explicit yes before anything is downloaded.
-
-- **Model:** `ggml-base-q5_1.bin`, about 60 MB, from the whisper.cpp model repository on Hugging Face (multilingual, so Hindi and
-  English with automatic language choice). Smaller: tiny q5_1 about 31 MB (worse with names). Larger: small q5_1 about 190 MB
-  (best, slower). One setting, "Voice model: Small / Better / Best", download shown with progress and a cancel, hash checked,
-  stored under `MERO_DATA/models`, removable from Settings with one click.
-- **Engine:** whisper.cpp through the `whisper-rs` crate, CPU only (never the GPU, so a game never loses frames to it),
-  4 bit-quantised weights, 2 threads, thread priority below normal.
-- **Only while listening:** the model is loaded when the microphone is tapped (about 0.3 s from the disk cache) and dropped
-  about 5 s after the answer, so the steady memory cost is zero. While it is loaded: about 150 MB for base.
-- **Listening:** `cpal` input at 16 kHz mono, an energy gate to end the phrase (about 1.2 s of quiet), at most 12 s. The live
-  words still come from Windows' recognizer while speaking (they appear as you talk); Whisper's answer replaces them when you stop.
-- **Names:** Whisper's `initial_prompt` is set to the person's own artists and the last searches, which is what makes it hear
-  "Arijit Singh" and not "a rigid sing". The result is then snapped to the catalogue as above.
-- **Polite:** refused while a full-screen game is in front (0.5); falls back to Windows' recognizer, which is quiet. Never runs
-  on battery saver.
-- **Tests:** the energy gate and the prompt builder are pure and get tests; the model runs once against a recorded
-  phrase fixture (a 3 s WAV committed under `core/tests/fixtures`, about 100 KB) behind `MERO_WHISPER=1` like the audio tests.
-- **Cost if wrong:** the build needs CMake and a C++ toolchain on the build machine; the binary grows about 3 MB.
-
-### Option B: no download
-
-Windows' recognizer plus the artist snap and the person's artists as a phrase list. Free, but it will keep mishearing less
-common names and Hindi.
+- Whisper "small" q5_1 (190 MB, SHA-1 6fe57ddc...) through `whisper-rs` 0.16 (CPU only) heard a synthesised "Instant Crush by
+  Daft Punk" correctly with the artist as `initial_prompt`; 3 s of sound took about 5 s in a debug build including the model load.
+- Building `whisper-rs-sys` needs CMake and LLVM's `libclang`; LLVM was installed with winget for it and its uninstall needs an
+  administrator (exit 1603), so it may still be on this PC.
+- The first real-microphone test captured nothing the owner said. Cause not found before the work was withdrawn: suspects are the
+  loudness gate (a fixed 0.01 floor against a quiet microphone) and the f32 input stream on a device whose native format is not f32.
+  Check the level with a microphone meter before writing a recogniser: it needs seeing the numbers, not the transcript.
+- Indian languages: Whisper has no Odia and nothing handles Sambalpuri; Bengali and Hindi are in it. IndicConformer was not researched.
 
 ## 5. Order of work
 

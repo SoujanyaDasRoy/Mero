@@ -2521,7 +2521,6 @@ dependencies = [
  "tokio",
  "webview2-com",
  "windows",
- "windows-future",
 ]
 
 [[package]]

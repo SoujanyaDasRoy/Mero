@@ -1,20 +1,11 @@
-import { ArrowClockwise, MagnifyingGlass, Microphone, Play } from "@phosphor-icons/react";
-import * as events from "@tauri-apps/api/event";
+import { ArrowClockwise, MagnifyingGlass, Play } from "@phosphor-icons/react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
 import { type SearchItem, api } from "./api";
-import { distance, plain } from "./Browse";
 import { isLink, openPasted } from "./Library";
 import { Cover, attempt } from "./parts";
 import { StartPage, recentResults, remember } from "./StartPage";
 import { openItem } from "./Home";
 import { go, kept, playFrom, refreshLibrary, useUi } from "./state";
-
-// what Windows' speech recognition reports, as advice (see voice.rs)
-const VOICE_TROUBLE: Record<string, string> = {
-  silence: "Didn't hear anything. Tap the microphone and say the song or artist.",
-  mic: "Mero can't use the microphone. In Windows Settings, Privacy & security, Microphone, let desktop apps use it.",
-};
 
 /** An offer as the search engine finished it: what was typed stays quiet, what it adds is bold. */
 function Completion({ typed, offer }: { typed: string; offer: string }) {
@@ -36,7 +27,6 @@ export function SearchBox() {
   const [songs, setSongs] = useState<SearchItem[]>([]);
   const [at, setAt] = useState(-1);
   const input = useRef<HTMLInputElement>(null);
-  const [listening, setListening] = useState(false);
   const text = words.trim();
 
   // Ctrl+K and the page's own go() turn `searching` on and off; the field follows
@@ -61,36 +51,8 @@ export function SearchBox() {
   const show = (what: string) => { finish(); go({ page: "search", query: what }); };
   const play = (item: SearchItem) => { finish(); remember(item); if (item.song) void attempt(playFrom("Search", [item.song], 0)); else openItem(item, [item], "Search"); };
 
-  /** Speech recognition mishears names; if the words are a slip away from an artist, search for the artist. */
-  const snap = async (said: string) => {
-    try {
-      const q = plain(said);
-      const hit = (await api.search(said, "artist")).find((i) => i.kind === "artist" && distance(q, plain(i.title)) <= Math.floor(q.length / 4));
-      return hit?.title ?? said;
-    } catch { return said; }
-  };
-
-  /** Tap to speak, tap again (or stop talking) to search for what was heard. */
-  const listen = async () => {
-    if (listening) return void api.stopListening();
-    setListening(true); setWords(""); useUi.setState({ searching: true });
-    const heard = await events.listen<string>("voice-heard", (e) => setWords(e.payload));
-    try {
-      const said = await api.listen();
-      setWords(said);
-      show(await snap(said));
-    } catch (e) {
-      const why = String(e);
-      finish();
-      if (why === "privacy") toast.error("Turn on Online speech recognition in Windows to search by voice.", { action: { label: "Open settings", onClick: () => void api.openSpeechSettings() } });
-      else toast.error(VOICE_TROUBLE[why] ?? why);
-    } finally {
-      heard(); setListening(false);
-    }
-  };
-
   const keys = (e: KeyboardEvent) => {
-    if (e.key === "Escape") { e.stopPropagation(); if (listening) void api.stopListening(); return finish(); }
+    if (e.key === "Escape") { e.stopPropagation(); return finish(); }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       return setAt((a) => Math.min(entries.length - 1, Math.max(-1, a + (e.key === "ArrowDown" ? 1 : -1))));
@@ -104,19 +66,15 @@ export function SearchBox() {
     show(text);
   };
 
-  const open = searching && !listening;
+  const open = searching;
   return (
-    <div className="search-field" data-open={open || undefined} data-on={searching || undefined} data-listening={listening || undefined} onKeyDown={keys}
+    <div className="search-field" data-open={open || undefined} data-on={searching || undefined} onKeyDown={keys}
       // focus may move to the offers (Tab) without closing them
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) useUi.setState({ searching: false }); }}>
       <MagnifyingGlass size={17} className="mag" />
-      <input ref={input} aria-label="Search songs, artists, albums" placeholder={listening ? "Listening…" : searching ? "Search songs, artists, albums, or paste a YouTube link" : "Search songs, artists, albums"}
+      <input ref={input} aria-label="Search songs, artists, albums" placeholder={searching ? "Search songs, artists, albums, or paste a YouTube link" : "Search songs, artists, albums"}
         value={words} onChange={(e) => setWords(e.currentTarget.value)} onFocus={() => useUi.setState({ searching: true })} spellCheck={false} autoComplete="off" />
       {!searching && <kbd className="hint-key" aria-hidden>Ctrl K</kbd>}
-      <button className="mic" aria-label={listening ? "Stop listening" : "Search by voice"} title={listening ? "Stop listening" : "Search by voice"}
-        onMouseDown={(e) => e.preventDefault()} onClick={() => void listen()}>
-        <Microphone size={17} weight={listening ? "fill" : "regular"} />
-      </button>
       {!searching && (
         <button className="reload" aria-label="Reload this page" title="Reload this page" onClick={() => { kept.clear(); void refreshLibrary(); useUi.setState((u) => ({ reload: u.reload + 1 })); }}>
           <ArrowClockwise size={17} />

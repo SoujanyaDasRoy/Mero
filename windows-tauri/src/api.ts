@@ -160,9 +160,6 @@ export const api = {
   eqSpectrum: () => call<number[]>("eq_spectrum"),
 
   search: (query: string, kind: ItemKind) => call<SearchItem[]>("search", { query, kind }),
-  listen: () => call<string>("listen"),
-  stopListening: () => call<void>("stop_listening"),
-  openSpeechSettings: () => call<void>("open_speech_settings"),
   searchPage: (query: string, kind: ItemKind, continuation: string | null) => call<SearchPage>("search_page", { query, kind, continuation }),
   podcastSearch: (term: string) => call<Show[]>("podcast_search", { term }),
   podcastEpisodes: (feed: string) => call<EpisodeRow[]>("podcast_episodes", { feed }),

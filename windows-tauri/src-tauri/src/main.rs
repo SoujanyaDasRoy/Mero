@@ -11,7 +11,6 @@ mod quiet;
 mod share;
 mod social;
 mod sync;
-mod voice;
 mod backup;
 mod spotify;
 mod sound;
@@ -155,9 +154,6 @@ fn main() {
             sound::eq_spectrum,
             commands::search,
             commands::search_page,
-            voice::listen,
-            voice::stop_listening,
-            voice::open_speech_settings,
             commands::suggest,
             commands::radio,
             commands::artist,

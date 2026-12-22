@@ -693,19 +693,9 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .id-status[data-state="ok"] .dot { background: #3fb950; }
 .id-status[data-state="busy"] .dot { background: var(--accent); }
 
-.search-field .mic { position: absolute; right: 44px; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 16px; color: var(--icon-2); z-index: 1; transition: background 140ms, color 140ms; }
-.search-field[data-on] .mic { right: 8px; }
-.search-field .mic:hover { background: var(--hover); color: var(--icon); }
-.search-field[data-listening] .mic { background: var(--accent); color: var(--on-accent); animation: listening 1.4s ease-out infinite; }
-@keyframes listening { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); } to { box-shadow: 0 0 0 12px transparent; } }
-@media (prefers-reduced-motion: reduce) { .search-field[data-listening] .mic { animation: none; } }
-
-.search-field .mic { right: 46px; }
-.search-field[data-on] .mic { right: 8px; }
-
 /* A narrow window: the search field keeps its room, and what it can do without goes first */
 @container (width < 1060px) { .tb-extra, .search-field .hint-key { display: none; } }
-@container (width < 880px) { .search-field .reload { display: none; } .search-field .mic { right: 8px; } .search-field input { padding-right: 52px; } .top-bar { gap: 10px; } }
+@container (width < 880px) { .search-field .reload { display: none; } .search-field input { padding-right: 52px; } .top-bar { gap: 10px; } }
 @container (width < 700px) { .brand-tile { display: none; } .tb-side.end .tb-pill { display: none; } .top-bar { gap: 8px; } }
 @container (width < 560px) { .tb-side:not(.end) .tb-pill + .tb-pill { display: none; } }
 
