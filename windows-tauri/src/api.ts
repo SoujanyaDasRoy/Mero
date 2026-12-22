@@ -207,10 +207,7 @@ export const api = {
   backupFolder: () => call<string | null>("backup_folder"),
   chooseBackupFolder: () => call<boolean>("choose_backup_folder"),
   forgetBackupFolder: () => call<void>("forget_backup_folder"),
-  spotifyReady: () => call<boolean>("spotify_ready"),
-  spotifySaveKeys: (id: string, secret: string) => call<void>("spotify_save_keys", { id, secret }),
-  spotifyForgetKeys: () => call<void>("spotify_forget_keys"),
-  spotifyImport: (link: string) => call<{ id: string; found: number; missing: string[] }>("spotify_import", { link }),
+  spotifyImport: (link: string) => call<{ id: string; found: number; missing: string[]; capped: boolean }>("spotify_import", { link }),
   importEqProfile: () => call<{ name: string; gains: number[]; preamp: number } | null>("import_eq_profile"),
 
   idStatus: () => call<import("./Account").IdStatus>("id_status"),

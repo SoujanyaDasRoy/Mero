@@ -110,8 +110,25 @@ impl InnerTube {
         Ok(parsers::collection(id, &self.browse(id).await?))
     }
 
+    /// A playlist whole: the first page, then up to nine more (YouTube sends about a hundred songs at a time).
     pub async fn playlist(&self, id: &str) -> Result<CollectionPage, YtError> {
-        Ok(parsers::collection(id, &self.browse(&format!("VL{id}")).await?))
+        let answer = self.browse(&format!("VL{id}")).await?;
+        let mut page = parsers::collection(id, &answer);
+        let mut next = parsers::playlist_continuation(&answer);
+        for _ in 0..9 {
+            let Some(token) = next.take() else { break };
+            let query = [("ctoken", &*token), ("continuation", &*token), ("type", "next")];
+            let Ok(more) = self.post("browse", json!({ "continuation": token }), &query).await else { break }; // what came before is still worth having
+            let songs = parsers::playlist_more(&more);
+            if songs.is_empty() {
+                break;
+            }
+            page.songs.extend(songs);
+            next = parsers::playlist_continuation(&more);
+        }
+        let mut seen = std::collections::HashSet::new();
+        page.songs.retain(|s| seen.insert(s.id.clone()));
+        Ok(page)
     }
 
     /// Home shelves: the first page, then up to `extra` more that YouTube Music offers (anonymous Home is only one shelf on page one).

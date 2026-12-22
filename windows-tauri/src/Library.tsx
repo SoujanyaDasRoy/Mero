@@ -52,7 +52,17 @@ export async function openPasted(text: string) {
     const found = await api.openLink(text);
     if (!found) return toast.error("That isn't a YouTube or YouTube Music address.");
     if (found.kind === "song") return void (await playFrom("Search", [found.song]));
-    go({ page: "collection", source: { kind: "youtube", id: found.id } });
+    // A pasted playlist is kept, not just looked at: a new playlist of its own, named as it is on YouTube Music.
+    const waiting = toast.loading("Reading the playlist…");
+    try {
+      const page = await api.playlist(found.id);
+      if (!page.songs.length) return void toast.error("That playlist has no songs Mero can play.");
+      const id = await api.createPlaylist(page.title || "YouTube playlist", page.songs);
+      go({ page: "collection", source: { kind: "playlist", id } });
+      toast(`Added ${page.title || "the playlist"}`, { description: count(page.songs.length) });
+    } finally {
+      toast.dismiss(waiting);
+    }
   } catch (e) {
     toast.error(why(e));
   }

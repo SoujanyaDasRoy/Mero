@@ -46,10 +46,6 @@ fun ImportScreen(
     onSourceChange: (String) -> Unit,
     url: String,
     onUrlChange: (String) -> Unit,
-    clientId: String,
-    onClientIdChange: (String) -> Unit,
-    clientSecret: String,
-    onClientSecretChange: (String) -> Unit,
     busy: Boolean,
     status: String?,
     onImport: () -> Unit,
@@ -97,19 +93,16 @@ fun ImportScreen(
 
         if (source == "Spotify") {
             Text(
-                "Spotify never sends audio to Mero — only track names. Each one is " +
+                "Spotify never sends audio to Mero, only track names. Each one is " +
                     "looked up on YouTube, so a few may not match, and the import " +
                     "will tell you which.\n\n" +
-                    "Spotify's API also needs credentials. Create a free app at " +
-                    "developer.spotify.com/dashboard and paste its Client ID and " +
-                    "Secret below. They stay on this phone.",
+                    "The playlist has to be public. Spotify shows only the first 100 " +
+                    "songs of a longer one.",
                 Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
                 color = scheme.onSurfaceVariant,
             )
-            Field(clientId, onClientIdChange, "Spotify Client ID")
-            Field(clientSecret, onClientSecretChange, "Spotify Client Secret")
         }
 
         Button(
