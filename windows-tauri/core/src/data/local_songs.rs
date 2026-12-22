@@ -13,6 +13,11 @@ pub fn is_local(id: &str) -> bool {
     id.starts_with(PREFIX)
 }
 
+/// A file on this PC or a podcast episode: nothing to ask YouTube about, and nothing the phone could find by this id.
+pub fn is_not_youtube(id: &str) -> bool {
+    is_local(id) || crate::music::podcast::is_episode(id)
+}
+
 pub fn is_audio_file(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| EXTENSIONS.iter().any(|x| x.eq_ignore_ascii_case(e)))
 }

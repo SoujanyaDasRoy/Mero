@@ -175,7 +175,9 @@ function useSongActions({ song, remove }: MenuProps) {
   const own = playlists.filter((p) => p.kind === "playlist" && !p.group);
   // only songs Mero chose (autoplay, a mix) can be turned down; a song the person picked is theirs
   const suggested = useQueue((q) => q.suggested.includes(song.id));
-  return { liked: liked.has(song.id), kept: kept.has(song.id), local, own, remove, suggested };
+  // a file on this PC or a podcast episode: nothing for YouTube to find, and no link to share
+  const elsewhere = local || song.id.startsWith("pod:");
+  return { liked: liked.has(song.id), kept: kept.has(song.id), local, elsewhere, own, remove, suggested };
 }
 
 type Parts = typeof DropdownMenu | typeof ContextMenu;
@@ -236,13 +238,13 @@ function MenuItems({ song, remove, of: M }: MenuProps & { of: Parts }) {
         </M.Sub>
         {item(Heart, a.liked ? "Remove from Liked songs" : "Like", () => void attempt(api.toggleLike(song)))}
         {!a.local && item(a.kept ? Check : DownloadSimple, a.kept ? "Remove download" : "Download", () => void attempt(a.kept ? api.letGo(song.id) : api.keep(song), a.kept ? undefined : `Downloaded ${song.title}`))}
-        {!a.local && <>
+        {!a.elsewhere && <>
           {song.artist && item(User, "Go to artist", () => void goToArtist(song.artist))}
           {item(Broadcast, "Start radio", () => void startRadio(song))}
         </>}
         <M.Separator className="menu-line" />
-        {!a.local && item(Link, "Copy link", () => void attempt(navigator.clipboard.writeText(songLink(song.id)), "Link copied"))}
-        {!a.local && item(ImageSquare, "Copy as picture", () => void attempt(copySongCard(song), "Picture copied. Paste it into a chat."))}
+        {!a.elsewhere && item(Link, "Copy link", () => void attempt(navigator.clipboard.writeText(songLink(song.id)), "Link copied"))}
+        {!a.elsewhere && item(ImageSquare, "Copy as picture", () => void attempt(copySongCard(song), "Picture copied. Paste it into a chat."))}
         {a.suggested && item(ThumbsDown, "Not interested", () => void attempt(api.notInterested(song), "Mero won't suggest this again"))}
         {a.remove && item(Trash, a.remove.label, a.remove.run, true)}
       </M.Content>
@@ -286,9 +288,11 @@ interface SongRowProps {
   /** Instead of the menu (the queue's own buttons). */
   actions?: ReactNode;
   current?: boolean;
+  /** Said under the title in place of the artist (an episode's date). */
+  note?: string;
 }
 
-export function SongRow({ song, onPlay, number, remove, actions, current }: SongRowProps) {
+export function SongRow({ song, onPlay, number, remove, actions, current, note }: SongRowProps) {
   const playing = usePlayer((p) => p.song?.id === song.id);
   const liked = useLibrary((l) => l.liked.has(song.id));
   const row = (
@@ -296,7 +300,7 @@ export function SongRow({ song, onPlay, number, remove, actions, current }: Song
       {number !== undefined && <span className="song-row-number">{number}</span>}
       <button className="song-row-main" onClick={onPlay} aria-label={`Play ${song.title} by ${song.artist}`}>
         {number === undefined && <Cover url={song.thumbnailUrl} size={44} />}
-        <span className="song-row-words"><b>{song.title}</b><i>{number === undefined ? [song.artist, song.album].filter(Boolean).join(" · ") : song.artist}</i></span>
+        <span className="song-row-words"><b>{song.title}</b><i>{note ?? (number === undefined ? [song.artist, song.album].filter(Boolean).join(" · ") : song.artist)}</i></span>
       </button>
       {liked && <Heart size={14} weight="fill" className="song-row-liked" aria-label="Liked" />}
       <span className="song-row-actions">{actions ?? <SongMenuButton song={song} remove={remove} />}</span>
@@ -322,13 +326,13 @@ export function More({ more, hasMore, busy }: { more: () => void; hasMore: boole
   return hasMore ? <div className="more" ref={mark}>{busy && <><SpinnerGap size={18} className="spin" /> Loading more…</>}</div> : null;
 }
 
-export function SongList({ songs, numbered, remove, opened }: { songs: Song[]; numbered?: boolean; remove?: (s: Song) => MenuProps["remove"]; opened?: (s: Song) => void }) {
+export function SongList({ songs, numbered, remove, opened, notes }: { songs: Song[]; numbered?: boolean; remove?: (s: Song) => MenuProps["remove"]; opened?: (s: Song) => void; notes?: Record<string, string> }) {
   const root = useContext(ScrollRoot);
   const list = useRef<HTMLDivElement>(null);
   const [offset, setOffset] = useState(0);
   useLayoutEffect(() => setOffset(list.current && root ? list.current.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop : 0), [root, songs.length]);
   const rows = useVirtualizer({ count: songs.length, getScrollElement: () => root, estimateSize: () => 60, overscan: 8, scrollMargin: offset, enabled: songs.length > 80 && !!root });
-  const row = (i: number) => <SongRow song={songs[i]} number={numbered ? i + 1 : undefined} remove={remove?.(songs[i])} onPlay={() => { opened?.(songs[i]); void attempt(api.play(songs, i)); }} />;
+  const row = (i: number) => <SongRow song={songs[i]} note={notes?.[songs[i].id]} number={numbered ? i + 1 : undefined} remove={remove?.(songs[i])} onPlay={() => { opened?.(songs[i]); void attempt(api.play(songs, i)); }} />;
   if (songs.length <= 80 || !root) return <div className="song-list" ref={list}>{songs.map((s, i) => <div key={`${s.id}-${i}`}>{row(i)}</div>)}</div>;
   return (
     <div className="song-list" ref={list} style={{ height: rows.getTotalSize(), position: "relative" }}>

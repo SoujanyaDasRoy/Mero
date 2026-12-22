@@ -15,6 +15,9 @@ export type ItemKind = "song" | "album" | "artist" | "playlist";
 /** One page of search results; `continuation` asks for the next (null on the last). */
 export interface SearchPage { items: SearchItem[]; continuation: string | null }
 
+export interface Show { feed: string; title: string; author: string; thumbnailUrl: string | null }
+export interface EpisodeRow { song: Song; publishedAt: number | null }
+
 export interface SearchItem {
   kind: ItemKind;
   id: string;
@@ -161,6 +164,8 @@ export const api = {
   stopListening: () => call<void>("stop_listening"),
   openSpeechSettings: () => call<void>("open_speech_settings"),
   searchPage: (query: string, kind: ItemKind, continuation: string | null) => call<SearchPage>("search_page", { query, kind, continuation }),
+  podcastSearch: (term: string) => call<Show[]>("podcast_search", { term }),
+  podcastEpisodes: (feed: string) => call<EpisodeRow[]>("podcast_episodes", { feed }),
   topArtists: () => call<string[]>("front_artists"),
   suggest: (input: string) => call<string[]>("suggest", { input }),
   radio: (videoId: string) => call<Song[]>("radio", { videoId }),

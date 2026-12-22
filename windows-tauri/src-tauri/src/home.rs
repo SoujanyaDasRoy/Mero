@@ -121,7 +121,7 @@ pub struct MoreLike {
 
 #[tauri::command]
 pub async fn more_like(mero: App<'_>) -> Answer<Option<MoreLike>> {
-    let recent: Vec<Song> = mero.library.recently_played(5).unwrap_or_default().into_iter().filter(|s| !local_songs::is_local(&s.id)).collect();
+    let recent: Vec<Song> = mero.library.recently_played(5).unwrap_or_default().into_iter().filter(|s| !local_songs::is_not_youtube(&s.id)).collect();
     let Some(seed) = daily_pick(&recent, today(), 20, 1, |_| 1.).pop() else { return Ok(None) };
     let taste = taste_from(&mero.library, 45., 15);
     let songs = mero.radio.after(&mero.yt, &seed.id, &taste, None).await?;

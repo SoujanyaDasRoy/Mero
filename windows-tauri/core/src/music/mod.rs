@@ -8,6 +8,7 @@ pub mod links;
 pub mod lyrics;
 pub mod models;
 pub mod parsers;
+pub mod podcast;
 pub mod radio;
 pub mod versions;
 pub mod evaluate;

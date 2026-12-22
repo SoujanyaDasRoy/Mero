@@ -4,25 +4,79 @@ import { type ItemKind, api } from "./api";
 import { openItem } from "./Home";
 import { Button, Card, Cover, Empty, Failed, Loading, More, Section, Shelf, SongList, attempt } from "./parts";
 import { remember } from "./StartPage";
-import { failed, swap, useInfinite, useLoad } from "./state";
+import { failed, go, swap, useInfinite, useLoad } from "./state";
 
-const KINDS: [ItemKind, string][] = [["song", "Songs"], ["album", "Albums"], ["artist", "Artists"], ["playlist", "Playlists"]];
+const KINDS: [ItemKind | "podcast", string][] = [["song", "Songs"], ["album", "Albums"], ["artist", "Artists"], ["playlist", "Playlists"], ["podcast", "Podcasts"]];
 
-export function Search({ query, kind = "song" }: { query: string; kind?: ItemKind }) {
-  const feed = useInfinite((token) => api.searchPage(query, kind, token), [query, kind], (i) => i.id, `search ${kind} ${query}`);
-  const [found, again] = [feed.items, feed.retry] as const;
+function SearchHead({ query, kind }: { query: string; kind: ItemKind | "podcast" }) {
   return (
     <>
       <header className="page-head"><h1>“{query}”</h1></header>
       <div className="segmented" role="tablist" aria-label="Show">
         {KINDS.map(([k, label]) => <button key={k} role="tab" aria-selected={kind === k} onClick={() => swap({ page: "search", query, kind: k })}>{label}</button>)}
       </div>
+    </>
+  );
+}
+
+export function Search({ query, kind = "song" }: { query: string; kind?: ItemKind | "podcast" }) {
+  return kind === "podcast" ? <ShowResults query={query} /> : <CatalogueResults query={query} kind={kind} />;
+}
+
+/** Shows from Apple's podcast directory. */
+function ShowResults({ query }: { query: string }) {
+  const [shows, again] = useLoad(() => api.podcastSearch(query), [query], `shows ${query}`);
+  return (
+    <>
+      <SearchHead query={query} kind="podcast" />
+      {shows === undefined ? <Loading what="Searching…" />
+        : failed(shows) ? <Failed message={shows.failed} retry={again} />
+        : shows.length === 0 ? <Empty title={`No podcasts found for “${query}”`}><p>Check the spelling, or try fewer words.</p></Empty>
+        : <div className="card-grid">{shows.map((s) => <Card key={s.feed} title={s.title} subtitle={s.author} url={s.thumbnailUrl} open={() => go({ page: "podcast", feed: s.feed, title: s.title, cover: s.thumbnailUrl })} size={176} />)}</div>}
+    </>
+  );
+}
+
+function CatalogueResults({ query, kind }: { query: string; kind: ItemKind }) {
+  const feed = useInfinite((token) => api.searchPage(query, kind, token), [query, kind], (i) => i.id, `search ${kind} ${query}`);
+  const [found, again] = [feed.items, feed.retry] as const;
+  return (
+    <>
+      <SearchHead query={query} kind={kind} />
       {found === undefined ? <Loading what="Searching…" />
         : failed(found) ? <Failed message={found.failed} retry={again} />
         : found.length === 0 ? <Empty title={`Nothing found for “${query}”`}><p>Check the spelling, or try fewer words.</p></Empty>
         : kind === "song" ? <SongList songs={found.flatMap((i) => (i.song ? [i.song] : []))} opened={(s) => { const item = found.find((i) => i.id === s.id); if (item) remember(item); }} />
         : <div className="card-grid">{found.map((i) => <Card key={i.id} title={i.title} subtitle={i.subtitle} url={i.thumbnailUrl} round={i.kind === "artist"} open={() => { remember(i); openItem(i, found); }} size={176} />)}</div>}
       <More more={feed.more} hasMore={feed.hasMore} busy={feed.busy} />
+    </>
+  );
+}
+
+const day = (ms: number | null) => (ms === null ? undefined : new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }));
+
+/** A show: its episodes from its own feed, newest first. */
+export function Podcast({ feed, title, cover }: { feed: string; title: string; cover: string | null }) {
+  const [episodes, again] = useLoad(() => api.podcastEpisodes(feed), [feed], `podcast ${feed}`);
+  const songs = episodes && !failed(episodes) ? episodes.map((e) => e.song) : [];
+  const notes = episodes && !failed(episodes) ? Object.fromEntries(episodes.flatMap((e) => { const d = day(e.publishedAt); return d ? [[e.song.id, d]] : []; })) : {};
+  return (
+    <>
+      <header className="collection-head">
+        <Cover url={cover} size={208} />
+        <div>
+          <span className="kind">Podcast</span>
+          <h1>{title}</h1>
+          {songs.length > 0 && <p className="facts">{songs[0].artist === title ? `${songs.length} episodes` : `${songs[0].artist} · ${songs.length} episodes`}</p>}
+          <div className="list-actions">
+            <Button icon={Play} kind="primary" disabled={!songs.length} onClick={() => void attempt(api.play(songs, 0, false))}>Play latest</Button>
+          </div>
+        </div>
+      </header>
+      {episodes === undefined ? <Loading what="Reading the show's feed…" />
+        : failed(episodes) ? <Failed message={episodes.failed} retry={again} />
+        : songs.length === 0 ? <Empty title="No episodes"><p>This show lists no audio episodes.</p></Empty>
+        : <SongList songs={songs} notes={notes} />}
     </>
   );
 }

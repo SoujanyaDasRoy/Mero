@@ -10,7 +10,7 @@ import { Button, Card, Cover, Empty, Failed, IconButton, SongList, ask, attempt,
 import { copyPlaylistCard } from "./share-card";
 import { AddSongs, SmartPlaylistForm } from "./PlaylistDialogs";
 import { importSpotify, isSpotify } from "./SpotifyImport";
-import { type LibraryTab, failed, go, songs as count, swap, useLibrary, useLoad } from "./state";
+import { type LibraryTab, failed, fromYouTube, go, songs as count, swap, useLibrary, useLoad } from "./state";
 import { toast } from "sonner";
 
 const TABS: [LibraryTab, string][] = [["playlists", "Playlists"], ["all", "Songs"], ["liked", "Liked"], ["recent", "Recent"], ["most", "Most played"], ["downloads", "Downloads"], ["local", "On this PC"]];
@@ -288,7 +288,7 @@ function CollectionMenu({ songs, own, smart, title }: { songs: Song[]; own?: Pla
   const downloadAll = async () => {
     setBusy(true);
     let done = 0, failure = "";
-    for (const s of songs.filter((s) => !s.id.startsWith("local-"))) {
+    for (const s of songs.filter(fromYouTube)) {
       try { await api.keep(s); done++; } catch (e) { failure = why(e); } // the rest still try
     }
     setBusy(false);
@@ -302,7 +302,7 @@ function CollectionMenu({ songs, own, smart, title }: { songs: Song[]; own?: Pla
   };
   const many = songs.length > 500 ? " It holds the first 500 songs." : "";
   const copyLink = () => share("Making a link…", `Link copied. It works for 30 days.${many}`, (link) => navigator.clipboard.writeText(link));
-  const copyPicture = () => share("Making the picture…", "Picture copied. Paste it into a chat.", (link) => copyPlaylistCard(title, songs.filter((s) => !s.id.startsWith("local-")), own?.cover, link));
+  const copyPicture = () => share("Making the picture…", "Picture copied. Paste it into a chat.", (link) => copyPlaylistCard(title, songs.filter(fromYouTube), own?.cover, link));
   const item = (Icon: typeof Play, text: string, run: () => void, danger = false) => (
     <DropdownMenu.Item className={`menu-item ${danger ? "danger" : ""}`} onSelect={run}><Icon size={16} />{text}</DropdownMenu.Item>
   );

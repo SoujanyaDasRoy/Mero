@@ -7,6 +7,9 @@ export const usePlayer = create<PlayerState>(() => ({
   status: "idle", song: null, positionMs: 0, atMs: 0, durationMs: 0, error: null, shuffle: false, repeat: "off", volume: 1, speed: 1, elsewhere: false, sleepUntilMs: null, sleepAfterTrack: false,
 }));
 
+/** Whether YouTube knows this song: not a file on this PC, not a podcast episode. */
+export const fromYouTube = (song: { id: string }) => !song.id.startsWith("local-") && !song.id.startsWith("pod:");
+
 export const useQueue = create<QueueState>(() => ({ songs: [], index: null, suggested: [] }));
 
 export const useLibrary = create<Overview & { liked: Set<string>; kept: Set<string> }>(() => ({
@@ -22,7 +25,8 @@ export type Route =
   | { page: "library"; tab?: LibraryTab }
   | { page: "collection"; source: Source | { kind: "album" | "youtube"; id: string } }
   | { page: "artist"; id: string }
-  | { page: "search"; query: string; kind?: ItemKind };
+  | { page: "search"; query: string; kind?: ItemKind | "podcast" }
+  | { page: "podcast"; feed: string; title: string; cover: string | null };
 
 export type SettingsTab = "look" | "playback" | "library" | "meroid" | "about";
 export type LibraryTab = "playlists" | "all" | "liked" | "recent" | "most" | "downloads" | "local";

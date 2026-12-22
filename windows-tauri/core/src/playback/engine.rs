@@ -13,7 +13,7 @@ use tokio::{runtime::Handle, task::{JoinHandle, spawn_blocking}};
 
 use super::{decode::{DecodeError, Decoder}, equalizer::EqSettings, output::{Output, OutputEvent, Sound}, queue::{Queue, Repeat, Step}, recorder::{Origin, Recorder}, resume::Resume, sleep::SleepTimer, spectrum};
 use crate::data::{library::Library, local_songs};
-use crate::music::{audio_cache::AudioCache, fetch::{AudioSource, FetchError, Want}, models::Song};
+use crate::music::{audio_cache::AudioCache, fetch::{AudioSource, FetchError, Want}, models::Song, podcast::{Audio, Episodes, is_episode}};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -129,6 +129,7 @@ struct Shared<S> {
     inner: Mutex<Inner>,
     library: Arc<Library>,
     cache: AudioCache<S>,
+    episodes: Episodes,
     runtime: Handle,
     on_change: Box<dyn Fn(Change) + Send + Sync>,
 }
@@ -143,7 +144,8 @@ impl<S: AudioSource + 'static> Engine<S> {
     /// `on_change` is called after every change, on whatever thread made it and never while the player is held.
     pub fn new(cache: AudioCache<S>, library: Arc<Library>, runtime: Handle, on_change: impl Fn(Change) + Send + Sync + 'static) -> Self {
         let inner = Inner { queue: Queue::default(), status: Status::Idle, error: None, output: None, eq: EqSettings::default(), sound: Sound::default(), volume: 1., speed: 1., device: None, recorder: Recorder::new(library.clone()), origins: HashMap::new(), resume: None, turn: 0, loading: None, warming: None, sleep: SleepTimer::default(), watching: None };
-        Self(Arc::new(Shared { inner: Mutex::new(inner), library, cache, runtime, on_change: Box::new(on_change) }))
+        let episodes = Episodes::new(cache.beside("episodes"));
+        Self(Arc::new(Shared { inner: Mutex::new(inner), library, cache, episodes, runtime, on_change: Box::new(on_change) }))
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -324,8 +326,31 @@ impl<S: AudioSource + 'static> Engine<S> {
         self.0.cache.get(id).await
     }
 
+    /// An episode, which plays while it downloads.
+    async fn episode(&self, id: &str) -> Result<Decoder, String> {
+        let url = self.0.library.episode_url(id).ok_or("This episode's address is not known. Open the show again.")?;
+        let audio = match self.0.cache.find(id) {
+            Some(kept) => Audio::Whole(kept),
+            None => self.0.episodes.open(id, &url).await?,
+        };
+        spawn_blocking(move || match audio {
+            Audio::Whole(path) => Decoder::open(&path),
+            Audio::Growing { part, path, progress } => Decoder::open_growing(&part, &path, progress, path.extension().and_then(|e| e.to_str())),
+        })
+        .await
+        .expect("decoding does not panic")
+        .map_err(|_| "This episode couldn't be played.".to_owned())
+    }
+
     async fn load(&self, song: Song, turn: u64) {
-        let opened = match self.file(&song.id).await {
+        let opened = if is_episode(&song.id) { self.episode(&song.id).await } else { self.opened(&song.id).await };
+        let this = self.clone();
+        // opening the speakers waits on Windows, so not on a thread others share
+        spawn_blocking(move || this.begin(opened, turn)).await.expect("opening the speakers does not panic");
+    }
+
+    async fn opened(&self, id: &str) -> Result<Decoder, String> {
+        match self.file(id).await {
             Ok(path) => spawn_blocking(move || Decoder::open(&path)).await.expect("decoding does not panic").map_err(|e| match e {
                 DecodeError::Missing => "That file isn't on this computer any more.".to_owned(),
                 DecodeError::Unsupported(_) => "This song couldn't be played.".to_owned(),
@@ -333,10 +358,7 @@ impl<S: AudioSource + 'static> Engine<S> {
             Err(FetchError::Network) => Err("Couldn't download this song. Check your connection.".to_owned()),
             Err(FetchError::BadId) => Err("This song couldn't be played.".to_owned()),
             Err(FetchError::Extraction(_) | FetchError::Unavailable(_)) => Err("Couldn't get this song from YouTube.".to_owned()),
-        };
-        let this = self.clone();
-        // opening the speakers waits on Windows, so not on a thread others share
-        spawn_blocking(move || this.begin(opened, turn)).await.expect("opening the speakers does not panic");
+        }
     }
 
     fn begin(&self, opened: Result<Decoder, String>, turn: u64) {
@@ -407,7 +429,7 @@ impl<S: AudioSource + 'static> Engine<S> {
         if i.status != Status::Playing {
             return;
         }
-        let Some(next) = i.queue.peek_next().map(|s| s.id.clone()).filter(|id| !local_songs::is_local(id)) else { return };
+        let Some(next) = i.queue.peek_next().map(|s| s.id.clone()).filter(|id| !local_songs::is_local(id) && !is_episode(id)) else { return };
         if i.warming.as_ref().is_some_and(|(id, job)| *id == next && !job.is_finished()) || self.0.cache.find(&next).is_some() {
             return;
         }
@@ -421,6 +443,11 @@ impl<S: AudioSource + 'static> Engine<S> {
 
     /// Keeps a song for playing offline.
     pub async fn keep(&self, video_id: &str) -> Result<(), FetchError> {
+        if is_episode(video_id) {
+            let url = self.0.library.episode_url(video_id).ok_or(FetchError::BadId)?;
+            let whole = self.0.episodes.whole(video_id, &url).await.map_err(FetchError::Extraction)?;
+            return self.0.cache.adopt(video_id, &whole);
+        }
         self.0.cache.keep(video_id).await
     }
 
@@ -434,12 +461,14 @@ impl<S: AudioSource + 'static> Engine<S> {
 
     /// Bytes on disk: (the cache, downloads).
     pub fn storage(&self) -> (u64, u64) {
-        self.0.cache.sizes()
+        let (cache, kept) = self.0.cache.sizes();
+        (cache + self.0.episodes.size(), kept)
     }
 
     pub fn clear_cache(&self) {
         let playing = self.lock().queue.current().map(|s| s.id.clone());
         self.0.cache.clear_streaming(playing.as_deref());
+        self.0.episodes.clear(playing.as_deref());
     }
 
     /// Copies a downloaded song into a folder of the person's own.

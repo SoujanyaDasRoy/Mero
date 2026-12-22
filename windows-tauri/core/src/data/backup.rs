@@ -150,9 +150,10 @@ fn replace(library: &Library, from: &Path, phone: bool) -> Result<Restored, Stri
         INSERT INTO play_events (track_id, artist_key, started_at_ms, listened_ms, duration_ms, origin, restarted, finalized, device)
             SELECT track_id, artist_key, started_at_ms, listened_ms, duration_ms, origin, restarted, finalized, device FROM b.play_events;
         INSERT INTO group_outbox (op_id, playlist_id, kind, value, created_at) SELECT op_id, playlist_id, kind, value, created_at FROM b.group_outbox ORDER BY seq;";
-    // the phone's names; its own files are not on this PC, and its settings stay with it
+    // the phone's names; its own files are not on this PC (its podcast episodes are, with their addresses), and its settings stay with it
     const PHONES: &str = "INSERT INTO songs (id, title, artist, album, duration_sec, thumbnail_url, liked_at, downloaded_at)
-            SELECT id, title, artist, album, durationSec, thumbnailUrl, CASE WHEN liked THEN COALESCE(likedAt, 0) END, downloadedAt FROM b.songs WHERE sourceUri IS NULL;
+            SELECT id, title, artist, album, durationSec, thumbnailUrl, CASE WHEN liked THEN COALESCE(likedAt, 0) END, downloadedAt FROM b.songs WHERE sourceUri IS NULL OR id LIKE 'pod:%';
+        INSERT OR REPLACE INTO settings (key, json) SELECT 'episode:' || id, json_object('t', 's', 'v', sourceUri) FROM b.songs WHERE id LIKE 'pod:%' AND sourceUri LIKE 'http%';
         INSERT INTO playlists (id, name, description, created_at, cover_path, group_code, group_seq)
             SELECT id, name, description, createdAt, coverUri, groupCode, groupSeq FROM b.playlists;
         INSERT INTO playlist_songs (playlist_id, song_id, position)

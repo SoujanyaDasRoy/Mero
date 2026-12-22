@@ -52,11 +52,22 @@ pub struct Decoder {
 impl Decoder {
     pub fn open(path: &Path) -> Result<Self, DecodeError> {
         let file = File::open(path).map_err(|_| DecodeError::Missing)?;
+        Self::from_source(Box::new(file), path, path.extension().and_then(|e| e.to_str()))
+    }
+
+    /// A file still being downloaded to `part`: it plays as it arrives. `path` is where it will be when it is whole (starting over
+    /// from the file, as seeking in an m4a that has ended must, needs that).
+    pub fn open_growing(part: &Path, path: &Path, progress: std::sync::Arc<super::growing::Progress>, ext: Option<&str>) -> Result<Self, DecodeError> {
+        let source = super::growing::Growing::open(part, progress).map_err(|_| DecodeError::Missing)?;
+        Self::from_source(Box::new(source), path, ext)
+    }
+
+    fn from_source(source: Box<dyn symphonia::core::io::MediaSource>, path: &Path, ext: Option<&str>) -> Result<Self, DecodeError> {
         let mut hint = Hint::new();
-        if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+        if let Some(ext) = ext {
             hint.with_extension(ext);
         }
-        let format = symphonia::default::get_probe().probe(&hint, MediaSourceStream::new(Box::new(file), Default::default()), Default::default(), Default::default())?;
+        let format = symphonia::default::get_probe().probe(&hint, MediaSourceStream::new(source, Default::default()), Default::default(), Default::default())?;
         let none = || DecodeError::Unsupported("there is no audio in it".into());
         let track = format.default_track(TrackType::Audio).ok_or_else(none)?;
         let params = track.codec_params.as_ref().and_then(|p| p.audio()).ok_or_else(none)?;

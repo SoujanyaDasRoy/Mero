@@ -27,6 +27,11 @@ const GENRES = [
   "2000s pop", "80s classics", "reggaeton", "k-pop", "afrobeats", "instrumental focus", "monsoon songs", "party anthems", "ghazals",
   "indie pop", "metal classics", "blues", "house music", "trap", "old is gold", "late night drive", "study beats", "feel good",
 ];
+// Apple's top-level podcast genres (SearchExtras.kt): its directory matches a show's genre as well as its name
+const PODCAST_CATEGORIES = [
+  "Comedy", "News", "True Crime", "Society & Culture", "Business", "Technology", "Health & Fitness", "History", "Science", "Sports",
+  "Education", "Arts", "Music", "TV & Film", "Kids & Family", "Fiction", "Religion & Spirituality", "Leisure",
+];
 const titled = (s: string) => s.replace(/(^|\s)\w/g, (c) => c.toUpperCase());
 
 export function StartPage({ at, hover }: { at: number; hover: (i: number) => void }) {
@@ -89,6 +94,10 @@ export function StartPage({ at, hover }: { at: number; hover: (i: number) => voi
       <div className="start-genres">
         {(all ? genres : genres.slice(0, 8)).map((g) => <button key={g} className="chip" onClick={() => { leave(); go({ page: "search", query: titled(g) }); }}>{titled(g)}</button>)}
         <button className="chip quiet" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${genres.length}`}</button>
+      </div>
+      <p className="offers-title">Podcasts</p>
+      <div className="start-genres">
+        {PODCAST_CATEGORIES.map((c) => <button key={c} className="chip" onClick={() => { leave(); go({ page: "search", query: c, kind: "podcast" }); }}>{c}</button>)}
       </div>
     </>
   );

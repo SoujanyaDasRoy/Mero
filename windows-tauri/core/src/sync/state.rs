@@ -10,7 +10,7 @@ use super::crypto::{b64, hex, un_b64};
 use crate::{
     data::{
         library::{Library, Play, Playlist, SmartPlaylist, now_ms},
-        local_songs::is_local,
+        local_songs::is_not_youtube,
     },
     music::models::Song,
 };
@@ -70,12 +70,12 @@ impl LibraryState {
     pub fn snapshot(&self, device: &str, now: i64) -> Vec<SyncItem> {
         let l = &self.library;
         let mut items = Vec::new();
-        for (s, at) in l.liked_at().unwrap_or_default().into_iter().filter(|(s, _)| !is_local(&s.id)) {
+        for (s, at) in l.liked_at().unwrap_or_default().into_iter().filter(|(s, _)| !is_not_youtube(&s.id)) {
             let mut o = song_json(&s);
             o["at"] = json!(at);
             items.push(SyncItem::new("like", &s.id, Some(&o)));
         }
-        for s in l.downloaded().unwrap_or_default().into_iter().filter(|s| !is_local(&s.id)) {
+        for s in l.downloaded().unwrap_or_default().into_iter().filter(|s| !is_not_youtube(&s.id)) {
             items.push(SyncItem::new("dl", &s.id, Some(&song_json(&s))));
         }
         let playlists = l.playlists().unwrap_or_default();
@@ -87,7 +87,7 @@ impl LibraryState {
             }
         }
         let grouped: Vec<&str> = playlists.iter().filter(|p| p.group_code.is_some()).map(|p| p.id.as_str()).collect();
-        for e in l.playlist_entries().unwrap_or_default().into_iter().filter(|e| !grouped.contains(&e.playlist_id.as_str()) && !is_local(&e.song.id)) {
+        for e in l.playlist_entries().unwrap_or_default().into_iter().filter(|e| !grouped.contains(&e.playlist_id.as_str()) && !is_not_youtube(&e.song.id)) {
             let mut o = song_json(&e.song);
             o["pos"] = json!(e.position);
             items.push(SyncItem::new("pl.song", format!("{}\n{}", e.playlist_id, e.song.id), Some(&o)));

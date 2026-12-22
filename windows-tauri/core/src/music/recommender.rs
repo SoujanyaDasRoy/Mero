@@ -355,7 +355,7 @@ pub fn stats_from(library: &Library, now: i64) -> Vec<SongStats> {
             let (plays, last, skips) = by_song.get(id).copied().unwrap_or_default();
             Some(SongStats { song, liked: liked.contains_key(id), plays, last_played_at: (plays > 0).then_some(last), skips })
         })
-        .filter(|s| !local_songs::is_local(&s.song.id))
+        .filter(|s| !local_songs::is_not_youtube(&s.song.id))
         .collect()
 }
 

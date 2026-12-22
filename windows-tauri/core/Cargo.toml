@@ -20,6 +20,8 @@ rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 sha1 = "0.11.0"
+quick-xml = "0.42"
+time = { version = "0.3", features = ["parsing"] }
 sha2 = "0.11"
 symphonia = { version = "0.6.1", default-features = false, features = ["aac", "alac", "isomp4", "mp3", "flac", "wav", "pcm", "ogg", "vorbis", "adpcm", "mkv"] }
 symphonia-adapter-libopus = { version = "0.3.0", features = ["bundled"] }

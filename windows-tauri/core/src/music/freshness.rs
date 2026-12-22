@@ -86,7 +86,7 @@ fn split_artists(artist: &str) -> Vec<&str> {
 /// five songs, preferring songs with a cover. Rotates daily, always the listener's own artists.
 pub fn mix_seeds_for_day(ranked: &[Song], day: i64, count: usize) -> Vec<(String, Song)> {
     let mut seen = HashSet::new();
-    let music: Vec<Song> = ranked.iter().filter(|s| !local_songs::is_local(&s.id) && seen.insert(s.id.clone())).cloned().collect();
+    let music: Vec<Song> = ranked.iter().filter(|s| !local_songs::is_not_youtube(&s.id) && seen.insert(s.id.clone())).cloned().collect();
     let artists = top_artists(&music, 8);
     let picked = daily_pick(&artists, day, 0, count, |a| 1. / (1. + artists.iter().position(|x| x == a).unwrap_or(0) as f64 * 0.35));
     let mut out = Vec::new();
@@ -117,7 +117,7 @@ pub fn rediscover(stats: &[SongStats], now: i64, day: i64, limit: usize) -> Vec<
     let month_ago = now - 30 * DAY_MS;
     let loved: Vec<&SongStats> = stats
         .iter()
-        .filter(|s| !local_songs::is_local(&s.song.id) && s.last_played_at.is_some_and(|at| at > 0 && at <= month_ago))
+        .filter(|s| !local_songs::is_not_youtube(&s.song.id) && s.last_played_at.is_some_and(|at| at > 0 && at <= month_ago))
         .filter(|s| s.liked || (s.plays >= 3 && skip_rate(s.skips, s.plays) < 0.4))
         .collect();
     daily_pick(&loved, day, 50, limit, |s| 1. + if s.liked { 2. } else { 0. } + (1. + s.plays as f64).ln()).into_iter().map(|s| s.song.clone()).collect()

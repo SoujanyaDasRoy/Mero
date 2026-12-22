@@ -97,6 +97,20 @@ impl<S: AudioSource> AudioCache<S> {
         fs::rename(&part, &to).map_err(disk)
     }
 
+    /// A folder next to the cache's own.
+    pub fn beside(&self, name: &str) -> PathBuf {
+        self.folder.parent().unwrap_or(&self.folder).join(name)
+    }
+
+    /// Keeps a file that came from elsewhere (a podcast episode) as this song's download.
+    pub fn adopt(&self, video_id: &str, from: &Path) -> Result<(), FetchError> {
+        let to = self.kept_path(video_id);
+        let part = to.with_extension("part");
+        fs::create_dir_all(&self.kept).map_err(disk)?;
+        fs::copy(from, &part).map_err(disk)?;
+        fs::rename(&part, &to).map_err(disk)
+    }
+
     pub fn let_go(&self, video_id: &str) {
         let _ = fs::remove_file(self.kept_path(video_id));
     }

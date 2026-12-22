@@ -558,6 +558,21 @@ impl Library {
         self.pref(key).ok()??["v"].as_str().map(str::to_owned)
     }
 
+    /// Where each episode's audio is (the publisher's own file), remembered so a liked or queued episode plays again. Not synced:
+    /// the phone has its own.
+    pub fn set_episode_urls(&self, urls: &[(String, String)]) -> Result<()> {
+        self.tx(|c| {
+            for (id, url) in urls {
+                c.execute("INSERT OR REPLACE INTO settings (key, json) VALUES (?1, ?2)", [&format!("episode:{id}"), &json!({ "t": "s", "v": url }).to_string()])?;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn episode_url(&self, id: &str) -> Option<String> {
+        self.setting(&format!("episode:{id}"))
+    }
+
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
         self.put_pref(key, Some(&json!({ "t": "s", "v": value })))
     }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Toaster, toast } from "sonner";
 import { api } from "./api";
-import { Artist, Search } from "./Browse";
+import { Artist, Podcast, Search } from "./Browse";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { listen } from "@tauri-apps/api/event";
 import { PlayerBar, TopBar, WindowButtons } from "./Frame";
@@ -69,6 +69,7 @@ function Page({ route }: { route: Route }) {
     case "library": return <Library tab={route.tab} />;
     case "collection": return <Collection source={route.source} />;
     case "artist": return <Artist id={route.id} />;
+    case "podcast": return <Podcast feed={route.feed} title={route.title} cover={route.cover} />;
     case "search": return <Search key={route.kind} query={route.query} kind={route.kind} />;
     case "settings": return <Settings tab={route.tab} />;
     case "equalizer": return <Equalizer />;

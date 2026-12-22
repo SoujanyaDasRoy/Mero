@@ -15,7 +15,7 @@ import { SleepButton } from "./SleepButton";
 import { SearchBox } from "./SearchBox";
 import { useFriends } from "./Friends";
 import { toggleLeft, toggleRight } from "./Panels";
-import { back, clock, forward, go, usePlayer, usePosition, useUi } from "./state";
+import { back, clock, forward, fromYouTube, go, usePlayer, usePosition, useUi } from "./state";
 
 /** Apple's sidebar symbol: a deeply rounded window with a divider; the pane it controls fills in while it is open. */
 function SidebarGlyph({ on, className }: { on: boolean; className?: string }) {
@@ -43,7 +43,7 @@ export function WindowButtons() {
 
 async function shareSong(song: Song | null) {
   if (!song) return toast("Play a song to share it");
-  if (song.id.startsWith("local-")) return toast("A file on this PC has no link to share");
+  if (!fromYouTube(song)) return toast("Only songs from YouTube have a link to share");
   await attempt(navigator.clipboard.writeText(songLink(song.id)), `Copied the link to ${song.title}`);
 }
 
@@ -160,7 +160,7 @@ export function PlayerBar({ showQueue }: { showQueue: () => void }) {
         </button>
         <span className="bar-words">
           <button className="bar-name" onClick={expand} disabled={!song}><Marquee text={song?.title ?? "Nothing playing"} className="bar-title" /></button>
-          {song && line === song.artist && !song.id.startsWith("local-")
+          {song && line === song.artist && fromYouTube(song)
             ? <button className="artist-link" title={`Go to ${song.artist}`} onClick={() => void goToArtist(song.artist)}><Marquee text={song.artist} /></button>
             : <Marquee text={line ?? "Pick a song to start"} className={status === "failed" ? "failed" : ""} />}
         </span>

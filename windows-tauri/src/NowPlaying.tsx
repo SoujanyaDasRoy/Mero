@@ -5,7 +5,7 @@ import { type Lyrics, type Song, api } from "./api";
 import { Timeline, Transport } from "./Frame";
 import { attempt, newPlaylistWith, goToArtist, AddButton, Cover, Failed, Guard, IconButton, LikeButton, Marquee, SongMenuButton, SongRow } from "./parts";
 import { SleepButton } from "./SleepButton";
-import { art, currentLine, usePlayer, usePosition, useQueue, useUi } from "./state";
+import { art, currentLine, fromYouTube, usePlayer, usePosition, useQueue, useUi } from "./state";
 
 export type Tab = "lyrics" | "queue" | "related";
 const TABS: [Tab, string][] = [["lyrics", "Lyrics"], ["queue", "Up next"], ["related", "Related"]];
@@ -200,7 +200,7 @@ export function NowPlaying({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void
       <div className="now-song">
         <Cover url={song.thumbnailUrl} size={460} under={120} />
         <div className="now-heading">
-          <div><Marquee text={song.title} className="now-title" /><button className="artist-link" title={`Go to ${song.artist}`} disabled={!song.artist || song.id.startsWith("local-")} onClick={() => void goToArtist(song.artist)}><Marquee text={[song.artist, song.album].filter(Boolean).join(" · ")} className="now-artist" /></button></div>
+          <div><Marquee text={song.title} className="now-title" /><button className="artist-link" title={`Go to ${song.artist}`} disabled={!song.artist || !fromYouTube(song)} onClick={() => void goToArtist(song.artist)}><Marquee text={[song.artist, song.album].filter(Boolean).join(" · ")} className="now-artist" /></button></div>
           <AddButton song={song} size={24} />
           <LikeButton song={song} size={24} />
           <SongMenuButton song={song} />

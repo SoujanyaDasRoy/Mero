@@ -6,6 +6,7 @@ mod home;
 mod library;
 mod media_keys;
 mod open;
+mod podcasts;
 mod share;
 mod social;
 mod sync;
@@ -31,6 +32,7 @@ pub struct Mero {
     pub library: Arc<Library>,
     pub yt: InnerTube,
     pub radio: Radio,
+    pub podcasts: mero_core::music::podcast::Podcasts,
     pub lyrics: LyricsClient,
     pub data: PathBuf,
     pub sync: sync::Sync,
@@ -201,6 +203,8 @@ fn main() {
             library::import_eq_profile,
             home::taste,
             home::front_artists,
+            podcasts::podcast_search,
+            podcasts::podcast_episodes,
             home::more_like,
             home::top_picks,
             home::youtube_home,
@@ -276,7 +280,7 @@ fn main() {
             let state = mero_core::sync::state::LibraryState { library: library.clone(), covers: data.join("covers") };
             let sync = sync::Sync::new(mero_id_file(&data), state);
             let social = social::Social::new(sync.id.api.site.clone(), library.clone());
-            app.manage(Mero { player, library, sync, social, yt: InnerTube::new(region()), radio: Radio::default(), lyrics: LyricsClient::default(), data, media: Mutex::new(None), extended_for: Mutex::new(None) });
+            app.manage(Mero { player, library, sync, social, yt: InnerTube::new(region()), radio: Radio::default(), podcasts: Default::default(), lyrics: LyricsClient::default(), data, media: Mutex::new(None), extended_for: Mutex::new(None) });
             if let Some(window) = app.get_webview_window("main") {
                 *app.state::<Mero>().media.lock().unwrap() = media_keys::start(app.handle(), &window);
             }

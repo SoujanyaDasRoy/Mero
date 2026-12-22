@@ -1,6 +1,7 @@
 pub mod decode;
 pub mod engine;
 pub mod eq_design;
+pub mod growing;
 pub mod equalizer;
 pub mod interrupt;
 pub mod output;
