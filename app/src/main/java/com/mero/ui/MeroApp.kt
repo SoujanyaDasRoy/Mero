@@ -3078,6 +3078,7 @@ private fun MeroContent(
                             },
                             onSleepTimer = { overlay = "sleep" },
                             onMore = { menuSong = song },
+                            onAddToPlaylist = { addingToPlaylist = song },
                             onOutput = { com.mero.playback.openOutputSwitcher(context) },
                         ),
                     )

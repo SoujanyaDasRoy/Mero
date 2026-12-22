@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -149,6 +150,8 @@ data class PlayerActions(
     /** Opens search for the artist whose name was tapped. */
     val onArtist: (String) -> Unit = {},
     val onMore: () -> Unit = {},
+    /** The plus beside the heart: opens "add to playlist" for the song playing. */
+    val onAddToPlaylist: () -> Unit = {},
     /** Opens the phone's "play on" panel. */
     val onOutput: () -> Unit = {},
 )
@@ -269,6 +272,7 @@ private fun StandardPlayer(
                 song = ui.song,
                 liked = ui.liked,
                 onLike = actions.onLike,
+                onAdd = actions.onAddToPlaylist,
                 onArtist = actions.onArtist,
                 titleSize = 24,
                 titleLineHeight = 32,
@@ -384,6 +388,7 @@ private fun FullBleedPlayer(
                 song = ui.song,
                 liked = ui.liked,
                 onLike = actions.onLike,
+                onAdd = actions.onAddToPlaylist,
                 onArtist = actions.onArtist,
                 titleSize = 28,
                 titleLineHeight = 36,
@@ -662,6 +667,7 @@ private fun TitleBlock(
     song: Song,
     liked: Boolean,
     onLike: () -> Unit,
+    onAdd: () -> Unit,
     onArtist: (String) -> Unit = {},
     titleSize: Int,
     titleLineHeight: Int,
@@ -701,12 +707,18 @@ private fun TitleBlock(
                 maxLines = 1,
             )
         }
-        IconButton(onClick = onLike) {
-            Icon(
-                if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                contentDescription = if (liked) "Unlike" else "Like",
-                tint = scheme.primary,
-            )
+        // Like and add-to-playlist sit together, as on the computer.
+        Row {
+            IconButton(onClick = onLike) {
+                Icon(
+                    if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    contentDescription = if (liked) "Unlike" else "Like",
+                    tint = scheme.primary,
+                )
+            }
+            IconButton(onClick = onAdd) {
+                Icon(Icons.Rounded.AddCircleOutline, contentDescription = "Add to playlist", tint = scheme.primary)
+            }
         }
     }
 }
@@ -1012,6 +1024,7 @@ private fun CompactPlayer(
                 song = ui.song,
                 liked = ui.liked,
                 onLike = actions.onLike,
+                onAdd = actions.onAddToPlaylist,
                 onArtist = actions.onArtist,
                 titleSize = 22,
                 titleLineHeight = 28,
