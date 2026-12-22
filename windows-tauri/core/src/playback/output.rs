@@ -233,12 +233,40 @@ pub fn devices() -> Vec<String> {
     cpal::default_host().output_devices().map(|all| all.filter_map(|d| name_of(&d)).collect()).unwrap_or_default()
 }
 
+/// Which speakers to try first: the chosen ones, then Windows' default, then anything else that can play.
+fn preference(name: &Option<String>, chosen: &Option<String>, default: &Option<String>) -> u8 {
+    match name {
+        Some(_) if name == chosen => 0,
+        Some(_) if name == default => 1,
+        _ => 2,
+    }
+}
+
 fn open(shared: &Arc<Shared>, commands: &mpsc::Sender<Command>) -> Result<cpal::Stream, cpal::Error> {
     let host = cpal::default_host();
     let wanted = shared.device.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let chosen = wanted.as_ref().and_then(|w| host.output_devices().ok()?.find(|d| name_of(d).as_ref() == Some(w)));
-    shared.elsewhere.store(wanted.is_some() && chosen.is_none(), Relaxed);
-    let device = chosen.or_else(|| host.default_output_device()).ok_or(cpal::ErrorKind::DeviceNotAvailable)?;
+    let default = host.default_output_device();
+    let default_name = default.as_ref().and_then(name_of);
+    let mut all: Vec<cpal::Device> = host.output_devices().map(|d| d.collect()).unwrap_or_default();
+    if all.is_empty() {
+        all.extend(default); // some drivers list nothing but still have a default
+    }
+    all.sort_by_key(|d| preference(&name_of(d), &wanted, &default_name));
+    // A device that will not open (a driver mid-switch, a format it refuses) is skipped, not the end of the music.
+    let mut last = Err(cpal::ErrorKind::DeviceNotAvailable.into());
+    for device in all {
+        match start_on(&device, shared, commands) {
+            Ok(stream) => {
+                shared.elsewhere.store(wanted.is_some() && name_of(&device) != wanted, Relaxed);
+                return Ok(stream);
+            }
+            Err(e) => last = Err(e),
+        }
+    }
+    last
+}
+
+fn start_on(device: &cpal::Device, shared: &Arc<Shared>, commands: &mpsc::Sender<Command>) -> Result<cpal::Stream, cpal::Error> {
     // The song's own rate and channels: Windows converts to whatever the speakers run at.
     let config = cpal::StreamConfig { channels: shared.channels as u16, sample_rate: shared.rate, buffer_size: cpal::BufferSize::Default };
     let (s, c) = (shared.clone(), commands.clone());
@@ -350,5 +378,19 @@ fn run(mut decoder: Decoder, shared: Arc<Shared>, commands: mpsc::Sender<Command
         if finished {
             return on_event(OutputEvent::Ended);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::preference;
+
+    #[test]
+    fn the_chosen_speakers_come_first_then_the_default_then_the_rest() {
+        let (chosen, default) = (Some("Buds".to_owned()), Some("Speakers".to_owned()));
+        let rank = |n: &str| preference(&Some(n.to_owned()), &chosen, &default);
+        assert_eq!((rank("Buds"), rank("Speakers"), rank("HDMI")), (0, 1, 2));
+        // nothing chosen: the default leads, and a device with no name is just another to try
+        assert_eq!((preference(&default, &None, &default), preference(&None, &None, &None)), (1, 2));
     }
 }

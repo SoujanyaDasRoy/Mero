@@ -174,6 +174,7 @@ export function PlayerBar({ showQueue }: { showQueue: () => void }) {
             : <Marquee text={line ?? "Pick a song to start"} className={status === "failed" ? "failed" : ""} />}
         </span>
         {status === "failed" && <IconButton icon={ArrowClockwise} label="Try again" onClick={() => void api.retry()} />}
+        {status === "failed" && <OutputButton />}
         <AlongPill />
       </div>
       <div className="bar-center">
