@@ -52,7 +52,7 @@ const SOURCE = "https://github.com/SoujanyaDasRoy/Mero";
 export function Settings({ tab = "look" }: { tab?: SettingsTab }) {
   const s = useSettings();
   const theme = s.theme_mode ?? "Dark";
-  const accent = s.accent ?? "cherry";
+  const accent = s.accent ?? "violet";
   return (
     <div className="settings">
       <header className="page-head"><h1>Settings</h1></header>

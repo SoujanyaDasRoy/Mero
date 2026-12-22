@@ -1,9 +1,11 @@
 // Home: the music made for this person first, from their own library at once; then what YouTube Music suggests.
-import { Play, Sparkle } from "@phosphor-icons/react";
+import { ArrowRight, Play } from "@phosphor-icons/react";
+import { toast } from "sonner";
 import { useEffect, useState } from "react";
 import { type SearchItem, type Shelf as ShelfData, type Song, api } from "./api";
-import { Card, Cover, Empty, Failed, Shelf, attempt } from "./parts";
-import { failed, go, kept, playFrom, useLibrary, useLoad } from "./state";
+import { importPlaylist } from "./Library";
+import { Card, Cover, Failed, Shelf, attempt } from "./parts";
+import { failed, go, kept, playFrom, songs as count, useLibrary, useLoad, useUi } from "./state";
 
 const MOODS = ["Chill", "Focus", "Workout", "Party", "Romance", "Sad", "Sleep", "Commute"];
 
@@ -24,6 +26,23 @@ export function openItem(item: SearchItem, shelf: SearchItem[], from = "Home") {
 const songCard = (list: Song[]) => (s: Song, i: number) => (
   <Card key={s.id} title={s.title} subtitle={s.artist} url={s.thumbnailUrl} play={() => void attempt(playFrom("Home", list, i))} size={168} />
 );
+
+/** A new library has nothing to show yet, so Home says where to begin: three plain ways in, each one click. */
+function GettingStarted() {
+  const ways: [string, string, () => void][] = [
+    ["Search for a song or an artist", "Type in the box above, or press Ctrl K", () => useUi.setState({ searching: true })],
+    ["Bring a playlist you already have", "From Spotify or YouTube, as a link", () => void importPlaylist()],
+    ["Add music from this PC", "Files or a folder, played without the internet", () => void attempt(api.importMusic(false).then((n) => n && toast(`Added ${count(n)} from this PC`)))],
+  ];
+  return (
+    <section className="getting-started" aria-label="Getting started">
+      <h2>Begin with your own music</h2>
+      {ways.map(([title, detail, run]) => (
+        <button key={title} onClick={run}><span><b>{title}</b><i>{detail}</i></span><ArrowRight size={18} /></button>
+      ))}
+    </section>
+  );
+}
 
 export function Home() {
   const version = useLibrary((l) => l.counts.join());
@@ -56,7 +75,7 @@ export function Home() {
           <MoreLike version={version} />
           <TopPicks version={version} />
           {taste.rediscover.length > 3 && <Shelf title="Rediscover" subtitle="Songs you loved and haven't played in a while">{taste.rediscover.map(songCard(taste.rediscover))}</Shelf>}
-          {!taste.recent.length && !taste.mixes.length && <Empty icon={Sparkle} title="Home fills up as you listen"><p>Search for a song with Ctrl K, or pick a mood below.</p></Empty>}
+          {!taste.recent.length && !taste.mixes.length && <GettingStarted />}
         </>}
       <section className="moods" aria-label="Moods">
         <h2>Moods</h2>

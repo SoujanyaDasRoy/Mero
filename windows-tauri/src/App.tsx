@@ -54,7 +54,7 @@ function useShortcuts() {
 
 /** The theme and accent chosen in Settings (the phone's defaults until one is chosen); System follows Windows. */
 function useTheme() {
-  const { theme_mode: mode = "Dark", accent = "cherry" } = useSettings();
+  const { theme_mode: mode = "Dark", accent = "violet" } = useSettings();
   useEffect(() => {
     const dark = matchMedia("(prefers-color-scheme: dark)");
     const apply = () => Object.assign(document.documentElement.dataset, { theme: mode === "System" ? (dark.matches ? "dark" : "light") : mode.toLowerCase(), accent });
@@ -62,6 +62,36 @@ function useTheme() {
     dark.addEventListener("change", apply);
     return () => dark.removeEventListener("change", apply);
   }, [mode, accent]);
+}
+
+/**
+ * Below 1200 px the Now panel floats over the page, so it starts folded there instead of covering what was asked for, and comes
+ * back to what the person chose when the window widens. Opening it by hand in a narrow window still works.
+ */
+/** Where each page was scrolled to, so coming back to a search (or any page) puts you where you left it. */
+const scrolled = new Map<string, number>();
+function useRememberScroll(el: HTMLElement | null, key: string) {
+  useEffect(() => {
+    if (!el) return;
+    const want = scrolled.get(key) ?? 0;
+    let tries = 0;
+    // the page may still be filling in, so try for a moment until it is tall enough
+    const restore = () => { el.scrollTop = want; if (want && Math.abs(el.scrollTop - want) > 2 && tries++ < 90) requestAnimationFrame(restore); };
+    if (want) requestAnimationFrame(restore);
+    const save = () => scrolled.set(key, el.scrollTop);
+    el.addEventListener("scroll", save, { passive: true });
+    return () => el.removeEventListener("scroll", save);
+  }, [el, key]);
+}
+
+function useFloatingPanel() {
+  useEffect(() => {
+    const narrow = matchMedia("(width < 1200px)");
+    const apply = () => useUi.setState({ right: narrow.matches ? false : localStorage.getItem("panel_right") !== "false" });
+    apply();
+    narrow.addEventListener("change", apply);
+    return () => narrow.removeEventListener("change", apply);
+  }, []);
 }
 
 function Page({ route }: { route: Route }) {
@@ -96,6 +126,9 @@ export function App() {
   const dark = useSettings((s) => s.theme_mode !== "Light");
   useShortcuts();
   useTheme();
+  useFloatingPanel();
+  const pageKey = `${JSON.stringify({ ...route, tab: undefined, kind: undefined })}-${reload}`;
+  useRememberScroll(scroller, pageKey);
   const covered = nowPlaying && hasSong;
   return (
     <>
@@ -107,7 +140,7 @@ export function App() {
           <motion.main
             className="page panel"
             // a tab inside a page is not another page: what is on screen stays
-            key={`${JSON.stringify({ ...route, tab: undefined, kind: undefined })}-${reload}`}
+            key={pageKey}
             ref={setScroller}
             initial={still ? false : { opacity: 0, y: 10, filter: "blur(4px)" }}
             animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
@@ -117,7 +150,7 @@ export function App() {
             <ScrollRoot value={scroller}><Guard><Page route={route} /></Guard></ScrollRoot>
           </motion.main>
         </AnimatePresence>
-        {right && <RightPanel />}
+        {right && !covered && <RightPanel />}
         <PlayerBar showQueue={() => { setTab("queue"); useUi.setState({ nowPlaying: true }); }} />
       </div>
       {covered && <Guard><NowPlaying tab={tab} setTab={setTab} /></Guard>}
