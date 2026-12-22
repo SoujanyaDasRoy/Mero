@@ -197,7 +197,7 @@ export function MeroIdSection() {
           <span className="id-status" data-state={s.syncing ? "busy" : s.lastError || s.state !== "on" ? "off" : "ok"}><span className="dot" />{status}</span>
         </div>
         {s.state === "on" && <Button icon={ArrowsClockwise} onClick={() => void attempt(api.idSyncNow(), "Synced")} disabled={s.syncing || !s.allowed}>Sync now</Button>}
-        {s.state === "off" && <Button kind="primary" onClick={() => void attempt(api.idTurnOn(), "Sync is on")} disabled={!s.allowed}>Turn on sync</Button>}
+        {s.state !== "on" && <Button kind="primary" onClick={() => void attempt(api.idTurnOn(), s.state === "off" ? "Sync is on" : "Your Mero ID is made")} disabled={!s.allowed}>{s.state === "off" ? "Turn on sync" : "Make a new Mero ID"}</Button>}
       </div>
 
       <Section title={s.state === "on" ? "Log in as a different Mero ID" : "Bring your library over"} />

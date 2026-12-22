@@ -1,4 +1,5 @@
 // Settings and the Equalizer. What sync carries between devices (theme, accent, name) is kept as the phone keeps it.
+import { listen } from "@tauri-apps/api/event";
 import { motion } from "motion/react";
 import { Switch } from "radix-ui";
 import { OutputMenu } from "./OutputPicker";
@@ -48,10 +49,15 @@ export function Toggle({ label, on, disabled, set }: { label: string; on: boolea
 /** Looks for a newer Mero on GitHub, and installs it when asked. */
 function UpdateRow() {
   const [state, setState] = useState<"idle" | "checking" | "installing">("idle");
-  const [offer, setOffer] = useState<string | null>(null);
+  const [ready, setReady] = useState<string | null>(null);
+  useEffect(() => {
+    void api.pendingUpdate().then(setReady, () => {});
+    const heard = listen<string>("update-ready", (e) => setReady(e.payload));
+    return () => { void heard.then((off) => off()); };
+  }, []);
   const check = async () => {
     setState("checking");
-    try { const v = await api.checkUpdate(); setOffer(v); if (!v) toast("Mero is up to date"); }
+    try { const v = await api.checkUpdate(); setReady(v); if (!v) toast("Mero is up to date"); }
     catch { toast.error("Couldn't check for updates. Check your connection."); }
     setState("idle");
   };
@@ -60,8 +66,8 @@ function UpdateRow() {
     try { await api.installUpdate(); } catch { toast.error("The update didn't install. Try again."); setState("idle"); }
   };
   return (
-    <Row icon={ArrowsClockwise} title="Updates" detail={offer ? `Mero ${offer} is out. Mero closes, updates and opens again.` : "Mero updates from GitHub when you ask"}>
-      {offer
+    <Row icon={ArrowsClockwise} title="Updates" detail={ready ? `Mero ${ready} is downloaded. Mero closes, updates and opens again.` : "Mero looks for updates by itself and downloads them"}>
+      {ready
         ? <Button kind="primary" onClick={() => void install()} disabled={state === "installing"}>{state === "installing" ? "Installing…" : "Install and restart"}</Button>
         : <Button onClick={() => void check()} disabled={state === "checking"}>{state === "checking" ? "Checking…" : "Check for updates"}</Button>}
     </Row>

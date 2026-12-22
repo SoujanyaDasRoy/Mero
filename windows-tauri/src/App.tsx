@@ -85,13 +85,17 @@ function useRememberScroll(el: HTMLElement | null, key: string) {
 }
 
 /** Nobody is looking (the window is hidden, or a game has the screen): the page stops animating, see the "quiet" rules in app.css. */
-/** Once, a little after start: say so if a newer Mero is out, with a button to install it. */
+/** Mero downloads a newer version by itself; this only says it is ready, and installs when the person says so. */
 function useUpdateNotice() {
   useEffect(() => {
-    const t = setTimeout(() => void api.checkUpdate().then((v) => {
-      if (v) toast(`Mero ${v} is out`, { duration: 15000, action: { label: "Update", onClick: () => void api.installUpdate().catch(() => toast.error("The update didn't install. Try again in Settings.")) } });
-    }, () => {}), 20000);
-    return () => clearTimeout(t);
+    const say = (v: string) => toast(`Mero ${v} is ready`, {
+      duration: 20000,
+      description: "Mero closes, updates and opens again.",
+      action: { label: "Install", onClick: () => void api.installUpdate().catch(() => toast.error("The update didn't install. Try again in Settings, About.")) },
+    });
+    const heard = listen<string>("update-ready", (e) => say(e.payload));
+    void api.pendingUpdate().then((v) => { if (v) say(v); }, () => {});
+    return () => { void heard.then((off) => off()); };
   }, []);
 }
 

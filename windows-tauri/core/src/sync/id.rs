@@ -69,7 +69,7 @@ impl MeroId {
         self.store.account()
     }
 
-    /// Makes the Mero ID on first run, unless the person turned sync off; then syncs. Offline is simply tried again later.
+    /// Makes the Mero ID if this device has none, then syncs. Only for when the person asked (`turn_on`).
     pub async fn ensure_and_sync(&self) -> Result<(), IdError> {
         {
             let _one = self.busy.lock().await; // a start and a click at once must not make two Mero IDs
@@ -84,6 +84,15 @@ impl MeroId {
             }
         }
         self.sync().await
+    }
+
+    /// A start-up or timed sync. Only for a device that already has a Mero ID: making one is the person's choice
+    /// (`turn_on`, or logging in to the phone's), never something that happens on its own.
+    pub async fn sync_if_signed_in(&self) -> Result<(), IdError> {
+        if self.store.state() == SyncState::On && self.account().is_some() {
+            return self.sync().await;
+        }
+        Ok(())
     }
 
     pub async fn turn_on(&self) -> Result<(), IdError> {
@@ -328,5 +337,29 @@ mod tests {
         assert!(check_credentials("soujanya", "SOUJANYA").is_err(), "the username as the password");
         assert!(check_credentials("sou.jan", "aaaaaaaaaa").is_err(), "one character repeated");
         assert_eq!(check_credentials("  Sou.Jan  ", "river stone 42"), Ok(()), "case and spaces around a name are forgiven");
+    }
+
+    fn fresh_device(dir: &std::path::Path) -> MeroId {
+        let library = std::sync::Arc::new(crate::data::library::Library::in_memory().unwrap());
+        let state = LibraryState { library, covers: dir.join("covers") };
+        // nothing listens on port 1: a device that tried to make a Mero ID would fail here, and could not reach anyone's real one
+        MeroId::new(IdApi::at("http://127.0.0.1:1".into()), MeroIdStore::new(dir.join("mero-id.json")), state, "test PC".into())
+    }
+
+    #[tokio::test]
+    async fn a_new_device_does_not_make_a_mero_id_by_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = fresh_device(dir.path());
+        assert_eq!(id.sync_if_signed_in().await, Ok(()), "nothing to sync, so nothing to fail");
+        assert!(id.account().is_none(), "no Mero ID was made");
+        assert_eq!(id.store.state(), SyncState::Never, "so first-run can still offer the phone's");
+    }
+
+    #[tokio::test]
+    async fn turning_sync_on_is_what_makes_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = fresh_device(dir.path());
+        // it tries (and here cannot reach anyone); that it tries is the difference from the start-up sync above
+        assert_eq!(id.turn_on().await, Err(IdError::Network));
     }
 }

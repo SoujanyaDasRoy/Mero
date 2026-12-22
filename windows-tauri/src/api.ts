@@ -231,6 +231,7 @@ export const api = {
   friendRemove: (id: number) => call<void>("friend_remove", { id }),
   friendProfile: (name: string | undefined, share: boolean | undefined) => call<void>("friend_profile", { name, share }),
   /** The version GitHub offers, if it is newer than this one. */
+  pendingUpdate: () => call<string | null>("pending_update"),
   checkUpdate: () => call<string | null>("check_update"),
   installUpdate: () => call<void>("install_update"),
   listenAsk: (host: number) => call<void>("listen_ask", { host }),
