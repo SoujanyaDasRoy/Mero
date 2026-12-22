@@ -122,7 +122,8 @@ export function Transport({ large }: { large?: boolean }) {
 
 export function Timeline({ stacked }: { stacked?: boolean }) {
   const { durationMs, status } = usePlayer();
-  const position = usePosition();
+  // once a second is plenty for a thin bar and its clock; Now Playing, which follows lyrics, wants it quicker
+  const position = usePosition(useUi((u) => u.nowPlaying) ? 250 : 1000);
   const [held, setHeld] = useState<number | null>(null);
   const still = status !== "playing" && status !== "paused";
   return (

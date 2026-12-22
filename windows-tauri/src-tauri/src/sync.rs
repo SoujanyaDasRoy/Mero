@@ -69,7 +69,10 @@ pub fn start(app: AppHandle) {
     let timer = app.clone();
     async_runtime::spawn(async move {
         loop {
-            run(&timer).await;
+            // not while a game has the screen: the next turn comes in five minutes anyway
+            if !crate::quiet::gaming() {
+                run(&timer).await;
+            }
             tokio::time::sleep(Duration::from_secs(300)).await;
         }
     });

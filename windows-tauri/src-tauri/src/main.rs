@@ -7,6 +7,7 @@ mod library;
 mod media_keys;
 mod open;
 mod podcasts;
+mod quiet;
 mod share;
 mod social;
 mod sync;
@@ -289,6 +290,7 @@ fn main() {
             social::start(app.handle().clone());
             watch::start(app.handle().clone());
             window::tray(app)?;
+            quiet::start(app.handle().clone());
             Ok(())
         })
         .on_window_event(window::event)

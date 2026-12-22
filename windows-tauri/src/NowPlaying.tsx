@@ -1,7 +1,7 @@
 import { ArrowDown, CaretDown, DotsSixVertical, Heart, MusicNotes, ThumbsDown, X } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { toast } from "sonner";
-import { type FormEvent, type UIEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type FormEvent, type UIEvent, memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Lyrics, type Song, api } from "./api";
 import { Timeline, Transport } from "./Frame";
 import { attempt, newPlaylistWith, goToArtist, AddButton, Cover, Failed, Guard, IconButton, LikeButton, Marquee, SongMenuButton, SongRow } from "./parts";
@@ -96,6 +96,18 @@ function WrongLyrics({ song, found, close }: { song: Song; found: (l: Lyrics) =>
   );
 }
 
+/** The lines only change when the line being sung does, not four times a second like the clock that decides it. */
+const LyricLines = memo(function LyricLines({ lines, synced, current }: { lines: Lyrics["lines"]; synced: boolean; current: number }) {
+  return lines.map((l, i) => (
+    <button
+      key={i} data-line={i} disabled={!synced} lang={/[ऀ-ॿ]/.test(l.text) ? "hi" : undefined}
+      className={i === current ? "now" : i < current ? "past" : ""} aria-current={i === current || undefined} onClick={() => void api.seek(l.atMs)}
+    >
+      {l.text}
+    </button>
+  ));
+});
+
 function LyricsTab({ song }: { song: Song }) {
   const [found, setFound] = useState<Lyrics | string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -139,14 +151,7 @@ function LyricsTab({ song }: { song: Song }) {
         onWheel={(e) => { if (e.ctrlKey) zoom(e.deltaY < 0 ? 0.1 : -0.1); else scrolledByHand(); }}
         onTouchMove={scrolledByHand} onPointerDown={(e) => { if (e.target === e.currentTarget) scrolledByHand(); }}
       >
-        {found.lines.map((l, i) => (
-          <button
-            key={i} data-line={i} disabled={!found.synced} lang={/[ऀ-ॿ]/.test(l.text) ? "hi" : undefined}
-            className={i === current ? "now" : i < current ? "past" : ""} aria-current={i === current || undefined} onClick={() => void api.seek(l.atMs)}
-          >
-            {l.text}
-          </button>
-        ))}
+        <LyricLines lines={found.lines} synced={found.synced} current={current} />
       </div>
     );
   return (

@@ -44,7 +44,8 @@ i { font-style: normal; }
 .marquee { display: block; overflow: hidden; white-space: nowrap; min-width: 0; }
 .marquee .track { display: inline-flex; gap: 56px; }
 .marquee .track > span { flex: none; }
-.marquee .slides { animation: slide var(--time) linear infinite; }
+/* a long title slides twice when it appears, then rests: a loop that never ends keeps the graphics process awake for good */
+.marquee .slides { animation: slide var(--time) linear 2; }
 /* the pause before it moves is 1.6 s; as a share of the whole it is close enough for any title */
 @keyframes slide { 0%, 18% { translate: 0; } 100% { translate: var(--run); } }
 
@@ -89,20 +90,21 @@ dialog footer { display: flex; justify-content: end; gap: 8px; }
 .ambient .backdrop canvas { opacity: 0.9; }
 .ambient .backdrop::after { display: none; }
 .ambient::after { content: ""; position: absolute; inset: 0; background: var(--ambient-veil); }
-@media (prefers-reduced-motion: no-preference) { .ambient .backdrop { animation: drift 48s var(--ease) infinite alternate; } }
+/* always-on chrome (panels, bar, search) has no backdrop blur: with anything moving beneath it the graphics process re-blurred it every frame; only short-lived overlays blur */
+/* the glow stays still: a slow drift cost a quarter of a core in the graphics process */
 @keyframes drift { from { transform: scale(1.04) translate(0, 0); } to { transform: scale(1.16) translate(-2%, 1.5%); } }
 
 .frame { --left-w: 272px; --right-w: 320px; height: 100%; display: grid; grid-template: 68px minmax(0, 1fr) 90px / var(--left-w) minmax(0, 1fr) var(--right-w); gap: 12px; padding: 0 12px 12px; transition: grid-template-columns 320ms var(--ease); }
 .frame[data-left="rail"] { --left-w: 72px; }
 .frame[data-right="closed"] { grid-template-columns: var(--left-w) minmax(0, 1fr); }
-.panel { min-height: 0; border: 1px solid var(--hairline); border-radius: var(--radius-group); background: var(--panel); backdrop-filter: blur(26px) saturate(1.5); box-shadow: var(--shadow-soft); }
+.panel { min-height: 0; border: 1px solid var(--hairline); border-radius: var(--radius-group); background: var(--panel); box-shadow: var(--shadow-soft); }
 
 /* the top bar, copied from Safari's toolbar: soft pills of plain icons around one rounded field */
 .top-bar { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(150px, 720px) minmax(max-content, 1fr); align-items: center; gap: 16px; position: relative; z-index: 8; container-type: inline-size; }
 .tb-side { display: flex; align-items: center; gap: 10px; min-width: 0; padding-left: 6px; }
 .tb-side.end { justify-content: flex-end; padding: 0 138px 0 0; } /* the window's own buttons sit at the far right */
 .brand-tile { width: 42px; height: 42px; margin-right: 4px; border-radius: 12px; filter: drop-shadow(0 2px 6px color-mix(in srgb, var(--accent) 45%, transparent)); }
-.tb-pill { display: flex; align-items: center; height: 42px; padding: 0 4px; border: 1px solid var(--hairline); border-radius: 21px; background: var(--panel); backdrop-filter: blur(20px); }
+.tb-pill { display: flex; align-items: center; height: 42px; padding: 0 4px; border: 1px solid var(--hairline); border-radius: 21px; background: var(--panel); }
 .tb-icon { min-width: 40px; height: 34px; display: grid; place-items: center; border-radius: 17px; color: var(--icon-2); transition: background 140ms, color 140ms; }
 .tb-icon:hover:not(:disabled) { background: var(--hover); color: var(--icon); }
 .tb-icon:disabled { opacity: 0.35; }
@@ -110,7 +112,7 @@ dialog footer { display: flex; justify-content: end; gap: 8px; }
 .tb-chevron { width: 26px; height: 34px; margin-left: -6px; display: grid; place-items: center; border-radius: 13px; color: var(--icon-2); }
 .tb-chevron:hover, .tb-chevron[data-state="open"] { background: var(--hover); color: var(--icon); }
 .mirror { transform: scaleX(-1); }
-.search-field { position: relative; height: 42px; display: flex; align-items: center; padding: 0 14px; border: 1px solid color-mix(in srgb, var(--text) 20%, transparent); border-radius: 21px; background: color-mix(in srgb, var(--text) 8%, var(--panel)); backdrop-filter: blur(20px); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16); color: var(--text-2); font-size: 14.5px; cursor: text; transition: border-color 140ms, box-shadow 180ms, background 140ms; }
+.search-field { position: relative; height: 42px; display: flex; align-items: center; padding: 0 14px; border: 1px solid color-mix(in srgb, var(--text) 20%, transparent); border-radius: 21px; background: color-mix(in srgb, var(--text) 8%, var(--panel)); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16); color: var(--text-2); font-size: 14.5px; cursor: text; transition: border-color 140ms, box-shadow 180ms, background 140ms; }
 .search-field:hover { background: color-mix(in srgb, var(--text) 12%, var(--panel)); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .search-field[data-on] { border-color: var(--accent); background: color-mix(in srgb, var(--text) 10%, var(--panel-solid, var(--panel))); }
 .search-field[data-on] { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 14%, transparent); }
@@ -227,10 +229,11 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .now-art { position: relative; display: block; width: 100%; isolation: isolate; border-radius: 16px; }
 .now-art .glow { position: absolute; inset: 6% 4% -4%; z-index: -1; background: center / cover no-repeat; filter: blur(26px) saturate(1.6); opacity: 0.75; border-radius: 24px; }
 .now-art .cover { width: 100%; border-radius: 16px; box-shadow: var(--shadow-soft); }
-.eq-bars { position: absolute; left: 12px; bottom: 12px; display: flex; align-items: end; gap: 3px; height: 18px; padding: 5px 6px; border-radius: 8px; background: rgb(0 0 0 / 45%); backdrop-filter: blur(8px); }
+.eq-bars { position: absolute; left: 12px; bottom: 12px; display: flex; align-items: end; gap: 3px; height: 18px; padding: 5px 6px; border-radius: 8px; background: rgb(0 0 0 / 45%); }
 .eq-bars i { width: 3px; height: 100%; border-radius: 2px; background: #fff; transform-origin: bottom; }
 @media (prefers-reduced-motion: no-preference) {
-  .eq-bars i { animation: bar 900ms ease-in-out infinite alternate; }
+  .eq-bars i { animation: none; }
+  .eq-bars i:nth-child(1) { transform: scaleY(0.55); } .eq-bars i:nth-child(3) { transform: scaleY(0.75); }
   .eq-bars i:nth-child(2) { animation-delay: -300ms; animation-duration: 700ms; }
   .eq-bars i:nth-child(3) { animation-delay: -600ms; animation-duration: 1100ms; }
 }
@@ -269,7 +272,7 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 
 /* --- player bar --- */
 
-.player-bar { container-type: inline-size; grid-column: 1 / -1; min-width: 0; border: 1px solid var(--bar-edge); border-radius: 20px; background: var(--bar-glass); backdrop-filter: blur(40px) saturate(1.6); box-shadow: var(--shadow-soft); display: flex; align-items: center; gap: 24px; padding: 0 20px 0 10px; }
+.player-bar { container-type: inline-size; grid-column: 1 / -1; min-width: 0; border: 1px solid var(--bar-edge); border-radius: 20px; background: var(--bar-glass); box-shadow: var(--shadow-soft); display: flex; align-items: center; gap: 24px; padding: 0 20px 0 10px; }
 .bar-song { flex: 1 1 0; min-width: 180px; display: flex; align-items: center; gap: 6px; }
 .bar-song > button:first-child { flex: none; border-radius: 16px; margin-right: 8px; }
 .bar-song > .bar-words { flex: 0 1 auto; }
@@ -668,7 +671,7 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .add-circle:active { scale: 0.94; }
 .choice-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .menu-item .tick { color: var(--accent); }
-.live-dot { width: 7px; height: 7px; margin-left: 8px; border-radius: 50%; background: var(--accent); animation: pulse 1.8s ease-in-out infinite; }
+.live-dot { width: 7px; height: 7px; margin-left: 8px; border-radius: 50%; background: var(--accent); }
 @keyframes pulse { 50% { opacity: 0.35; scale: 0.8; } }
 
 /* Mero ID in Settings */
@@ -841,3 +844,6 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .now-heading > div { -webkit-mask-image: none; }
 @container (width < 300px) { .transport.large > :first-child, .transport.large > :last-child { display: none; } .transport.large { justify-content: center; gap: 16px; } }
 .now-extras { display: flex; align-items: center; justify-content: center; gap: 28px; margin-top: 10px; opacity: 0.8; transition: opacity 160ms; } .now-extras:hover, .now-extras:focus-within { opacity: 1; }
+
+/* Quiet: nobody is looking, or a game has the screen. Nothing moves and nothing is blurred; the music does not care. */
+:root[data-quiet] *, :root[data-quiet] *::before, :root[data-quiet] *::after { animation: none !important; transition: none !important; backdrop-filter: none !important; }

@@ -26,7 +26,8 @@
         },
         "decorations": false,
         "shadow": true,
-        "center": true
+        "center": true,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --enable-low-end-device-mode"
       }
     ],
     "security": {

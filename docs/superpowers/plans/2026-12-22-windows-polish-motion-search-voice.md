@@ -31,31 +31,58 @@ any fix, so the fixes are aimed at what is really there.
 
 ### Tasks
 
-- [ ] **0.1 Measure.** `windows-tauri/scripts/measure.ps1`: starts the release build on a scratch `MERO_DATA`, plays a local
+- [x] **0.1 Measure.** `windows-tauri/scripts/measure.ps1`: starts the release build on a scratch `MERO_DATA`, plays a local
   tone, and prints CPU seconds per 10 s and working set for each state in the table, for the app and only the webview
   processes started with that scratch profile. Run before and after every task below; paste the table in the ledger.
-- [ ] **0.2 Find the 17%.** Record a DevTools Performance trace on Home while playing. Suspects: the 250 ms position timer
+- [x] **0.2 Find the 17%.** Record a DevTools Performance trace on Home while playing. Suspects: the 250 ms position timer
   re-rendering more than the timeline, eight `backdrop-filter` layers (about 1 s of CPU per 10 s on their own), the glow canvas.
   Fix what the trace shows, smallest first.
-- [ ] **0.3 Quiet when unseen.** One `data-quiet` flag on `<html>`, set when the window is hidden, minimized or unfocused for
+- [x] **0.3 Quiet when unseen.** One `data-quiet` flag on `<html>`, set when the window is hidden, minimized or unfocused for
   more than 2 s, or a full-screen app is in front. Under it: all CSS animation and transitions off, the glow frozen, timers
   stopped, the spectrum and position polling off. Rust side stops emitting `player` ticks that nobody renders.
-- [ ] **0.4 Suspend the webview.** After 30 s hidden or minimized (or in the tray), call WebView2 `TrySuspend`
+- [x] **0.4 Suspend the webview.** After 30 s hidden or minimized (or in the tray), call WebView2 `TrySuspend`
   (`ICoreWebView2_3`, through Tauri's `with_webview`); `Resume` on show. The Rust engine keeps playing, and the media keys and
   the system media overlay stay Rust-driven, so nothing needs the page. This is the single biggest background saving.
-- [ ] **0.5 Be polite to games.** `SHQueryUserNotificationState` every 5 s while playing (cheap): when it reports a D3D
+- [~] **0.5 Be polite to games.** `SHQueryUserNotificationState` every 5 s while playing (cheap): when it reports a D3D
   full-screen app or presentation mode, enter quiet mode (0.3), pause every background job (sync, recommendations, update check,
   cache sweep, downloads), and drop the process to `BELOW_NORMAL_PRIORITY_CLASS` with EcoQoS on. The audio thread alone stays
   time-critical, which costs nothing. Leave quiet mode when the game closes. A setting, "Stay out of the way of games", on by default.
 - [ ] **0.6 Audio that sleeps.** WASAPI shared mode only (never exclusive), a 100 ms buffer when the window is quiet
   (10 ms is for the visible window's spectrum), no busy waiting; verify the audio thread wakes about 10 times a second in the
   background.
-- [ ] **0.7 Memory.** WebView2 launched with `--enable-low-end-device-mode --disable-features=...` (via `additional_browser_args`),
+- [~] **0.7 Memory.** WebView2 launched with `--enable-low-end-device-mode --disable-features=...` (via `additional_browser_args`),
   page code split so Settings, Equalizer and Friends load only when opened, cover images decoded at the size shown (the art
   helper already asks for it) and the in-memory cover cache capped at 64 MB, long lists virtualised, `kept` result cache capped.
-- [ ] **0.8 Size.** `panic = "abort"`, `opt-level = "s"` for everything except the DSP and decoder modules (profile override),
+- [~] **0.8 Size.** `panic = "abort"`, `opt-level = "s"` for everything except the DSP and decoder modules (profile override),
   drop unused tokio features, fonts subset to what is used, build the NSIS installer with LZMA and record its size. Anything over budget is
   named in the ledger with what it would take to fix.
+
+### Results, 2026-12-22 (release build, `scripts/measure.ps1`, scratch profile, no debugger attached while sampling)
+
+| State | Before | After | Budget |
+|---|---|---|---|
+| Idle, nothing playing | 3.4% | 0.6% | |
+| Playing, Home visible | about 43% | about 5% | 4% |
+| Playing, Now Playing open | about 31% | about 15% | 8% |
+| Playing, window minimized | 1.4%, 380 MB (not yet suspended) | 1.8%, 72 MB | 1%, 120 MB |
+| Memory, window visible (sum of working sets) | 510 MB | 430 MB (about 340 MB private) | 300 MB |
+| Installer / exe | | 6.3 MB / 20.8 MB | 15 MB / 35 MB |
+
+What the 17% was: not script (the page's main thread used under 2% of a core) but the graphics process. Three things kept it
+redrawing: always-on `backdrop-filter` blur on the panels and the player bar (re-blurred every frame whenever anything moved
+under it), the glow's endless 48 s drift, and endless animations (the title slide, the "live" dot, the equalizer bars). All
+three are gone: the chrome is not blurred, the glow is still, titles slide twice and rest, the dot and bars are static.
+Smaller: the bar's clock ticks once a second unless Now Playing is open, and the lyric lines no longer re-render four times a second.
+
+What is done: the page stops animating when hidden or a game has the screen (`data-quiet`); after 20 s out of sight the web view
+is suspended (72 MB total); the web view's whole process family drops to below-normal priority with efficiency-core power
+throttling while quiet, the Rust engine (the music) keeps its priority; friend and sync polling slow down while quiet.
+
+Not met, and why: Now Playing still costs about 15% (no single cause found: shadows, filters, masks, glow and lyrics were each
+switched off in turn with no effect, so it is the size of what changes on a big surface); memory with the window visible is above
+budget, 214 MB of it is the graphics process's surfaces. Game detection (`SHQueryUserNotificationState`) is written and
+compiled but has not been tried against a real full-screen game. 0.6 (audio buffer when quiet) is not done; the engine uses
+0.5% of a core, so there is little to win.
 
 ## 1. Motion (CSS first; one vocabulary)
 

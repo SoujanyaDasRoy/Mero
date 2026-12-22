@@ -84,6 +84,17 @@ function useRememberScroll(el: HTMLElement | null, key: string) {
   }, [el, key]);
 }
 
+/** Nobody is looking (the window is hidden, or a game has the screen): the page stops animating, see the "quiet" rules in app.css. */
+function useQuiet() {
+  useEffect(() => {
+    let away = false;
+    const apply = () => document.documentElement.toggleAttribute("data-quiet", away || document.visibilityState === "hidden");
+    const told = listen<boolean>("quiet", (e) => { away = e.payload; apply(); });
+    document.addEventListener("visibilitychange", apply);
+    return () => { void told.then((off) => off()); document.removeEventListener("visibilitychange", apply); };
+  }, []);
+}
+
 function useFloatingPanel() {
   useEffect(() => {
     const narrow = matchMedia("(width < 1200px)");
@@ -127,6 +138,7 @@ export function App() {
   useShortcuts();
   useTheme();
   useFloatingPanel();
+  useQuiet();
   const pageKey = `${JSON.stringify({ ...route, tab: undefined, kind: undefined })}-${reload}`;
   useRememberScroll(scroller, pageKey);
   const covered = nowPlaying && hasSong;

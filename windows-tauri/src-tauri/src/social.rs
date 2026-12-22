@@ -188,13 +188,13 @@ pub fn start(app: AppHandle) {
         loop {
             refresh(&a).await;
             // 10 s: a friend asking to listen along should not wait long for an answer
-            tokio::time::sleep(Duration::from_secs(10)).await;
+            tokio::time::sleep(Duration::from_secs(if crate::quiet::is() { 20 } else { 10 })).await;
         }
     });
     let a = app.clone();
     async_runtime::spawn(async move {
         loop {
-            tokio::time::sleep(Duration::from_secs(2)).await;
+            tokio::time::sleep(Duration::from_secs(if crate::quiet::is() { 8 } else { 2 })).await;
             report(&a).await;
         }
     });
