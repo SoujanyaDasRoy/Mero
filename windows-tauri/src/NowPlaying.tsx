@@ -174,6 +174,8 @@ function QueueTab() {
   const list = useRef<HTMLDivElement>(null);
   const [dragged, setDragged] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
+  const still = useReducedMotion();
+  const seen = new Map<string, number>(); // a song queued twice still gets a key of its own, and keeps it when it moves
   useLayoutEffect(() => { list.current?.querySelector("[data-current]")?.scrollIntoView({ block: "start" }); }, []); // braces: it returns a promise, which React would take for a clean-up
   const drop = () => {
     if (dragged !== null && over !== null && dragged !== over) void api.moveInQueue(dragged, over);
@@ -188,9 +190,11 @@ function QueueTab() {
           <button className="text-button" disabled={index === null || index >= songs.length - 1} onClick={() => void attempt(api.clearUpcoming(), "Cleared what was up next")}>Clear</button>
         </div>
       )}
-      {songs.map((song, i) => (
+      {songs.map((song, i) => { const nth = seen.get(song.id) ?? 0; seen.set(song.id, nth + 1); return (
+        // the rows slide to their new places; the wrapper is the motion element because the row's own drag events are the browser's
+        <motion.div key={`${song.id}-${nth}`} layout={still ? false : "position"} transition={{ type: "spring", stiffness: 520, damping: 42 }}>
         <div
-          key={`${song.id}-${i}`} className="queue-row" draggable data-dragged={dragged === i || undefined}
+          className="queue-row" draggable data-dragged={dragged === i || undefined}
           data-over={over === i && dragged !== i ? (dragged! < i ? "below" : "above") : undefined}
           onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; setDragged(i); }}
           onDragOver={(e) => { e.preventDefault(); if (over !== i) setOver(i); }} onDrop={drop} onDragEnd={drop}
@@ -205,7 +209,8 @@ function QueueTab() {
             <IconButton icon={X} label="Remove from Up next" size={16} onClick={() => void api.removeFromQueue(i)} />
           </>} />
         </div>
-      ))}
+        </motion.div>
+      ); })}
     </div>
   );
 }

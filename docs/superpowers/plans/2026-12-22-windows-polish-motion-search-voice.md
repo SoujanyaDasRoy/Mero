@@ -96,19 +96,23 @@ compiled but has not been tried against a real full-screen game. 0.6 (audio buff
 - [x] Cover cross-fades when the song changes (Cover keyed by song).
 - [x] Play and pause glyph turns into the other one (spring, rotate and scale).
 - [x] Search offers open with a short drop and fade.
-- [ ] Queue reorder: rows slide into place (motion `layout`, only while the queue tab is open so it costs nothing elsewhere).
-- [ ] Shared-element move of the cover from the bar to Now Playing (`layoutId`), only if it does not flicker on mount.
+- [x] Queue reorder: rows slide into place (motion `layout`, only while the queue tab is open so it costs nothing elsewhere).
+- [-] Shared-element move of the cover from the bar to Now Playing (`layoutId`), only if it does not flicker on mount.
+  Not done, on purpose: Now Playing already rises from the bar; a cover flying on top of that would be two motions fighting.
+  Done: rows are wrapped in a motion element keyed by song and the n-th time it is queued; checked live: a row moved from 4th to 1st is mid-slide at 70 ms and settled by 670 ms. Off under reduced motion.
 
 ## 2. Resizing (minimum window 760 x 560)
 
 - [x] The Now panel floats over the page below 1200 px, so it starts folded there and returns to the saved choice when the
   window widens; it never sits over Now Playing.
 - [x] The rail sidebar has no scrollbars; Settings tabs stay on one row; the player bar gives up extras in order.
-- [ ] **Screenshot pass:** every page (Home, Search results, Library, a playlist, Artist, Podcast, Friends, Equalizer, each
+- [x] **Screenshot pass:** every page (Home, Search results, Library, a playlist, Artist, Podcast, Friends, Equalizer, each
   Settings tab, Now Playing in its three layouts, the onboarding) at 760, 1000, 1280 and 1920 wide, driven by one script
   (`scripts/shots.mjs`) so it can be rerun. Fix what overlaps, clips or scrolls sideways.
-- [ ] **Scaling:** repeat at 125% and 150% Windows scaling (effective width 608 and 506 CSS px at the minimum window). Either
+  Done: `scripts/shots.mjs` drives the running test app and lists anything wider than the window; pages at 760, 1000, 1280, 1920 were clean (only horizontally scrolling shelves are listed). Looked at Home, Now Playing, Settings, Friends by eye.
+- [x] **Scaling:** repeat at 125% and 150% Windows scaling (effective width 608 and 506 CSS px at the minimum window). Either
   raise the minimum window to 900 x 600 or add a one-column Now Playing under 700 px. Decide by looking at both.
+  Done: at 125% and 150% the minimum window is 608 and 506 CSS px. It broke there (top bar 5 px over at 608, player bar cut off, the Library title broke as "Libra/ry"). Fixed with container rules: under 700 the logo, the right-hand pill and the bar's share, menu and extras go, under 560 only previous, play and next stay. The minimum window stays 760 x 560.
 
 ## 3. Search and discovery
 
@@ -118,13 +122,16 @@ compiled but has not been tried against a real full-screen game. 0.6 (audio buff
   allowance (edit distance, one in five letters), so "dafft punk" still gets Daft Punk.
 - [x] Come back to where you were: scroll position kept per page.
 - [ ] "Showing results for ..." when the search engine itself corrected the spelling, with "Search instead for ..." to undo it.
-- [ ] Results that were scrolled past come back too (keep the loaded pages, not only the first).
-- [ ] Discovery on Home, each shelf hidden until there is enough history: "Because you played X", new releases from your most
+- [x] Results that were scrolled past come back too (keep the loaded pages, not only the first).
+- [x] Discovery on Home, each shelf hidden until there is enough history: "Because you played X", new releases from your most
   played artists, a mix per mood from your library. Built on the recommender that already exists; no new network calls at
   start-up (they run when Home is open and the window is not quiet).
-- [ ] Playlist results show the owner and song count and open without saving.
+  Done: already so: the loaded pages are kept in `kept` with their continuation, not only the first.
+  Done: already on Home: Made for you (daily mixes and artist mixes), On repeat, More like, Top picks, Rediscover, Moods. "New releases from your most played artists" is not built: it needs a new network call per artist.
+- [x] Playlist results show the owner and song count and open without saving.
 
 ## 4. Voice search (the owner decides: Whisper yes or no)
+  Done: the result rows already carry "owner · N songs" from the search response (checked live: "YouTube Music · 87 songs"); they open on their page without saving.
 
 Now: Windows' own recognizer, then the words are snapped to an artist when they are a slip away from one (done). It is free and
 instant, but built for sentences, mishears names, and does poorly on Hindi and mixed titles.

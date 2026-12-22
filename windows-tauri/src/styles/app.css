@@ -304,6 +304,9 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 @container (width < 830px) { .timeline { display: none; } }
 @container (width < 600px) { .volume { display: none; } }
 @container (width < 800px) { .player-bar { gap: 12px; } .player-bar > .bar-song { min-width: 120px; } .player-bar > .bar-center { flex-basis: 0; } .bar-right { gap: 0; } }
+/* a bar this narrow is a small window at 125% or 150% Windows scaling: first the extras go, then all but the three buttons that matter */
+@container (width < 700px) { .bar-controls > .bar-slot:first-child, .bar-controls > .bar-slot:last-child { display: none; } .bar-right > :not(:first-child) { display: none; } }
+@container (width < 560px) { .bar-controls > .bar-slot { display: none; } .bar-center .transport > :first-child, .bar-center .transport > :last-child { display: none; } .bar-center .transport { gap: 14px; } }
 
 /* --- Now Playing --- */
 
@@ -411,7 +414,7 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .toast { font: inherit !important; border-radius: 12px !important; }
 
 .page-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
-.page-head h1 { flex: 1; min-width: 0; font-size: 32px; line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.page-head h1 { flex: 1 1 auto; min-width: 0; font-size: 32px; line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .page-actions, .list-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .list-actions { margin: 4px 0 16px; }
 .section { display: flex; align-items: end; gap: 12px; margin: 32px 0 10px; }
@@ -703,6 +706,8 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 /* A narrow window: the search field keeps its room, and what it can do without goes first */
 @container (width < 1060px) { .tb-extra, .search-field .hint-key { display: none; } }
 @container (width < 880px) { .search-field .reload { display: none; } .search-field .mic { right: 8px; } .search-field input { padding-right: 52px; } .top-bar { gap: 10px; } }
+@container (width < 700px) { .brand-tile { display: none; } .tb-side.end .tb-pill { display: none; } .top-bar { gap: 8px; } }
+@container (width < 560px) { .tb-side:not(.end) .tb-pill + .tb-pill { display: none; } }
 
 /* the sleep timer, and the queue's own actions */
 .sleep[data-on] { color: var(--accent); }
