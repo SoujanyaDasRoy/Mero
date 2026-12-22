@@ -437,7 +437,10 @@ private fun MeroContent(
     val updateState by updates.state.collectAsStateWithLifecycle()
     // One quiet check per cold start. It says nothing unless there is
     // something to say — see UpdateRepository.check.
-    LaunchedEffect(Unit) { updates.check() }
+    LaunchedEffect(Unit) {
+        updates.check()
+        updates.fetchInBackground()
+    }
 
     DisposableEffect(Unit) { onDispose { connection.release() } }
 
@@ -1790,13 +1793,25 @@ private fun MeroContent(
                             loading = homeLoading,
                             error = homeError,
                             onRetry = { loadHome() },
+                            // Pulling down is a deliberate "what's new": it looks for a new Mero too, and says so if there is one.
+                            onPull = {
+                                scope.launch {
+                                    updates.check(manual = true)
+                                    when (val u = updates.state.value) {
+                                        is UpdateState.Available -> say("Mero " + u.release.versionName + " is out")
+                                        is UpdateState.Downloaded -> say("Mero " + u.release.versionName + " is ready to install")
+                                        else -> Unit
+                                    }
+                                    updates.fetchInBackground()
+                                }
+                            },
                             onLoadMore = { loadMoreHome() },
                             loadingMore = homeLoadingMore,
                             onSongClick = { song, context -> playFrom(song, context, "Home") },
                             displayName = displayName,
                             recentlyPlayed = recentlyPlayed,
-                            updateAvailableVersion = (updateState as? UpdateState.Available)
-                                ?.release?.versionName,
+                            updateAvailableVersion = (updateState as? UpdateState.Available)?.release?.versionName
+                                ?: (updateState as? UpdateState.Downloaded)?.release?.versionName,
                             onUpdateClick = { openFrom(SettingsRoute) },
                             contentPadding = contentPadding,
                             customLogo = customLogo,

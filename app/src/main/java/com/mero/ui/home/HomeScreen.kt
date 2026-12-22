@@ -85,6 +85,8 @@ fun HomeScreen(
     recentlyPlayed: List<Song>,
     updateAvailableVersion: String?,
     onUpdateClick: () -> Unit,
+    /** A pull-down, on top of the feed reloading. */
+    onPull: () -> Unit = {},
     contentPadding: PaddingValues,
     /** "Made for you": one mix per artist this listener loves. */
     mixes: List<com.mero.data.MixSeed> = emptyList(),
@@ -220,6 +222,7 @@ fun HomeScreen(
                 onRefresh = {
                     pulled = true
                     onRetry()
+                    onPull()
                 },
             ) {
             LazyColumn(
