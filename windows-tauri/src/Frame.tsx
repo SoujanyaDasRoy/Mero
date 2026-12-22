@@ -4,6 +4,7 @@ import {
   SpinnerGap, Square, X,
 } from "@phosphor-icons/react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useId, useRef, useState } from "react";
 import { type Song, api, songLink } from "./api";
 import tile from "./assets/mero_tile.png";
@@ -96,6 +97,7 @@ export function TopBar() {
 export function Transport({ large }: { large?: boolean }) {
   const { status, shuffle, repeat } = usePlayer();
   const playing = status === "playing";
+  const still = useReducedMotion();
   const after = { off: "all", all: "one", one: "off" } as const;
   const repeatLabel = { off: "Repeat is off", all: "Repeating everything", one: "Repeating this song" }[repeat];
   const Main = status === "loading" ? SpinnerGap : playing ? Pause : Play;
@@ -104,7 +106,13 @@ export function Transport({ large }: { large?: boolean }) {
       <IconButton icon={Shuffle} size={large ? 20 : 18} label={shuffle ? "Shuffle is on" : "Shuffle is off"} on={shuffle} onClick={() => void api.setShuffle(!shuffle)} />
       <IconButton icon={SkipBack} label="Previous (Ctrl+←)" filled size={24} className="strong" onClick={() => void api.previous()} />
       <button className="play" aria-label={playing ? "Pause" : "Play"} title={`${playing ? "Pause" : "Play"} (Space)`} onClick={() => void api.toggle()}>
-        <Main size={large ? 32 : 26} weight={status === "loading" ? "regular" : "fill"} className={status === "loading" ? "spin" : ""} />
+        {/* the glyph turns into the next one instead of being swapped */}
+        <AnimatePresence mode="popLayout" initial={false}>
+          <motion.span key={Main === Pause ? "pause" : Main === Play ? "play" : "wait"} className="play-glyph"
+            initial={still ? false : { scale: 0.5, opacity: 0, rotate: -40 }} animate={{ scale: 1, opacity: 1, rotate: 0 }} exit={still ? undefined : { scale: 0.5, opacity: 0, rotate: 40 }} transition={{ type: "spring", stiffness: 520, damping: 30 }}>
+            <Main size={large ? 32 : 26} weight={status === "loading" ? "regular" : "fill"} className={status === "loading" ? "spin" : ""} />
+          </motion.span>
+        </AnimatePresence>
       </button>
       <IconButton icon={SkipForward} label="Next (Ctrl+→)" filled size={24} className="strong" onClick={() => void api.next()} />
       <IconButton icon={repeat === "one" ? RepeatOnce : Repeat} size={large ? 20 : 18} label={repeatLabel} on={repeat !== "off"} onClick={() => void api.setRepeat(after[repeat])} />

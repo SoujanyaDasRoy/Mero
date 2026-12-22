@@ -54,7 +54,7 @@ function CoverGestures({ song }: { song: Song }) {
       onDragEnd={(_, { offset }) => { if (Math.abs(offset.x) > SKIP_PX) void (offset.x < 0 ? api.next() : api.previous()); }}
       onDoubleClick={() => { if (!liked) void attempt(api.toggleLike(song)); setPops((n) => n + 1); }}
     >
-      <Cover url={song.thumbnailUrl} size={460} under={120} />
+      <Cover key={song.id} url={song.thumbnailUrl} size={460} under={120} />
       <AnimatePresence>
         {pops > 0 && <motion.span key={pops} className="cover-heart" aria-hidden initial={{ scale: 0.3, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ opacity: 0 }} transition={{ type: "spring", stiffness: 380, damping: 14 }} onAnimationComplete={() => setTimeout(() => setPops(0), 350)}><Heart size={96} weight="fill" /></motion.span>}
       </AnimatePresence>

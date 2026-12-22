@@ -134,7 +134,13 @@ dialog footer { display: flex; justify-content: end; gap: 8px; }
 .offer.song i { color: var(--text-2); font-size: 12px; }
 .offer.song .go { opacity: 0; }
 .offer.song[aria-selected="true"] .go { opacity: 1; color: var(--accent); }
-.offer.all { margin-top: 4px; border-top: 1px solid var(--hairline); border-radius: 0 0 10px 10px; color: var(--text-2); }
+.offer span b { font-weight: 700; }
+.offer span { color: var(--text-2); }
+.offer.song span { color: var(--text); }
+.offers-foot { position: sticky; bottom: -6px; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 6px -6px -6px; padding: 10px 18px; border-top: 1px solid var(--hairline); background: var(--panel-solid); font-size: 12.5px; color: var(--text-2); }
+.offers-foot button { color: var(--text-2); } .offers-foot button:hover { color: var(--text); } .offers-foot b { color: var(--text); font-weight: 600; }
+.offers-foot span { opacity: 0.7; white-space: nowrap; }
+@media (prefers-reduced-motion: no-preference) { .offers { animation: offers-in 180ms var(--ease); transform-origin: top center; } @keyframes offers-in { from { opacity: 0; translate: 0 -6px; scale: 0.985; } } }
 .offers-title { padding: 10px 12px 4px; font-size: 12px; font-weight: 600; color: var(--text-2); }
 .offers.start { max-height: min(520px, calc(100vh - 160px)); }
 .offers-head { display: flex; align-items: center; justify-content: space-between; }
@@ -817,3 +823,9 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .getting-started button svg { color: var(--text-2); transition: translate 200ms var(--ease), color 160ms; }
 .getting-started button:hover { padding-left: 10px; }
 .getting-started button:hover svg { translate: 4px 0; color: var(--accent); }
+
+.top-artist { display: flex; align-items: center; gap: 16px; width: 100%; max-width: 520px; margin: 0 0 14px; padding: 10px 18px 10px 10px; border-radius: 40px; background: color-mix(in srgb, var(--accent) 9%, var(--surface-2)); text-align: left; transition: background 160ms, translate 200ms var(--ease); }
+.top-artist:hover { background: color-mix(in srgb, var(--accent) 16%, var(--surface-2)); translate: 2px 0; }
+.top-artist span { display: grid; min-width: 0; } .top-artist b { font-size: 16px; } .top-artist i { font-style: normal; font-size: 13px; color: var(--text-2); }
+.play-glyph { display: grid; place-items: center; }
+@media (prefers-reduced-motion: no-preference) { @keyframes cover-in { from { opacity: 0; scale: 1.04; } } .now-song .cover-touch .cover img { animation: cover-in 520ms var(--ease) both; } }

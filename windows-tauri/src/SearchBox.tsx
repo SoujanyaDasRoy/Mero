@@ -3,6 +3,7 @@ import * as events from "@tauri-apps/api/event";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { type SearchItem, api } from "./api";
+import { distance, plain } from "./Browse";
 import { isLink, openPasted } from "./Library";
 import { Cover, attempt } from "./parts";
 import { StartPage, recentResults, remember } from "./StartPage";
@@ -14,6 +15,12 @@ const VOICE_TROUBLE: Record<string, string> = {
   silence: "Didn't hear anything. Tap the microphone and say the song or artist.",
   mic: "Mero can't use the microphone. In Windows Settings, Privacy & security, Microphone, let desktop apps use it.",
 };
+
+/** An offer as the search engine finished it: what was typed stays quiet, what it adds is bold. */
+function Completion({ typed, offer }: { typed: string; offer: string }) {
+  const same = offer.toLowerCase().startsWith(typed.toLowerCase());
+  return same ? <>{offer.slice(0, typed.length)}<b>{offer.slice(typed.length)}</b></> : <>{offer}</>;
+}
 
 type Entry = { kind: "words"; text: string } | { kind: "song"; item: SearchItem };
 
@@ -42,8 +49,8 @@ export function SearchBox() {
     setAt(-1);
     if (!text) { setAsks([]); setSongs([]); return; }
     let wanted = true;
-    const quick = setTimeout(() => api.suggest(text).then((r) => wanted && setAsks(r.slice(0, 6)), () => {}), 120);
-    const full = setTimeout(() => text.length > 1 && api.search(text, "song").then((r) => wanted && setSongs(r.slice(0, 5)), () => {}), 260);
+    const quick = setTimeout(() => api.suggest(text).then((r) => wanted && setAsks(r.slice(0, 4)), () => {}), 120);
+    const full = setTimeout(() => text.length > 1 && api.search(text, "song").then((r) => wanted && setSongs(r.slice(0, 4)), () => {}), 260);
     return () => { wanted = false; clearTimeout(quick); clearTimeout(full); };
   }, [text]);
 
@@ -54,13 +61,24 @@ export function SearchBox() {
   const show = (what: string) => { finish(); go({ page: "search", query: what }); };
   const play = (item: SearchItem) => { finish(); remember(item); if (item.song) void attempt(playFrom("Search", [item.song], 0)); else openItem(item, [item], "Search"); };
 
+  /** Speech recognition mishears names; if the words are a slip away from an artist, search for the artist. */
+  const snap = async (said: string) => {
+    try {
+      const q = plain(said);
+      const hit = (await api.search(said, "artist")).find((i) => i.kind === "artist" && distance(q, plain(i.title)) <= Math.floor(q.length / 4));
+      return hit?.title ?? said;
+    } catch { return said; }
+  };
+
   /** Tap to speak, tap again (or stop talking) to search for what was heard. */
   const listen = async () => {
     if (listening) return void api.stopListening();
     setListening(true); setWords(""); useUi.setState({ searching: true });
     const heard = await events.listen<string>("voice-heard", (e) => setWords(e.payload));
     try {
-      show(await api.listen());
+      const said = await api.listen();
+      setWords(said);
+      show(await snap(said));
     } catch (e) {
       const why = String(e);
       finish();
@@ -111,7 +129,7 @@ export function SearchBox() {
         <div className="offers" role="listbox" onMouseDown={(e) => e.preventDefault()}>
           {asks.map((t, i) => (
             <button key={t} role="option" aria-selected={at === i} className="offer" onClick={() => show(t)} onMouseEnter={() => setAt(i)}>
-              <MagnifyingGlass size={15} /><span>{t}</span>
+              <MagnifyingGlass size={15} /><span><Completion typed={text} offer={t} /></span>
             </button>
           ))}
           {songs.length > 0 && <p className="offers-title">Songs</p>}
@@ -120,7 +138,10 @@ export function SearchBox() {
               <Cover url={s.thumbnailUrl} size={36} /><span><b>{s.title}</b><i>{s.subtitle}</i></span><Play size={16} weight="fill" className="go" />
             </button>
           ))}
-          <button className="offer all" onClick={() => show(text)}><span>Show all results for “{text}”</span><kbd>Enter</kbd></button>
+          <footer className="offers-foot">
+            <button onClick={() => show(text)}>See all results for <b>{text}</b></button>
+            <span aria-hidden>↑↓ to move · Enter to open</span>
+          </footer>
         </div>
       )}
     </div>
