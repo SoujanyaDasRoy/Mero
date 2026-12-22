@@ -256,6 +256,22 @@ pub fn collection(id: &str, answer: &Value) -> CollectionPage {
     }
 }
 
+/// The token for the rest of a long playlist, from its first page or a later one; None when that was the last. It is the
+/// playlist shelf's own token, never the page's (that one loads "related" shelves).
+pub fn playlist_continuation(answer: &Value) -> Option<String> {
+    let shelves = [find(answer, "musicPlaylistShelfRenderer"), find(answer, "musicPlaylistShelfContinuation"), find(answer, "musicShelfContinuation")].concat();
+    let token = |n: &Value| string(n, "/continuationEndpoint/continuationCommand/token").filter(|t| !t.is_empty());
+    if shelves.is_empty() {
+        return find(answer, "continuationItemRenderer").into_iter().find_map(token);
+    }
+    shelves.iter().find_map(|s| string(s, "/continuations/0/nextContinuationData/continuation").filter(|t| !t.is_empty()).or_else(|| find(s, "continuationItemRenderer").into_iter().find_map(token)))
+}
+
+/// The songs on a later page of a long playlist.
+pub fn playlist_more(answer: &Value) -> Vec<Song> {
+    find(answer, "musicResponsiveListItemRenderer").into_iter().filter_map(|r| song_from_row(r, &Around::default())).collect()
+}
+
 pub fn home(answer: &Value) -> Vec<Shelf> {
     find(answer, "musicCarouselShelfRenderer").into_iter().filter_map(shelf).collect()
 }
@@ -368,4 +384,44 @@ mod tests {
         assert_eq!(artwork("https://yt3.googleusercontent.com/abc=w60-h60-l90-rj", 512), "https://yt3.googleusercontent.com/abc=w512-h512-l90-rj");
         assert_eq!(artwork("https://i.ytimg.com/vi/x/hqdefault.jpg", 512), "https://i.ytimg.com/vi/x/hqdefault.jpg");
     }
+
+    fn row(id: &str) -> serde_json::Value {
+        json!({ "musicResponsiveListItemRenderer": { "playlistItemData": { "videoId": id }, "flexColumns": [{ "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": format!("Song {id}") }] } } }] } })
+    }
+
+    #[test]
+    fn a_long_playlist_says_where_the_rest_is_and_a_later_page_gives_its_songs() {
+        // older shape: the token sits on the shelf
+        let first = json!({ "contents": { "sectionListRenderer": { "contents": [{ "musicPlaylistShelfRenderer": { "contents": [row("a")], "continuations": [{ "nextContinuationData": { "continuation": "MORE1" } }] } }], "continuations": [{ "nextContinuationData": { "continuation": "RELATED" } }] } } });
+        assert_eq!(playlist_continuation(&first).as_deref(), Some("MORE1"), "the shelf's token, not the page's");
+        // newer shape: the token is the last row
+        let first = json!({ "musicPlaylistShelfRenderer": { "contents": [row("a"), { "continuationItemRenderer": { "continuationEndpoint": { "continuationCommand": { "token": "MORE2" } } } }] } });
+        assert_eq!(playlist_continuation(&first).as_deref(), Some("MORE2"));
+        // a short playlist has none
+        assert_eq!(playlist_continuation(&json!({ "musicPlaylistShelfRenderer": { "contents": [row("a")] } })), None);
+
+        let later = json!({ "continuationContents": { "musicPlaylistShelfContinuation": { "contents": [row("b"), row("c")], "continuations": [{ "nextContinuationData": { "continuation": "MORE3" } }] } } });
+        assert_eq!(playlist_more(&later).iter().map(|s| &*s.id).collect::<Vec<_>>(), ["b", "c"]);
+        assert_eq!(playlist_continuation(&later).as_deref(), Some("MORE3"));
+        let later = json!({ "onResponseReceivedActions": [{ "appendContinuationItemsAction": { "continuationItems": [row("d"), { "continuationItemRenderer": { "continuationEndpoint": { "continuationCommand": { "token": "MORE4" } } } }] } }] });
+        assert_eq!(playlist_more(&later).iter().map(|s| &*s.id).collect::<Vec<_>>(), ["d"]);
+        assert_eq!(playlist_continuation(&later).as_deref(), Some("MORE4"));
+    }
+
+
+    /// Real pages of a 555-song playlist, trimmed (docs/import-vectors); the phone's parser reads the same two files.
+    #[test]
+    fn a_real_long_playlist_pages_the_way_the_phone_reads_them() {
+        let first: Value = serde_json::from_str(include_str!("../../../../docs/import-vectors/playlist-first.json")).unwrap();
+        let next: Value = serde_json::from_str(include_str!("../../../../docs/import-vectors/playlist-next.json")).unwrap();
+        let page = collection("PL6Lt9p1lIRZ311J9ZHuzkR5A3xesae2pk", &first);
+        assert_eq!(page.title, "Alternative rock of the 2000s (2000-2009)");
+        let got: Vec<(&str, &str, &str, u32)> = page.songs.iter().map(|s| (&*s.id, &*s.title, &*s.artist, s.duration_sec)).collect();
+        assert_eq!(got, [("kXYiU_JCYtU", "Numb", "Linkin Park", 188), ("eVTXPUF4Oz4", "In the End", "Linkin Park", 219), ("3YxaaGgTQYM", "Bring Me To Life", "Evanescence", 254)]);
+        assert!(playlist_continuation(&first).unwrap().starts_with("4qmFsgKHARIkVkxQTDZM"), "the shelf's token, not the related one");
+        let more = playlist_more(&next);
+        assert_eq!(more.iter().map(|s| (&*s.id, &*s.title, &*s.artist, s.duration_sec)).collect::<Vec<_>>(), [("8295rOMvtQI", "Wish You Were Here", "Incubus", 213), ("8k6C_3Q4S1o", "ฤดูร้อน", "Paradox", 233)]);
+        assert!(playlist_continuation(&next).unwrap().starts_with("4qmFsgKFARIkVkxQTDZM"));
+    }
+
 }

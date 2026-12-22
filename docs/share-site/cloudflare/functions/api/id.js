@@ -21,8 +21,8 @@ export async function onRequestPost({ request, env }) {
   const [, , row] = await env.DB.batch([
     env.DB.prepare("INSERT INTO accounts (proof) VALUES (?1) ON CONFLICT(proof) DO NOTHING").bind(proofHash),
     env.DB.prepare(
-      `INSERT INTO sessions (hash, account, name, seen)
-       SELECT ?2, id, ?3, ?4 FROM accounts WHERE proof = ?1
+      `INSERT INTO sessions (hash, account, name, seen, made)
+       SELECT ?2, id, ?3, ?4, ?4 FROM accounts WHERE proof = ?1
        ON CONFLICT(hash) DO NOTHING`,
     ).bind(proofHash, session, deviceName(name), Date.now()),
     env.DB.prepare("SELECT username FROM accounts WHERE proof = ?1").bind(proofHash),

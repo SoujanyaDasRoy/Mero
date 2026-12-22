@@ -45,7 +45,9 @@ CREATE TABLE IF NOT EXISTS sessions (
   hash    TEXT NOT NULL UNIQUE,
   account INTEGER NOT NULL,
   name    TEXT NOT NULL,
-  seen    INTEGER NOT NULL
+  seen    INTEGER NOT NULL,
+  made    INTEGER NOT NULL DEFAULT 0,
+  country TEXT
 );
 -- Newest encrypted value per slot; seq orders changes so devices can ask for "everything after N".
 CREATE TABLE IF NOT EXISTS lib_items (

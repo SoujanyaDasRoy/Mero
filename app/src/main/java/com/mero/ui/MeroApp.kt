@@ -585,14 +585,6 @@ private fun MeroContent(
     var importUrl by remember { mutableStateOf("") }
     var importBusy by remember { mutableStateOf(false) }
     var importStatus by remember { mutableStateOf<String?>(null) }
-    // The user's own Spotify app credentials. Mero ships none: a key baked into
-    // an APK handed round a group of friends is a key that leaks, and it would
-    // put every import in the group behind one rate limit.
-    val spotifyPrefs = remember {
-        context.getSharedPreferences("spotify", android.content.Context.MODE_PRIVATE)
-    }
-    var spotifyId by remember { mutableStateOf(spotifyPrefs.getString("id", "").orEmpty()) }
-    var spotifySecret by remember { mutableStateOf(spotifyPrefs.getString("secret", "").orEmpty()) }
     fun toast(text: String) {
         android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
     }
@@ -2610,16 +2602,6 @@ private fun MeroContent(
                             onSourceChange = { importSource = it; importStatus = null },
                             url = importUrl,
                             onUrlChange = { importUrl = it },
-                            clientId = spotifyId,
-                            onClientIdChange = {
-                                spotifyId = it
-                                spotifyPrefs.edit().putString("id", it).apply()
-                            },
-                            clientSecret = spotifySecret,
-                            onClientSecretChange = {
-                                spotifySecret = it
-                                spotifyPrefs.edit().putString("secret", it).apply()
-                            },
                             busy = importBusy,
                             status = importStatus,
                             onImport = {
@@ -2629,11 +2611,7 @@ private fun MeroContent(
                                     val result = if (importSource == "YouTube") {
                                         container.importRepository.importYouTube(importUrl)
                                     } else {
-                                        container.importRepository.importSpotify(
-                                            importUrl,
-                                            spotifyId,
-                                            spotifySecret,
-                                        ) { done, total ->
+                                        container.importRepository.importSpotify(importUrl) { done, total ->
                                             importStatus = "Matching track $done of $total..."
                                         }
                                     }
@@ -2648,6 +2626,10 @@ private fun MeroContent(
                                                 append(" tracks into \"")
                                                 append(imported.name)
                                                 append("\".")
+                                                if (imported.capped) {
+                                                    append(NL)
+                                                    append("Spotify shows only the first 100 songs of a playlist.")
+                                                }
                                                 if (imported.unmatched.isNotEmpty()) {
                                                     append(NL)
                                                     append(NL)

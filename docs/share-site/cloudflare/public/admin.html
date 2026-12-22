@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Mero admin</title>
+<style>
+  body{margin:0;padding:24px;background:#141218;color:#e6e0e9;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+  h1{font-size:20px;margin:0 0 4px}.hint,.dim{color:#9a94a3}
+  input,button{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid #49454f;background:#211f26;color:inherit}
+  button{background:#d0bcff;color:#381e72;border:0;font-weight:600;cursor:pointer}
+  .tot{display:flex;flex-wrap:wrap;gap:8px 24px;margin:16px 0}
+  .tot b{font-size:20px;display:block}
+  table{border-collapse:collapse;width:100%;margin-top:8px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #2b2930;vertical-align:top}
+  th{color:#9a94a3;font-weight:500;font-size:13px}
+  td ul{margin:0;padding:0;list-style:none}
+  .on{color:#8ad6a0}
+</style></head>
+<body>
+<h1>Mero admin</h1>
+<p class="hint" id="note">Read-only. Device names, countries and counts; nobody's library contents, passwords or recovery codes.</p>
+<form id="gate"><input id="key" type="password" placeholder="Admin key" autocomplete="off" required> <button>Open</button></form>
+<div id="out"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const ago = (t) => { if (!t) return "before tracking"; const m = Math.round((Date.now() - t) / 60000); return m < 2 ? "just now" : m < 120 ? m + " min ago" : m < 2880 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " days ago"; };
+const day = (t) => (t ? new Date(t).toISOString().slice(0, 10) : "before tracking");
+async function load(key) {
+  const r = await fetch("/api/admin", { headers: { authorization: "Bearer " + key }, cache: "no-store" });
+  if (!r.ok) { sessionStorage.removeItem("k"); $("gate").hidden = false; $("note").textContent = "That key didn't work."; return; }
+  sessionStorage.setItem("k", key); $("gate").hidden = true;
+  const d = await r.json(), out = $("out"); out.replaceChildren();
+  const tot = el("div", null, "tot");
+  for (const [k, v] of [["Mero IDs", d.totals.accounts], ["Devices", d.totals.devices], ["Groups", d.totals.groups], ["Group edits", d.totals.steps], ["Library writes today", d.totals.writes_today], ["Computers waiting to log in", d.totals.waiting_logins]]) {
+    const b = el("div"); b.append(el("b", v), el("span", k, "dim")); tot.append(b);
+  }
+  out.append(tot);
+  const t = el("table"), head = el("tr");
+  for (const h of ["ID", "Name", "Library", "Friends", "Last played", "Devices (first seen · last seen · country)"]) head.append(el("th", h));
+  t.append(head);
+  for (const a of d.accounts) {
+    const row = el("tr"), devs = el("ul");
+    for (const v of a.devices) devs.append(el("li", `${v.name} · ${day(v.first)} · ${ago(v.seen)} · ${v.country || "?"}`));
+    const played = a.lastPlayed ? el("td", `${a.lastPlayed.playing ? "Playing: " : ""}${a.lastPlayed.title} ${a.lastPlayed.artist ? "· " + a.lastPlayed.artist : ""} (${ago(a.lastPlayed.at)})`) : el("td", a.sharing ? "nothing yet" : "sharing off", "dim");
+    const who = el("td"); who.append(el("div", a.username || "no username yet"), el("div", a.display || "", "dim"));
+    const dev = el("td"); dev.append(devs);
+    row.append(el("td", "#" + a.id), who, el("td", `${a.items} items, ${a.kb} KB`), el("td", `${a.friends}` + (a.asks ? ` (+${a.asks} asked)` : "")), played, dev);
+    t.append(row);
+  }
+  out.append(t);
+}
+$("gate").addEventListener("submit", (e) => { e.preventDefault(); load($("key").value.trim()); });
+if (sessionStorage.getItem("k")) load(sessionStorage.getItem("k"));
+</script>
+</body></html>

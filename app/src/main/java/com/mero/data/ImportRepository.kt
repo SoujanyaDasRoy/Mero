@@ -24,6 +24,8 @@ data class ImportResult(
     val name: String,
     val songs: List<Song>,
     val unmatched: List<String>,
+    /** Spotify showed only its first 100 songs, so a longer playlist came in short. */
+    val capped: Boolean = false,
 )
 
 /**
@@ -45,20 +47,22 @@ class ImportRepository(private val searchRepository: SearchRepository) {
 
     suspend fun importYouTube(url: String): Result<ImportResult> = runCatchingCancellable {
         val id = youTubePlaylistId(url) ?: error("That does not look like a YouTube playlist link.")
-        var page = YouTube.playlist(id).getOrThrow()
+        val first = withContext(Dispatchers.IO) { parsePlaylistChunk(browsePlaylist(browseId = "VL$id")) }
         val songs = LinkedHashMap<String, Song>()
-        page.songs.forEach { songs.putIfAbsent(it.id, it.toDomain()) }
+        first.songs.forEach { songs.putIfAbsent(it.id, it) }
 
-        var next = page.songsContinuation
+        var next = first.next
         var fetched = 1
         while (next != null && fetched < MAX_PAGES) {
-            val more = YouTube.playlistContinuation(next).getOrNull() ?: break
-            more.songs.forEach { songs.putIfAbsent(it.id, it.toDomain()) }
-            next = more.continuation
+            // A page that will not load ends the list there: what came before is still worth importing.
+            val more = runCatching { withContext(Dispatchers.IO) { parsePlaylistChunk(browsePlaylist(continuation = next)) } }
+                .getOrNull()?.takeIf { it.songs.isNotEmpty() } ?: break
+            more.songs.forEach { songs.putIfAbsent(it.id, it) }
+            next = more.next
             fetched++
         }
         require(songs.isNotEmpty()) { "That YouTube playlist contains no playable tracks." }
-        ImportResult(page.playlist.title, songs.values.toList(), emptyList())
+        ImportResult(first.title ?: "YouTube playlist", songs.values.toList(), emptyList())
     }
 
     /** Handles `?list=`, `/playlist/`, and a bare id. */
@@ -90,26 +94,18 @@ class ImportRepository(private val searchRepository: SearchRepository) {
     }
 
     /**
-     * Needs a Spotify client id and secret, which the user registers for
-     * themselves at developer.spotify.com and enters in Settings.
+     * Reads a public playlist from the page Spotify serves for embedding one on a website: no account, no keys.
      *
-     * Mero ships no credentials of its own: an app-wide key embedded in an APK
-     * handed to friends is a key that leaks, and it would put every import in
-     * the group under one rate limit. This uses the client-credentials flow,
-     * which reads public playlists and never sees a Spotify account.
+     * Spotify's Web API stopped handing a newer app anyone else's playlist in February 2026, so the client-id-and-secret
+     * route this used to take returns nothing. The embed page shows the first [SPOTIFY_SHOWN] songs of a longer
+     * playlist, and [ImportResult.capped] says when that is all there was to read.
      */
     suspend fun importSpotify(
         url: String,
-        clientId: String,
-        clientSecret: String,
         onProgress: (Int, Int) -> Unit = { _, _ -> },
     ): Result<ImportResult> = runCatchingCancellable {
         val id = spotifyPlaylistId(url) ?: error("That does not look like a Spotify playlist link.")
-        require(clientId.isNotBlank() && clientSecret.isNotBlank()) {
-            "Add your Spotify client id and secret in Settings first."
-        }
-        val token = withContext(Dispatchers.IO) { spotifyToken(clientId, clientSecret) }
-        val (name, tracks) = withContext(Dispatchers.IO) { spotifyTracks(id, token) }
+        val (name, tracks) = withContext(Dispatchers.IO) { spotifyEmbed(id) }
 
         val results = coroutineScope {
             val limiter = Semaphore(4)
@@ -125,79 +121,58 @@ class ImportRepository(private val searchRepository: SearchRepository) {
                 }
             }.awaitAll()
         }
-        val found = results.mapNotNull { it.second }
+        val found = results.mapNotNull { it.second }.distinctBy { it.id }
         val missing = results.filter { it.second == null }
             .map { "${it.first.title} — ${it.first.artist}" }
-        ImportResult(name, found, missing)
+        ImportResult(name, found, missing, capped = tracks.size >= SPOTIFY_SHOWN)
     }
 
-    private data class SpotifyTrack(val title: String, val artist: String)
-
-    private fun spotifyToken(clientId: String, clientSecret: String): String {
-        val basic = android.util.Base64.encodeToString(
-            "$clientId:$clientSecret".toByteArray(),
-            android.util.Base64.NO_WRAP,
-        )
-        val conn = (URL("https://accounts.spotify.com/api/token").openConnection() as HttpURLConnection)
-        conn.requestMethod = "POST"
-        conn.doOutput = true
-        conn.setRequestProperty("Authorization", "Basic $basic")
-        conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-        conn.outputStream.use { it.write("grant_type=client_credentials".toByteArray()) }
-        if (conn.responseCode != 200) {
-            val details = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            throw IOException(
-                "Spotify rejected those credentials (${conn.responseCode})." +
-                    details.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty(),
-            )
+    private fun spotifyEmbed(playlistId: String): Pair<String, List<SpotifyTrack>> {
+        val conn = (URL("https://open.spotify.com/embed/playlist/$playlistId").openConnection() as HttpURLConnection)
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 20_000
+        when (val code = conn.responseCode) {
+            200 -> Unit
+            404 -> throw IOException("Spotify has no such playlist, or it is private.")
+            429 -> throw IOException("Spotify asked Mero to slow down. Try again in a little while.")
+            else -> throw IOException("Spotify answered $code for that playlist.")
         }
-        val body = conn.inputStream.bufferedReader().use { it.readText() }
-        return json.parseToJsonElement(body).jsonObject["access_token"]!!.jsonPrimitive.content
-    }
-
-    private fun spotifyTracks(playlistId: String, token: String): Pair<String, List<SpotifyTrack>> {
-        val name = getJson("https://api.spotify.com/v1/playlists/$playlistId?fields=name", token)["name"]
-            ?.jsonPrimitive?.content ?: "Spotify playlist"
-
-        val tracks = mutableListOf<SpotifyTrack>()
-        var url: String? =
-            "https://api.spotify.com/v1/playlists/$playlistId/tracks" +
-                "?limit=100&fields=next,items(track(name,artists(name)))"
-        while (url != null && tracks.size < MAX_SPOTIFY_TRACKS) {
-            val page = getJson(url, token)
-            page["items"]?.jsonArray?.forEach { item ->
-                val track = item.jsonObject["track"]?.jsonObject ?: return@forEach
-                val title = track["name"]?.jsonPrimitive?.content ?: return@forEach
-                val artist = track["artists"]?.jsonArray
-                    ?.firstOrNull()?.jsonObject?.get("name")?.jsonPrimitive?.content.orEmpty()
-                tracks += SpotifyTrack(title, artist)
-            }
-            url = page["next"]?.jsonPrimitive?.contentOrNullSafe()
-        }
-        return name to tracks
-    }
-
-    private fun getJson(url: String, token: String): JsonObject {
-        val conn = (URL(url).openConnection() as HttpURLConnection)
-        conn.setRequestProperty("Authorization", "Bearer $token")
-        if (conn.responseCode != 200) {
-            val details = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            throw IOException(
-                "Spotify returned ${conn.responseCode} for that playlist." +
-                    details.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty(),
-            )
-        }
-        val body = conn.inputStream.bufferedReader().use { it.readText() }
-        return json.parseToJsonElement(body).jsonObject
+        val html = conn.inputStream.bufferedReader().use { it.readText() }
+        return parseSpotifyEmbed(html)
+            ?: throw IOException("Mero couldn't read that playlist. It may be private, empty, or Spotify changed its page.")
     }
 
     private companion object {
         const val MAX_PAGES = 10
-        const val MAX_SPOTIFY_TRACKS = 500
-        val json = Json { ignoreUnknownKeys = true }
     }
 }
 
-/** `next` is null-valued rather than absent on the last page. */
-private fun kotlinx.serialization.json.JsonPrimitive.contentOrNullSafe(): String? =
-    content.takeIf { it.isNotBlank() && it != "null" }
+/** How many songs Spotify's public page lists, however long the playlist is. */
+const val SPOTIFY_SHOWN = 100
+
+data class SpotifyTrack(val title: String, val artist: String)
+
+private val embedJson = Json { ignoreUnknownKeys = true }
+
+/**
+ * The playlist's name and songs from the embed page's text, or null when the page holds none (a private or missing
+ * playlist, or Spotify changed the page). Only the first artist is kept: it is what finds the song again.
+ * The Rust twin is `embed_tracks`; both read docs/import-vectors/spotify-embed.html.
+ */
+fun parseSpotifyEmbed(html: String): Pair<String, List<SpotifyTrack>>? {
+    val json = html.substringAfter("<script id=\"__NEXT_DATA__\" type=\"application/json\">", "")
+        .substringBefore("</script>", "").takeIf { it.isNotEmpty() } ?: return null
+    val playlist = runCatching {
+        embedJson.parseToJsonElement(json).jsonObject["props"]!!.jsonObject["pageProps"]!!.jsonObject["state"]!!
+            .jsonObject["data"]!!.jsonObject["entity"]!!.jsonObject
+    }.getOrNull() ?: return null
+    val tracks = playlist["trackList"]?.jsonArray?.mapNotNull { t ->
+        val title = t.jsonObject["title"]?.jsonPrimitive?.content?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        // ponytail: "Tyler, The Creator" is cut to "Tyler"; the search still finds the song.
+        val artist = t.jsonObject["subtitle"]?.jsonPrimitive?.content.orEmpty().substringBefore(',').trim()
+        SpotifyTrack(title, artist)
+    }.orEmpty()
+    return tracks.takeIf { it.isNotEmpty() }
+        ?.let { (playlist["name"]?.jsonPrimitive?.content ?: "Spotify playlist") to it }
+}

@@ -21,8 +21,8 @@ export async function onRequestPost({ params, request, env }) {
       "UPDATE login_requests SET account = ?2, sealed = ?3, expires = ?4 WHERE code = ?1 AND sealed IS NULL AND expires > ?5",
     ).bind(params.code, a.s.account, sealed, now + RESULT_GRACE_MS, now),
     env.DB.prepare(
-      `INSERT INTO sessions (hash, account, name, seen)
-       SELECT token, account, name, ?4 FROM login_requests WHERE code = ?1 AND account = ?2 AND sealed = ?3
+      `INSERT INTO sessions (hash, account, name, seen, made)
+       SELECT token, account, name, ?4, ?4 FROM login_requests WHERE code = ?1 AND account = ?2 AND sealed = ?3
        ON CONFLICT(hash) DO NOTHING`,
     ).bind(params.code, a.s.account, sealed, now),
   ]);
