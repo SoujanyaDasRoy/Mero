@@ -261,13 +261,12 @@ export function NowPlaying({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void
         <CoverGestures song={song} />
         <div className="now-heading">
           <div><Marquee text={song.title} className="now-title" /><button className="artist-link" title={`Go to ${song.artist}`} disabled={!song.artist || !fromYouTube(song)} onClick={() => void goToArtist(song.artist)}><Marquee text={songLine(song)} className="now-artist" /></button></div>
-          <AddButton song={song} size={24} />
           <LikeButton song={song} size={24} />
           <SongMenuButton song={song} />
-          <SleepButton />
         </div>
         <Timeline stacked />
         <Transport large />
+        <div className="now-extras"><AddButton song={song} size={22} /><SleepButton /></div>
         {variant === "upnext" && <UpNextPeek all={() => setTab("queue")} />}
         {status === "failed" && <Failed message={error ?? "This song couldn't be played."} retry={() => void api.retry()} />}
       </div>
