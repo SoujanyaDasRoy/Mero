@@ -128,7 +128,10 @@ import com.mero.ui.player.SleepTimerSheet
 import com.mero.ui.components.NameDialog
 import com.mero.ui.components.SongMenuSheet
 import com.mero.ui.playlist.AddToPlaylistSheet
+import com.mero.data.ImportSource
+import com.mero.data.importSourceOf
 import com.mero.ui.playlist.ImportScreen
+import com.mero.ui.playlist.ImportState
 import com.mero.ui.playlist.PlaylistDetailScreen
 import com.mero.ui.search.SearchScreen
 import com.mero.ui.settings.SettingsScreen
@@ -581,10 +584,8 @@ private fun MeroContent(
     /** The playlist the open song menu was opened from, if any: it gets a "Remove from this playlist" row. */
     var menuFrom by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(menuSong) { if (menuSong == null) menuFrom = null }
-    var importSource by remember { mutableStateOf("YouTube") }
     var importUrl by remember { mutableStateOf("") }
-    var importBusy by remember { mutableStateOf(false) }
-    var importStatus by remember { mutableStateOf<String?>(null) }
+    var importState by remember { mutableStateOf<ImportState>(ImportState.Idle) }
     fun toast(text: String) {
         android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
     }
@@ -2598,52 +2599,36 @@ private fun MeroContent(
 
                     composable<ImportRoute> {
                         ImportScreen(
-                            source = importSource,
-                            onSourceChange = { importSource = it; importStatus = null },
                             url = importUrl,
-                            onUrlChange = { importUrl = it },
-                            busy = importBusy,
-                            status = importStatus,
+                            onUrlChange = { importUrl = it; if (importState is ImportState.Failed) importState = ImportState.Idle },
+                            state = importState,
                             onImport = {
-                                importBusy = true
-                                importStatus = "Reading the playlist..."
+                                val link = importUrl
+                                importState = ImportState.Working("Reading the playlist...")
                                 scope.launch {
-                                    val result = if (importSource == "YouTube") {
-                                        container.importRepository.importYouTube(importUrl)
-                                    } else {
-                                        container.importRepository.importSpotify(importUrl) { done, total ->
-                                            importStatus = "Matching track $done of $total..."
+                                    val result = if (importSourceOf(link) == ImportSource.SPOTIFY) {
+                                        container.importRepository.importSpotify(link) { done, total ->
+                                            importState = ImportState.Working("Finding songs on YouTube Music, $done of $total", done, total)
                                         }
+                                    } else {
+                                        container.importRepository.importYouTube(link)
                                     }
-                                    importBusy = false
-                                    result.fold(
+                                    importState = result.fold(
                                         onSuccess = { imported ->
                                             val id = library.createPlaylist(imported.name)
                                             library.addToPlaylist(id, imported.songs)
-                                            importStatus = buildString {
-                                                append("Imported ")
-                                                append(imported.songs.size)
-                                                append(" tracks into \"")
-                                                append(imported.name)
-                                                append("\".")
-                                                if (imported.capped) {
-                                                    append(NL)
-                                                    append("Spotify shows only the first 100 songs of a playlist.")
-                                                }
-                                                if (imported.unmatched.isNotEmpty()) {
-                                                    append(NL)
-                                                    append(NL)
-                                                    append("Could not find on YouTube:")
-                                                    append(NL)
-                                                    append(imported.unmatched.joinToString(NL))
-                                                }
-                                            }
-                                            importUrl = ""
+                                            ImportState.Done(id, imported.name, imported.songs.size, imported.capped, imported.unmatched)
                                         },
-                                        onFailure = { importStatus = it.message ?: it.toString() },
+                                        onFailure = { ImportState.Failed(it.message ?: "Couldn't import that playlist. Try again.") },
                                     )
                                 }
                             },
+                            onOpen = { id ->
+                                navController.navigate(PlaylistRoute(id)) { popUpTo<ImportRoute> { inclusive = true } }
+                                importUrl = ""
+                                importState = ImportState.Idle
+                            },
+                            onAnother = { importUrl = ""; importState = ImportState.Idle },
                             onBack = { navController.popBackStack() },
                             contentPadding = contentPadding,
                         )

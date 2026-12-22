@@ -27,8 +27,8 @@ android {
         applicationId = "com.mero"
         minSdk = 28
         targetSdk = 36
-        versionCode = 25
-        versionName = "1.17.1"
+        versionCode = 26
+        versionName = "1.17.2"
         // Mero's share site. A debug build can be pointed at a local copy for testing
         // (./gradlew -PmeroSite=http://10.0.2.2:8788 ...); a release build always uses the live one.
         buildConfigField("String", "MERO_SITE", "\"${(project.findProperty("meroSite") as String?) ?: "https://meroapp.pages.dev"}\"")
