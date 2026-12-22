@@ -110,7 +110,8 @@ export function RightPanel() {
   const friends = overview ? overview.friends.filter((f) => live(overview, f)) : [];
   const following = overview?.following?.state === "on" ? overview.following : null;
   return (
-    <aside className="panel right-panel" aria-label="Now">
+    // it fades while the column widens or narrows (the frame's own transition); the contents keep their width, so they are clipped, not squashed
+    <motion.aside className="panel right-panel" aria-label="Now" initial={still ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={still ? undefined : { opacity: 0, transition: { duration: 0.14 } }} transition={{ duration: 0.28, delay: still ? 0 : 0.06 }}>
       <header className="panel-head"><b>Now playing</b>{status === "playing" && <span className="live-dot" aria-hidden />}</header>
       <div className="right-scroll">
         <AnimatePresence mode="wait" initial={false}>
@@ -177,6 +178,6 @@ export function RightPanel() {
           ))}
         </section>
       </div>
-    </aside>
+    </motion.aside>
   );
 }

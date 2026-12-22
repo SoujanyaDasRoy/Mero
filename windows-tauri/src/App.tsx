@@ -165,7 +165,7 @@ export function App() {
             <ScrollRoot value={scroller}><Guard><Page route={route} /></Guard></ScrollRoot>
           </motion.main>
         </AnimatePresence>
-        {right && !covered && <RightPanel />}
+        <AnimatePresence initial={false}>{right && !covered && <RightPanel key="right" />}</AnimatePresence>
         <PlayerBar showQueue={() => { setTab("queue"); useUi.setState({ nowPlaying: true }); }} />
       </div>
       {covered && <Guard><NowPlaying tab={tab} setTab={setTab} /></Guard>}

@@ -94,7 +94,7 @@ dialog footer { display: flex; justify-content: end; gap: 8px; }
 /* the glow stays still: a slow drift cost a quarter of a core in the graphics process */
 @keyframes drift { from { transform: scale(1.04) translate(0, 0); } to { transform: scale(1.16) translate(-2%, 1.5%); } }
 
-.frame { --left-w: 272px; --right-w: 320px; height: calc(100% - var(--update-h, 0px)); display: grid; grid-template: 68px minmax(0, 1fr) 90px / var(--left-w) minmax(0, 1fr) var(--right-w); gap: 12px; padding: 0 12px 12px; transition: grid-template-columns 320ms var(--ease); }
+.frame { --left-w: 272px; --right-w: 320px; height: calc(100% - var(--update-h, 0px)); display: grid; grid-template: 68px minmax(0, 1fr) 90px / var(--left-w) minmax(0, 1fr) var(--right-w); gap: 12px; padding: 0 12px 12px; transition: grid-template-columns 320ms var(--ease), padding 320ms var(--ease); }
 /* A newer Mero is downloaded: a bar across the top, and the window below it shrinks by its height. */
 .update-bar { height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 150px 0 18px; /* room for Windows' own minimise, maximise and close */ background: var(--surface-2); border-bottom: 1px solid var(--hairline); color: var(--text); }
 .update-bar > svg { flex: none; color: var(--text-2); }
@@ -106,7 +106,8 @@ dialog footer { display: flex; justify-content: end; gap: 8px; }
 .update-go:active:not(:disabled) { scale: 0.97; }
 .update-go:disabled { opacity: 0.5; }
 .frame[data-left="rail"] { --left-w: 72px; }
-.frame[data-right="closed"] { grid-template-columns: var(--left-w) minmax(0, 1fr); }
+/* closed is a third column of no width (and no right padding to make up for its gap), so opening and closing animate like the left one */
+.frame[data-right="closed"] { --right-w: 0px; padding-right: 0; }
 .panel { min-height: 0; border: 1px solid var(--hairline); border-radius: var(--radius-group); background: var(--panel); box-shadow: var(--shadow-soft); }
 
 /* the top bar, copied from Safari's toolbar: soft pills of plain icons around one rounded field */
@@ -236,6 +237,7 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 
 /* right panel: now, up next, friends playing */
 .right-panel { display: flex; flex-direction: column; overflow: hidden; }
+.right-panel > * { min-width: 318px; }
 .panel-head { display: flex; align-items: center; padding: 14px 18px 6px; font-size: 15px; }
 .right-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 14px 16px; scrollbar-width: thin; }
 .now-card { display: grid; gap: 12px; }
@@ -642,7 +644,7 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 /* --- narrower windows: the Now panel floats over the page, then the left panel folds to a rail --- */
 
 @media (width < 1200px) {
-  .frame[data-right="open"] { grid-template-columns: var(--left-w) minmax(0, 1fr); }
+  .frame[data-right="open"] { --right-w: 0px; padding-right: 0; }
   .right-panel { position: fixed; z-index: 6; top: 76px; right: 12px; bottom: 114px; width: 320px; background: var(--panel-solid); box-shadow: var(--shadow); }
 }
 @media (width < 920px) {
