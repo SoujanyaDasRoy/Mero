@@ -1246,7 +1246,7 @@ private fun MeroContent(
     var incomingGroup by remember { mutableStateOf<Pair<String, com.mero.data.GroupPreview>?>(null) }
     var incomingLogin by remember { mutableStateOf<com.mero.data.LoginLink?>(null) }
     var showMeroIdNotice by remember { mutableStateOf(false) }
-    // The update makes the Mero ID in the background; tell the person once, when it exists.
+    // A phone that made its Mero ID by itself (1.16) is told once; one that has none is asked instead (MeroIdOffer).
     LaunchedEffect(Unit) {
         val store = container.meroIdStore
         repeat(30) {
@@ -1278,6 +1278,7 @@ private fun MeroContent(
             },
         )
     }
+    com.mero.ui.settings.MeroIdOffer()
     incomingLogin?.let { link ->
         com.mero.ui.settings.ApproveLoginDialog(link.code, link.publicKey, onDone = { incomingLogin = null })
     }

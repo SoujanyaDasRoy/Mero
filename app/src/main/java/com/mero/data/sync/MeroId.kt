@@ -6,8 +6,8 @@ import kotlinx.coroutines.sync.withLock
 /**
  * This device's Mero ID: making it, logging in elsewhere, the PIN, the devices list, approving a PC.
  *
- * An updated phone makes its Mero ID by itself ([ensure]): a recovery code made here, a session made here,
- * nothing typed. A username and PIN are optional and only matter for logging in without a phone at hand.
+ * A phone makes its Mero ID when the person says yes to the offer ([turnOn]): a recovery code made here, a session
+ * made here, nothing typed. A username and PIN are optional and only matter for logging in without a phone at hand.
  */
 class MeroId(
     private val api: MeroIdApi,
@@ -21,8 +21,18 @@ class MeroId(
     val state: MeroIdStore.State get() = store.state
 
     /**
-     * Makes the Mero ID on first run after the update, unless the person turned sync off. Quiet when offline:
-     * it is simply tried again at the next start.
+     * What every start does: a phone that has a Mero ID syncs. One that has none makes none, because making a Mero
+     * ID is the person's call (the offer, then [turnOn]).
+     */
+    suspend fun resume(): Result<Unit> = ensureLock.withLock {
+        // Secrets that can no longer be opened (a restored phone has none of the old Keystore keys): back to no Mero ID.
+        if (store.state == MeroIdStore.State.ON && store.account() == null) store.state = MeroIdStore.State.NEVER
+        if (store.state == MeroIdStore.State.ON) sync.sync().map { } else Result.success(Unit)
+    }
+
+    /**
+     * Makes the Mero ID, unless the person turned sync off. Quiet when offline: [turnOn] reports it, and the
+     * person can try again.
      */
     suspend fun ensure(): Result<Unit> = ensureLock.withLock {
         // Secrets that can no longer be opened (a restored phone has none of the old Keystore keys): start over.

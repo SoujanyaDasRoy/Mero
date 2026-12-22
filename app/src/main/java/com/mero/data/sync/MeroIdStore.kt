@@ -98,8 +98,20 @@ class MeroIdStore(context: Context, private val box: SecretBox, name: String = "
         get() = prefs.getBoolean("noticed", false)
         set(v) = prefs.edit().putBoolean("noticed", v).apply()
 
+    /** When the person last said "Not now" to the offer to make a Mero ID; 0 if never asked. */
+    var offeredAt: Long
+        get() = prefs.getLong("offered", 0)
+        set(v) = prefs.edit().putLong("offered", v).apply()
+
+    /** Whether to offer a Mero ID now: none yet, not switched off on purpose, and not turned down within the week. */
+    fun offerDue(now: Long): Boolean = state == State.NEVER && (offeredAt == 0L || now - offeredAt > OFFER_EVERY_MS)
+
     /** Shown in Settings: why the last sync didn't finish, or null. */
     var lastError: String?
         get() = prefs.getString("error", null)
         set(v) = prefs.edit().putString("error", v).apply()
+
+    private companion object {
+        const val OFFER_EVERY_MS = 7 * 24 * 60 * 60 * 1000L
+    }
 }

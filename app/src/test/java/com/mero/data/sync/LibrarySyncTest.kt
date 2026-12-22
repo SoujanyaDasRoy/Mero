@@ -133,7 +133,7 @@ class LibrarySyncTest {
 
     private fun song(id: String) = Song(id = id, title = "Title $id", artist = "Artist", album = "Album", durationSec = 100, thumbnailUrl = null)
 
-    @Test fun `an updated phone makes its Mero ID by itself and copies its library in`() = runBlocking {
+    @Test fun `turning on makes the Mero ID and copies the library in`() = runBlocking {
         val a = phone("a")
         a.library.saveSongs(listOf(song("x"), song("y")))
         a.library.toggleLiked(song("x"))
@@ -146,6 +146,42 @@ class LibrarySyncTest {
         assertNotNull(a.store.account())
         assertEquals(1, site.accounts.size)
         assertTrue(site.accounts[0].items.size >= 3) // a like, the playlist and its song
+    }
+
+    @Test fun `at start a phone with no Mero ID makes none and waits to be asked`() = runBlocking {
+        val a = phone("a")
+        a.library.saveSongs(listOf(song("x")))
+        a.library.toggleLiked(song("x"))
+
+        a.id.resume().getOrThrow()
+
+        assertEquals(MeroIdStore.State.NEVER, a.store.state)
+        assertNull(a.store.account())
+        assertEquals(0, site.accounts.size)
+    }
+
+    @Test fun `at start a phone that has a Mero ID syncs`() = runBlocking {
+        val a = phone("a")
+        a.library.saveSongs(listOf(song("x"), song("y")))
+        a.id.turnOn().getOrThrow() // the person said yes to the offer
+        val before = site.writes
+        a.library.toggleLiked(song("y"))
+
+        a.id.resume().getOrThrow()
+
+        assertTrue("the like was sent", site.writes > before)
+        assertEquals(MeroIdStore.State.ON, a.store.state)
+    }
+
+    @Test fun `the offer comes at first, then not for a week after Not now, and never once there is a Mero ID`() {
+        val a = phone("a")
+        val day = 24 * 60 * 60 * 1000L
+        assertTrue(a.store.offerDue(1_000 * day))
+        a.store.offeredAt = 1_000 * day // Not now
+        assertFalse(a.store.offerDue(1_003 * day))
+        assertTrue(a.store.offerDue(1_008 * day))
+        a.store.state = MeroIdStore.State.OFF // turned off on purpose: not asked again
+        assertFalse(a.store.offerDue(2_000 * day))
     }
 
     @Test fun `a second phone logging in gets the whole library and uploads nothing twice`() = runBlocking {

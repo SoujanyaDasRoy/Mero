@@ -170,8 +170,8 @@ class AppContainer(private val context: Context) {
     }
 
     /**
-     * On the first start after the update this makes the Mero ID and copies the library in, with nothing for
-     * the person to do. A backup restored since the last start brings its own Mero ID; this phone joins it.
+     * At every start: a phone with a Mero ID syncs. A phone without one is asked, in the app (MeroIdOffer), not
+     * given one behind its back. A backup restored since the last start brings its own Mero ID; this phone joins it.
      */
     suspend fun startMeroId() {
         com.mero.data.Backup.restoredRecoveryCode(context.applicationContext)?.let { code ->
@@ -180,7 +180,7 @@ class AppContainer(private val context: Context) {
             if (joined.isSuccess || unknown) com.mero.data.Backup.clearRestoredRecoveryCode(context.applicationContext)
             if (!unknown) return
         }
-        meroId.ensureAndSync()
+        meroId.resume()
     }
 
     val ytDlpApi: YtDlpPlayerApi by lazy { YtDlpPlayerApi(context.applicationContext) }

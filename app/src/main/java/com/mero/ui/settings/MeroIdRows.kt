@@ -112,19 +112,20 @@ internal fun MeroIdRows() {
                     ". Likes, playlists and listening taste follow you to other devices, encrypted"
                 else "Starting…"
             MeroIdStore.State.OFF -> "Off. Nothing is copied from this phone"
-            MeroIdStore.State.NEVER -> "Starting…"
+            MeroIdStore.State.NEVER -> "No Mero ID yet. Tap to make yours: one tap, nothing to type"
         },
         onClick = {
-            if (state == MeroIdStore.State.ON) {
-                scope.launch {
-                    container.librarySync.sync()
-                    tick++
+            scope.launch {
+                when (state) {
+                    MeroIdStore.State.ON -> container.librarySync.sync()
+                    else -> container.meroId.turnOn().onFailure { message = meroIdProblem(it) }
                 }
+                tick++
             }
         },
     ) {
         Switch(
-            checked = state != MeroIdStore.State.OFF,
+            checked = state == MeroIdStore.State.ON,
             onCheckedChange = { on ->
                 if (on) {
                     scope.launch {
@@ -325,7 +326,7 @@ private fun DevicesDialog(onDone: () -> Unit) {
 }
 
 @Composable
-private fun LoginDialog(onDone: () -> Unit, onMessage: (String) -> Unit) {
+internal fun LoginDialog(onDone: () -> Unit, onMessage: (String) -> Unit) {
     val container = (LocalContext.current.applicationContext as MeroApplication).container
     val scope = rememberCoroutineScope()
     var byCode by remember { mutableStateOf(false) }
