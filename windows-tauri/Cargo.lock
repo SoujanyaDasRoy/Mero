@@ -2511,7 +2511,7 @@ dependencies = [
 
 [[package]]
 name = "mero"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "base64 0.23.1",
  "fastrand",
@@ -2536,7 +2536,7 @@ dependencies = [
 
 [[package]]
 name = "mero-core"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "aes-gcm",
  "base64 0.23.1",

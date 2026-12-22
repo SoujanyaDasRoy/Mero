@@ -84,6 +84,7 @@ class ImportRepository(private val searchRepository: SearchRepository) {
 
     fun spotifyPlaylistId(input: String): String? {
         val trimmed = input.trim()
+        Regex("^spotify:playlist:([A-Za-z0-9]{22})").find(trimmed)?.let { return it.groupValues[1] }
         Uri.parse(trimmed).pathSegments
             .zipWithNext()
             .firstOrNull { (parent, _) -> parent.equals("playlist", ignoreCase = true) }
@@ -145,6 +146,19 @@ class ImportRepository(private val searchRepository: SearchRepository) {
 
     private companion object {
         const val MAX_PAGES = 10
+    }
+}
+
+enum class ImportSource { YOUTUBE, SPOTIFY }
+
+/** Which service a pasted playlist link is from, or null when it is not a playlist link Mero can import. */
+fun importSourceOf(text: String): ImportSource? {
+    val t = text.trim()
+    return when {
+        Regex("spotify.*playlist", RegexOption.IGNORE_CASE).containsMatchIn(t) -> ImportSource.SPOTIFY
+        Regex("(youtube\\.com|youtu\\.be).*([?&]list=|/playlist)", RegexOption.IGNORE_CASE).containsMatchIn(t) -> ImportSource.YOUTUBE
+        Regex("(PL|RD|OLAK5uy_|UU|FL)[A-Za-z0-9_-]{10,}").matches(t) -> ImportSource.YOUTUBE
+        else -> null
     }
 }
 
