@@ -5,6 +5,7 @@ import { OutputMenu } from "./OutputPicker";
 import { Infinity as InfinityIcon, SpeakerHigh, SpeakerHifi, HardDrives, Gauge, Waveform, Key, ClockCounterClockwise, FloppyDisk, DownloadSimple, CellTower, Moon, AppWindow, CaretRight, Code, Copy, Drop, FolderOpen, Info, LinkSimple, MusicNotes, MusicNotesPlus, Palette, ShieldCheck, Sliders, UserCircle, type Icon } from "@phosphor-icons/react";
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { ArrowsClockwise } from "@phosphor-icons/react";
 import { api } from "./api";
 import { askSpotifyKeys } from "./SpotifyImport";
 import { version } from "../src-tauri/tauri.conf.json";
@@ -42,6 +43,29 @@ export function Choice<T extends string>({ label, value, options, set }: { label
 
 export function Toggle({ label, on, disabled, set }: { label: string; on: boolean; disabled?: boolean; set: (on: boolean) => void }) {
   return <Switch.Root className="toggle" aria-label={label} checked={on} disabled={disabled} onCheckedChange={set}><Switch.Thumb /></Switch.Root>;
+}
+
+/** Looks for a newer Mero on GitHub, and installs it when asked. */
+function UpdateRow() {
+  const [state, setState] = useState<"idle" | "checking" | "installing">("idle");
+  const [offer, setOffer] = useState<string | null>(null);
+  const check = async () => {
+    setState("checking");
+    try { const v = await api.checkUpdate(); setOffer(v); if (!v) toast("Mero is up to date"); }
+    catch { toast.error("Couldn't check for updates. Check your connection."); }
+    setState("idle");
+  };
+  const install = async () => {
+    setState("installing");
+    try { await api.installUpdate(); } catch { toast.error("The update didn't install. Try again."); setState("idle"); }
+  };
+  return (
+    <Row icon={ArrowsClockwise} title="Updates" detail={offer ? `Mero ${offer} is out. Mero closes, updates and opens again.` : "Mero updates from GitHub when you ask"}>
+      {offer
+        ? <Button kind="primary" onClick={() => void install()} disabled={state === "installing"}>{state === "installing" ? "Installing…" : "Install and restart"}</Button>
+        : <Button onClick={() => void check()} disabled={state === "checking"}>{state === "checking" ? "Checking…" : "Check for updates"}</Button>}
+    </Row>
+  );
 }
 
 export const setting = (key: Parameters<typeof api.setSetting>[0], value: string | number) => void attempt(api.setSetting(key, value));
@@ -140,6 +164,7 @@ export function Settings({ tab = "look" }: { tab?: SettingsTab }) {
       {tab === "about" && (
         <div className="setting-list">
           <Row icon={Info} title={`Mero ${version} for Windows`} detail="Free and ad-free, under the GPL-3.0 licence" />
+          <UpdateRow />
           <Row icon={ShieldCheck} title="Privacy" detail="No sign-in with Google. Nothing about what you play leaves this PC unless you turn on sync." />
           <Row icon={Code} title="Source code" detail={SOURCE.replace("https://", "")}>
             <Button icon={Copy} onClick={() => void attempt(navigator.clipboard.writeText(SOURCE), "Link copied")}>Copy link</Button>

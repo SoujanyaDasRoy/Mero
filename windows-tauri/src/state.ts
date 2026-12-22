@@ -108,16 +108,16 @@ export function currentLine(lines: Lyrics["lines"], ms: number): number {
   return lines.findLastIndex((l) => l.atMs <= ms);
 }
 
-/** The position, four times a second, and only while there is a window to see it in. */
-export function usePosition(): number {
+/** The position, every `every` ms (four times a second by default), and only while there is a window to see it in. */
+export function usePosition(every = 250): number {
   const state = usePlayer();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     setNow(Date.now());
     if (state.status !== "playing") return;
-    const timer = setInterval(() => document.visibilityState === "visible" && setNow(Date.now()), 250);
+    const timer = setInterval(() => document.visibilityState === "visible" && setNow(Date.now()), every);
     return () => clearInterval(timer);
-  }, [state]);
+  }, [state, every]);
   return positionAt(state, Math.max(now, state.atMs));
 }
 

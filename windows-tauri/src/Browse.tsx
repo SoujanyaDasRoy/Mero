@@ -37,12 +37,45 @@ function ShowResults({ query }: { query: string }) {
   );
 }
 
+export const plain = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").replace(/\s+/g, " ").trim();
+
+/** Edit distance, for telling "dafft punk" from "daft punk". */
+export function distance(a: string, b: string) {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+
+/** What was typed names this artist, give or take a slip of the finger. */
+export const names = (query: string, artist: string) => {
+  const [q, a] = [plain(query), plain(artist)];
+  return q.length > 1 && (a === q || a.startsWith(`${q} `) || distance(q, a) <= Math.floor(a.length / 5));
+};
+
+/** Above the songs: the artist the search is most likely after, if it is clear which, with a way to play them. */
+function TopArtist({ query }: { query: string }) {
+  const [found] = useLoad(() => api.search(query, "artist"), [query], `top ${query}`);
+  const artist = Array.isArray(found) ? found.find((i) => i.kind === "artist" && names(query, i.title)) : undefined;
+  if (!artist) return null;
+  return (
+    <button className="top-artist" onClick={() => { remember(artist); go({ page: "artist", id: artist.id }); }}>
+      <Cover url={artist.thumbnailUrl} size={64} className="round" />
+      <span><b>{artist.title}</b><i>Artist · open their page</i></span>
+    </button>
+  );
+}
+
 function CatalogueResults({ query, kind }: { query: string; kind: ItemKind }) {
   const feed = useInfinite((token) => api.searchPage(query, kind, token), [query, kind], (i) => i.id, `search ${kind} ${query}`);
   const [found, again] = [feed.items, feed.retry] as const;
   return (
     <>
       <SearchHead query={query} kind={kind} />
+      {kind === "song" && <TopArtist query={query} />}
       {found === undefined ? <Loading what="Searching…" />
         : failed(found) ? <Failed message={found.failed} retry={again} />
         : found.length === 0 ? <Empty title={`Nothing found for “${query}”`}><p>Check the spelling, or try fewer words.</p></Empty>

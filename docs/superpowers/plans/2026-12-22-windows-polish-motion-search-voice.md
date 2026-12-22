@@ -1,58 +1,155 @@
-# Windows polish: motion, resizing, search and voice
+# Windows polish: lightweight first, then motion, resizing, search and voice
 
-> Written from the owner's notes after the parity work. Spec for behaviour is the phone where it has one.
+> Written from the owner's notes. Spec for behaviour is the phone where it has one. Order matters: the weight budget
+> (section 0) comes first because motion and Whisper both spend it.
 
-**Goal:** the Windows window feels fluid at any size, searching and discovery are as good as the phone's, and voice search
-understands what is said.
+**Goal:** a window that is fluid at any size, finds what is said and typed, and stays out of the way: small to install, small in
+memory, almost free while music plays in the background, and invisible to a game running next to it.
 
-## 1. Motion (CSS first, no new dependency)
+## 0. Weight budget (measured first, then enforced)
 
-One vocabulary, so nothing feels bolted on: **enter** (rise 14 px and fade, 360 ms, `--ease`), **press** (scale to 0.9, 140 ms
-spring back), **hover** (lift 3 px / slide 2 px, 200 ms), **change** (cross-fade 200 ms). Everything is switched off by
-`prefers-reduced-motion`.
+### Baseline, 2026-12-22 (dev machine, debug build, DevTools attached, so these are upper bounds)
 
-- [x] Press feedback on every icon button, chip and tab; hover lift on cards; slide on list rows.
-- [x] Lists and shelves rise in, staggered by `sibling-index()` (capped at 12 so a long list does not wait).
-- [x] Now Playing rises from the player bar instead of fading in.
-- [x] Liking pops the heart.
-- [ ] Cover cross-fades when the song changes (Cover key + overlap).
-- [ ] Play button morphs play/pause (icon swap with a 120 ms scale).
-- [ ] Queue reorder: rows slide into place (`layout` animation from motion).
-- [ ] Shared-element move of the cover from the bar to Now Playing (`layoutId`), if it can be done without a re-mount flicker.
+| What | Now |
+|---|---|
+| Release exe | 11.6 MB (installer not yet built) |
+| Memory, playing, Home | about 570 MB webview (6 processes, main renderer about 240 MB) + 67 MB app |
+| CPU, playing, Home visible | about 40% of one core; with the glow, blur and animations switched off, about 22% (Rust debug engine 7%, webview 17%) |
 
-## 2. Resizing (minimum window 760 × 560)
+The webview number is the problem, not the Rust one. A second measurement with a release build and no DevTools comes before
+any fix, so the fixes are aimed at what is really there.
+
+### Budgets (a release build, nothing else running)
+
+| State | CPU (of one core) | Memory (app + webview) |
+|---|---|---|
+| Music playing, window minimized or in the tray | at most 1% | at most 120 MB (webview suspended) |
+| Music playing, Home or a list on screen | at most 4% | at most 300 MB |
+| Now Playing open with lyrics | at most 8% | at most 320 MB |
+| A full-screen game is in front | at most 0.5%, no GPU use | unchanged |
+| Installer / installed size | at most 15 MB / 35 MB, and the speech model is never part of either | |
+
+### Tasks
+
+- [x] **0.1 Measure.** `windows-tauri/scripts/measure.ps1`: starts the release build on a scratch `MERO_DATA`, plays a local
+  tone, and prints CPU seconds per 10 s and working set for each state in the table, for the app and only the webview
+  processes started with that scratch profile. Run before and after every task below; paste the table in the ledger.
+- [x] **0.2 Find the 17%.** Record a DevTools Performance trace on Home while playing. Suspects: the 250 ms position timer
+  re-rendering more than the timeline, eight `backdrop-filter` layers (about 1 s of CPU per 10 s on their own), the glow canvas.
+  Fix what the trace shows, smallest first.
+- [x] **0.3 Quiet when unseen.** One `data-quiet` flag on `<html>`, set when the window is hidden, minimized or unfocused for
+  more than 2 s, or a full-screen app is in front. Under it: all CSS animation and transitions off, the glow frozen, timers
+  stopped, the spectrum and position polling off. Rust side stops emitting `player` ticks that nobody renders.
+- [x] **0.4 Suspend the webview.** After 30 s hidden or minimized (or in the tray), call WebView2 `TrySuspend`
+  (`ICoreWebView2_3`, through Tauri's `with_webview`); `Resume` on show. The Rust engine keeps playing, and the media keys and
+  the system media overlay stay Rust-driven, so nothing needs the page. This is the single biggest background saving.
+- [~] **0.5 Be polite to games.** `SHQueryUserNotificationState` every 5 s while playing (cheap): when it reports a D3D
+  full-screen app or presentation mode, enter quiet mode (0.3), pause every background job (sync, recommendations, update check,
+  cache sweep, downloads), and drop the process to `BELOW_NORMAL_PRIORITY_CLASS` with EcoQoS on. The audio thread alone stays
+  time-critical, which costs nothing. Leave quiet mode when the game closes. A setting, "Stay out of the way of games", on by default.
+- [ ] **0.6 Audio that sleeps.** WASAPI shared mode only (never exclusive), a 100 ms buffer when the window is quiet
+  (10 ms is for the visible window's spectrum), no busy waiting; verify the audio thread wakes about 10 times a second in the
+  background.
+- [~] **0.7 Memory.** WebView2 launched with `--enable-low-end-device-mode --disable-features=...` (via `additional_browser_args`),
+  page code split so Settings, Equalizer and Friends load only when opened, cover images decoded at the size shown (the art
+  helper already asks for it) and the in-memory cover cache capped at 64 MB, long lists virtualised, `kept` result cache capped.
+- [~] **0.8 Size.** `panic = "abort"`, `opt-level = "s"` for everything except the DSP and decoder modules (profile override),
+  drop unused tokio features, fonts subset to what is used, build the NSIS installer with LZMA and record its size. Anything over budget is
+  named in the ledger with what it would take to fix.
+
+### Results, 2026-12-22 (release build, `scripts/measure.ps1`, scratch profile, no debugger attached while sampling)
+
+| State | Before | After | Budget |
+|---|---|---|---|
+| Idle, nothing playing | 4.1% | 0.4 to 1% | |
+| Playing, Home visible | 35% | 4 to 6% | 4% |
+| Playing, Now Playing open | 29% | 14 to 16% | 8% |
+| Playing, window minimized | 1.4%, 73 MB | 1 to 2%, 72 to 76 MB | 1%, 120 MB |
+| Memory, window visible (sum of working sets) | 485 to 503 MB | 395 to 470 MB (about 340 MB private) | 300 MB |
+| Installer / exe | | 6.3 MB / 20.8 MB | 15 MB / 35 MB |
+
+(An earlier set of numbers was taken with the first-run screen still covering the window, whose blur distorted them; the harness
+now reloads past it. The "before" build is the same code before the CSS fixes, run through the same script.)
+
+What the 17% was: not script (the page's main thread used under 2% of a core) but the graphics process. Three things kept it
+redrawing: always-on `backdrop-filter` blur on the panels and the player bar (re-blurred every frame whenever anything moved
+under it), the glow's endless 48 s drift, and endless animations (the title slide, the "live" dot, the equalizer bars). All
+three are gone: the chrome is not blurred, the glow is still, titles slide twice and rest, the dot and bars are static.
+Smaller: the bar's clock ticks once a second unless Now Playing is open, and the lyric lines no longer re-render four times a second.
+
+What is done: the page stops animating when hidden or a game has the screen (`data-quiet`); after 20 s out of sight the web view
+is suspended (72 MB total); the web view's whole process family drops to below-normal priority with efficiency-core power
+throttling while quiet, the Rust engine (the music) keeps its priority; friend and sync polling slow down while quiet.
+
+Not met, and why: Now Playing still costs about 15% (no single cause found: shadows, filters, masks, glow and lyrics were each
+switched off in turn with no effect, so it is the size of what changes on a big surface); memory with the window visible is above
+budget, 214 MB of it is the graphics process's surfaces. Game detection (`SHQueryUserNotificationState`) is written and
+compiled but has not been tried against a real full-screen game. 0.6 (audio buffer when quiet) is not done; the engine uses
+0.5% of a core, so there is little to win.
+
+## 1. Motion (CSS first; one vocabulary)
+
+**enter** (rise 14 px, fade, 360 ms), **press** (scale 0.9, spring back), **hover** (lift 3 px / slide 2 px), **change**
+(cross-fade 200 to 500 ms). All off under `prefers-reduced-motion` and under `data-quiet` (0.3).
+
+- [x] Press, hover, staggered rise, Now Playing rising from the bar, liking pops the heart.
+- [x] Cover cross-fades when the song changes (Cover keyed by song).
+- [x] Play and pause glyph turns into the other one (spring, rotate and scale).
+- [x] Search offers open with a short drop and fade.
+- [x] Queue reorder: rows slide into place (motion `layout`, only while the queue tab is open so it costs nothing elsewhere).
+- [-] Shared-element move of the cover from the bar to Now Playing (`layoutId`), only if it does not flicker on mount.
+  Not done, on purpose: Now Playing already rises from the bar; a cover flying on top of that would be two motions fighting.
+  Done: rows are wrapped in a motion element keyed by song and the n-th time it is queued; checked live: a row moved from 4th to 1st is mid-slide at 70 ms and settled by 670 ms. Off under reduced motion.
+
+## 2. Resizing (minimum window 760 x 560)
 
 - [x] The Now panel floats over the page below 1200 px, so it starts folded there and returns to the saved choice when the
-  window widens; it never sits above Now Playing.
-- [x] The rail sidebar loses its scrollbars and the empty-playlist note.
-- [x] Settings tabs stay on one row (icons only except the open tab) below 640 px of content.
-- [x] Player bar gives up its extras in order (volume slider, output, expand, then shuffle/repeat) and keeps transport + display.
-- [ ] Screenshot every page at 760, 1000, 1280 and 1920 and fix what breaks (Library, Friends, Equalizer, Settings, Artist).
-- [ ] 125% and 150% Windows scaling (the effective width is 608 and 506 CSS px at the minimum window): raise the minimum
-  window to 900 × 600 or add a one-column Now Playing under 700 px. Decide by looking at both.
+  window widens; it never sits over Now Playing.
+- [x] The rail sidebar has no scrollbars; Settings tabs stay on one row; the player bar gives up extras in order.
+- [x] **Screenshot pass:** every page (Home, Search results, Library, a playlist, Artist, Podcast, Friends, Equalizer, each
+  Settings tab, Now Playing in its three layouts, the onboarding) at 760, 1000, 1280 and 1920 wide, driven by one script
+  (`scripts/shots.mjs`) so it can be rerun. Fix what overlaps, clips or scrolls sideways.
+  Done: `scripts/shots.mjs` drives the running test app and lists anything wider than the window; pages at 760, 1000, 1280, 1920 were clean (only horizontally scrolling shelves are listed). Looked at Home, Now Playing, Settings, Friends by eye.
+- [x] **Scaling:** repeat at 125% and 150% Windows scaling (effective width 608 and 506 CSS px at the minimum window). Either
+  raise the minimum window to 900 x 600 or add a one-column Now Playing under 700 px. Decide by looking at both.
+  Done: at 125% and 150% the minimum window is 608 and 506 CSS px. It broke there (top bar 5 px over at 608, player bar cut off, the Library title broke as "Libra/ry"). Fixed with container rules: under 700 the logo, the right-hand pill and the bar's share, menu and extras go, under 560 only previous, play and next stay. The minimum window stays 760 x 560.
 
 ## 3. Search and discovery
 
-Today: search-as-you-type, infinite results, start page (recent, your artists, browse), podcasts.
+- [x] Search offers redesigned: what is typed stays quiet and what it adds is bold, songs below, a sticky "See all results"
+  footer with the key hints; "Ctrl K" is plain faint text, not a box.
+- [x] Top result: the artist the search is most likely after, shown above the songs, found by name with a slip-of-the-finger
+  allowance (edit distance, one in five letters), so "dafft punk" still gets Daft Punk.
+- [x] Come back to where you were: scroll position kept per page.
+- [ ] "Showing results for ..." when the search engine itself corrected the spelling, with "Search instead for ..." to undo it.
+- [x] Results that were scrolled past come back too (keep the loaded pages, not only the first).
+- [x] Discovery on Home, each shelf hidden until there is enough history: "Because you played X", new releases from your most
+  played artists, a mix per mood from your library. Built on the recommender that already exists; no new network calls at
+  start-up (they run when Home is open and the window is not quiet).
+  Done: already so: the loaded pages are kept in `kept` with their continuation, not only the first.
+  Done: already on Home: Made for you (daily mixes and artist mixes), On repeat, More like, Top picks, Rediscover, Moods. "New releases from your most played artists" is not built: it needs a new network call per artist.
+- [x] Playlist results show the owner and song count and open without saving.
 
-- [ ] Come back to where you were: keep the scroll position of a results page in the history entry (the phone keeps the
-  whole screen). The results themselves are already kept.
-- [ ] Typo tolerance: ask again with the search engine's own "did you mean", show it as "Showing results for …".
-- [ ] Top result: the best match (song, artist or album) as one large card above the lists, with Play.
-- [ ] Discovery on Home: "Because you played X" shelves from the recommender, new releases from the artists played most,
-  and a daily mix per mood, each hidden until there is enough history.
-- [ ] Playlists to find: search "playlist" kind shows the owner and the song count; open without saving.
+## 4. Voice search: removed for now (2026-12-22, the owner's call)
 
-## 4. Voice search (needs the owner's decision)
+The microphone button, the Windows-recogniser path (`voice.rs`) and the artist snap are gone, and Whisper was never merged.
+What was learned, for when it comes back:
 
-Now: Windows' online speech recognizer with the web-search topic. It is fast and needs nothing downloaded, but it is built for
-sentences, mishears song and artist names, and does poorly on Hindi and mixed-language titles.
+- Whisper "small" q5_1 (190 MB, SHA-1 6fe57ddc...) through `whisper-rs` 0.16 (CPU only) heard a synthesised "Instant Crush by
+  Daft Punk" correctly with the artist as `initial_prompt`; 3 s of sound took about 5 s in a debug build including the model load.
+- Building `whisper-rs-sys` needs CMake and LLVM's `libclang`; LLVM was installed with winget for it and its uninstall needs an
+  administrator (exit 1603), so it may still be on this PC.
+- The first real-microphone test captured nothing the owner said. Cause not found before the work was withdrawn: suspects are the
+  loudness gate (a fixed 0.01 floor against a quiet microphone) and the f32 input stream on a device whose native format is not f32.
+  Check the level with a microphone meter before writing a recogniser: it needs seeing the numbers, not the transcript.
+- Indian languages: Whisper has no Odia and nothing handles Sambalpuri; Bengali and Hindi are in it. IndicConformer was not researched.
 
-Options, best first:
-1. **Whisper on this PC** (whisper.cpp, `base` multilingual about 140 MB or `small` about 460 MB). Understands names and Hindi
-   far better and works offline. Costs a one-time model download, so it needs the owner's yes, and about 1 s to transcribe
-   a 5 s phrase on a normal CPU. Names are then matched against the search results ("did you mean the artist …").
-2. Keep Windows' recognizer and add a **phrase list** of the person's own artists and songs so it prefers them.
-3. Both: Windows' words appear live, Whisper replaces them when the person stops.
+## 5. Order of work
 
-Decision wanted: option 1 or 3, and which model size.
+1. 0.1 and 0.2 (measure, find the 17%), then 0.3 to 0.6 (quiet, suspend, games, audio), then 0.7 and 0.8.
+2. Section 2 screenshot pass and fixes (cheap, visible, and the budget measurements run on the same script harness).
+3. Section 3 remaining items.
+4. Section 4 after the owner picks A or B; A last because it adds weight, and is measured against section 0 before it ships.
+5. Queue and shared-element motion last; they are nice, not load-bearing.
+
+Every task ends with the measurement table in the ledger. A task that makes a budget worse is not done.

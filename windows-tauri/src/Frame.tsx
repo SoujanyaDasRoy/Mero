@@ -4,6 +4,7 @@ import {
   SpinnerGap, Square, X,
 } from "@phosphor-icons/react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useId, useRef, useState } from "react";
 import { type Song, api, songLink } from "./api";
 import tile from "./assets/mero_tile.png";
@@ -15,7 +16,7 @@ import { SleepButton } from "./SleepButton";
 import { SearchBox } from "./SearchBox";
 import { useFriends } from "./Friends";
 import { toggleLeft, toggleRight } from "./Panels";
-import { back, clock, forward, fromYouTube, go, songLine, usePlayer, usePosition, useUi } from "./state";
+import { back, clock, forward, fromYouTube, go, usePlayer, usePosition, useUi } from "./state";
 
 /** Apple's sidebar symbol: a deeply rounded window with a divider; the pane it controls fills in while it is open. */
 function SidebarGlyph({ on, className }: { on: boolean; className?: string }) {
@@ -96,6 +97,7 @@ export function TopBar() {
 export function Transport({ large }: { large?: boolean }) {
   const { status, shuffle, repeat } = usePlayer();
   const playing = status === "playing";
+  const still = useReducedMotion();
   const after = { off: "all", all: "one", one: "off" } as const;
   const repeatLabel = { off: "Repeat is off", all: "Repeating everything", one: "Repeating this song" }[repeat];
   const Main = status === "loading" ? SpinnerGap : playing ? Pause : Play;
@@ -104,7 +106,13 @@ export function Transport({ large }: { large?: boolean }) {
       <IconButton icon={Shuffle} size={large ? 20 : 18} label={shuffle ? "Shuffle is on" : "Shuffle is off"} on={shuffle} onClick={() => void api.setShuffle(!shuffle)} />
       <IconButton icon={SkipBack} label="Previous (Ctrl+←)" filled size={24} className="strong" onClick={() => void api.previous()} />
       <button className="play" aria-label={playing ? "Pause" : "Play"} title={`${playing ? "Pause" : "Play"} (Space)`} onClick={() => void api.toggle()}>
-        <Main size={large ? 32 : 26} weight={status === "loading" ? "regular" : "fill"} className={status === "loading" ? "spin" : ""} />
+        {/* the glyph turns into the next one instead of being swapped */}
+        <AnimatePresence mode="popLayout" initial={false}>
+          <motion.span key={Main === Pause ? "pause" : Main === Play ? "play" : "wait"} className="play-glyph"
+            initial={still ? false : { scale: 0.5, opacity: 0, rotate: -40 }} animate={{ scale: 1, opacity: 1, rotate: 0 }} exit={still ? undefined : { scale: 0.5, opacity: 0, rotate: 40 }} transition={{ type: "spring", stiffness: 520, damping: 30 }}>
+            <Main size={large ? 32 : 26} weight={status === "loading" ? "regular" : "fill"} className={status === "loading" ? "spin" : ""} />
+          </motion.span>
+        </AnimatePresence>
       </button>
       <IconButton icon={SkipForward} label="Next (Ctrl+→)" filled size={24} className="strong" onClick={() => void api.next()} />
       <IconButton icon={repeat === "one" ? RepeatOnce : Repeat} size={large ? 20 : 18} label={repeatLabel} on={repeat !== "off"} onClick={() => void api.setRepeat(after[repeat])} />
@@ -114,7 +122,8 @@ export function Transport({ large }: { large?: boolean }) {
 
 export function Timeline({ stacked }: { stacked?: boolean }) {
   const { durationMs, status } = usePlayer();
-  const position = usePosition();
+  // once a second is plenty for a thin bar and its clock; Now Playing, which follows lyrics, wants it quicker
+  const position = usePosition(useUi((u) => u.nowPlaying) ? 500 : 1000);
   const [held, setHeld] = useState<number | null>(null);
   const still = status !== "playing" && status !== "paused";
   return (
@@ -152,37 +161,37 @@ export function PlayerBar({ showQueue }: { showQueue: () => void }) {
   const { song, status, error } = usePlayer();
   const expand = () => useUi.setState({ nowPlaying: true });
   const line = status === "failed" ? error : status === "loading" ? "Loading…" : song?.artist;
-  // Apple Music's order: the transport on the left, one display for the song in the middle (cover, words, position), volume and lists on the right
   return (
     <section className="player-bar" aria-label="Player">
-      <Transport />
-      <div className="bar-display">
-        <button className="bar-cover" onClick={expand} disabled={!song} title={song ? "Open Now Playing" : undefined} aria-label="Open Now Playing">
-          <Cover url={song?.thumbnailUrl} size={56} />
+      <div className="bar-song">
+        <button onClick={expand} disabled={!song} title={song ? "Open Now Playing" : undefined} aria-label="Open Now Playing">
+          <Cover url={song?.thumbnailUrl} size={64} />
         </button>
-        <div className="bar-mid">
-          <span className="bar-words">
-            <button className="bar-name" onClick={expand} disabled={!song}><Marquee text={song?.title ?? "Nothing playing"} className="bar-title" /></button>
-            {song && line === song.artist && fromYouTube(song)
-              ? <button className="artist-link" title={`Go to ${song.artist}`} onClick={() => void goToArtist(song.artist)}><Marquee text={songLine(song)} /></button>
-              : <Marquee text={line ?? "Pick a song to start"} className={status === "failed" ? "failed" : ""} />}
-          </span>
-          <Timeline />
-        </div>
-        <span className="bar-acts">
-          {status === "failed" && <IconButton icon={ArrowClockwise} label="Try again" onClick={() => void api.retry()} />}
-          <AlongPill />
-          {song && <LikeButton song={song} />}
-          {song && <AddButton song={song} />}
-          {song && <SongMenuButton song={song} />}
+        <span className="bar-words">
+          <button className="bar-name" onClick={expand} disabled={!song}><Marquee text={song?.title ?? "Nothing playing"} className="bar-title" /></button>
+          {song && line === song.artist && fromYouTube(song)
+            ? <button className="artist-link" title={`Go to ${song.artist}`} onClick={() => void goToArtist(song.artist)}><Marquee text={song.artist} /></button>
+            : <Marquee text={line ?? "Pick a song to start"} className={status === "failed" ? "failed" : ""} />}
         </span>
+        {status === "failed" && <IconButton icon={ArrowClockwise} label="Try again" onClick={() => void api.retry()} />}
+        <AlongPill />
+      </div>
+      <div className="bar-center">
+        {/* two song actions each side of the transport; the slots keep play in the middle with or without a song */}
+        <div className="bar-controls">
+          <span className="bar-slot">{song && <IconButton icon={ShareNetwork} label="Copy a link to this song" onClick={() => void shareSong(song)} />}</span>
+          <span className="bar-slot">{song && <LikeButton song={song} />}</span>
+          <Transport />
+          <span className="bar-slot">{song && <AddButton song={song} />}</span>
+          <span className="bar-slot">{song && <SongMenuButton song={song} />}</span>
+        </div>
+        <Timeline />
       </div>
       <div className="bar-right">
-        {song && <IconButton icon={ShareNetwork} label="Copy a link to this song" onClick={() => void shareSong(song)} />}
-        <Volume />
+        <IconButton icon={Queue} label="Up next" onClick={showQueue} disabled={!song} />
         <SleepButton />
         <OutputButton />
-        <IconButton icon={Queue} label="Up next" onClick={showQueue} disabled={!song} />
+        <Volume />
         <IconButton icon={CaretUp} label="Now Playing" className="bar-expand" onClick={expand} disabled={!song} />
       </div>
     </section>

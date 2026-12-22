@@ -57,6 +57,7 @@ export function Cover({ url, size, under, mosaic, className = "" }: { url?: stri
 export function Marquee({ text, className = "" }: { text: string; className?: string }) {
   const box = useRef<HTMLSpanElement>(null);
   const [width, setWidth] = useState(0);
+  const [rested, setRested] = useState(false); // the slides are over: the edge fade goes, so the first letter is not left dim
   useLayoutEffect(() => {
     const measure = () => {
       const [outer, inner] = [box.current, box.current?.querySelector(".track > span")];
@@ -68,11 +69,12 @@ export function Marquee({ text, className = "" }: { text: string; className?: st
     void document.fonts.ready.then(measure);
     return () => watch.disconnect();
   }, [text]);
+  useLayoutEffect(() => setRested(false), [text, width]);
   const style = { "--run": `${-(width + 56)}px`, "--time": `${(width + 56) / 42 + 1.6}s` } as CSSProperties;
   // both copies ride one track, so they move as one and never overlap; the key restarts it for a new title
   return (
-    <span className={`marquee ${className}`} ref={box} title={text}>
-      <span className={width ? "track slides" : "track"} style={style} key={`${text}-${width > 0}`}>
+    <span className={`marquee ${className}`} ref={box} title={text} data-run={(width > 0 && !rested) || undefined}>
+      <span className={width ? "track slides" : "track"} style={style} onAnimationEnd={() => setRested(true)} key={`${text}-${width > 0}`}>
         <span>{text}</span>
         {width > 0 && <span aria-hidden>{text}</span>}
       </span>

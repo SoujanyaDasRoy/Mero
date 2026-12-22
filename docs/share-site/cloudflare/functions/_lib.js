@@ -51,10 +51,15 @@ export function page({ title, description, image, heading, line, action, app, re
 <h1>${esc(heading)}</h1>
 <p>${esc(line)}</p>
 ${action ? `<p><a class="button" href="${esc(action.href)}">${esc(action.label)}</a></p>` : ""}
-${app ? `<p><a class="plain" href="${esc(app)}">On a PC? Open in Mero for Windows</a></p>` : ""}
+${app ? `<p><a class="plain" href="${esc(app)}">Open in Mero for Windows</a></p>` : ""}
 <p><a class="plain" href="https://github.com/SoujanyaDasRoy/Mero/releases/latest">Get Mero, the free music player this was shared from</a></p>
 </main>
-${redirect ? `<script>location.replace(${JSON.stringify(redirect)})</script>` : ""}
+${app || redirect ? `<script>
+// On Windows the page tries Mero first (the browser asks once, then remembers); the redirect to YouTube Music is for other devices.
+var pc=/Windows/.test(navigator.userAgent);
+${app ? `if(pc)location.href=${JSON.stringify(app)};` : ""}
+${redirect ? `if(!pc)location.replace(${JSON.stringify(redirect)});` : ""}
+</script>` : ""}
 </body></html>`;
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
 }

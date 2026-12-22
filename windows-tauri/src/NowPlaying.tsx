@@ -1,7 +1,7 @@
 import { ArrowDown, CaretDown, DotsSixVertical, Heart, MusicNotes, ThumbsDown, X } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { toast } from "sonner";
-import { type FormEvent, type UIEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type FormEvent, type UIEvent, memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Lyrics, type Song, api } from "./api";
 import { Timeline, Transport } from "./Frame";
 import { attempt, newPlaylistWith, goToArtist, AddButton, Cover, Failed, Guard, IconButton, LikeButton, Marquee, SongMenuButton, SongRow } from "./parts";
@@ -54,7 +54,7 @@ function CoverGestures({ song }: { song: Song }) {
       onDragEnd={(_, { offset }) => { if (Math.abs(offset.x) > SKIP_PX) void (offset.x < 0 ? api.next() : api.previous()); }}
       onDoubleClick={() => { if (!liked) void attempt(api.toggleLike(song)); setPops((n) => n + 1); }}
     >
-      <Cover url={song.thumbnailUrl} size={460} under={120} />
+      <Cover key={song.id} url={song.thumbnailUrl} size={460} under={120} />
       <AnimatePresence>
         {pops > 0 && <motion.span key={pops} className="cover-heart" aria-hidden initial={{ scale: 0.3, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ opacity: 0 }} transition={{ type: "spring", stiffness: 380, damping: 14 }} onAnimationComplete={() => setTimeout(() => setPops(0), 350)}><Heart size={96} weight="fill" /></motion.span>}
       </AnimatePresence>
@@ -96,13 +96,25 @@ function WrongLyrics({ song, found, close }: { song: Song; found: (l: Lyrics) =>
   );
 }
 
+/** The lines only change when the line being sung does, not four times a second like the clock that decides it. */
+const LyricLines = memo(function LyricLines({ lines, synced, current }: { lines: Lyrics["lines"]; synced: boolean; current: number }) {
+  return lines.map((l, i) => (
+    <button
+      key={i} data-line={i} disabled={!synced} lang={/[ऀ-ॿ]/.test(l.text) ? "hi" : undefined}
+      className={i === current ? "now" : i < current ? "past" : ""} aria-current={i === current || undefined} onClick={() => void api.seek(l.atMs)}
+    >
+      {l.text}
+    </button>
+  ));
+});
+
 function LyricsTab({ song }: { song: Song }) {
   const [found, setFound] = useState<Lyrics | string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [wrong, setWrong] = useState(false);
   const [scale, zoom] = useLyricScale();
   const box = useRef<HTMLDivElement>(null);
-  const position = usePosition();
+  const position = usePosition(500); // a line of lyrics lasts seconds: twice a second is plenty
   const lyrics = typeof found === "object" ? found : null;
   const current = lyrics?.synced ? currentLine(lyrics.lines, position) : -1;
   // scrolling by hand stops the following; it comes back by the pill, or after a few quiet seconds (the phone's 4)
@@ -139,14 +151,7 @@ function LyricsTab({ song }: { song: Song }) {
         onWheel={(e) => { if (e.ctrlKey) zoom(e.deltaY < 0 ? 0.1 : -0.1); else scrolledByHand(); }}
         onTouchMove={scrolledByHand} onPointerDown={(e) => { if (e.target === e.currentTarget) scrolledByHand(); }}
       >
-        {found.lines.map((l, i) => (
-          <button
-            key={i} data-line={i} disabled={!found.synced} lang={/[ऀ-ॿ]/.test(l.text) ? "hi" : undefined}
-            className={i === current ? "now" : i < current ? "past" : ""} aria-current={i === current || undefined} onClick={() => void api.seek(l.atMs)}
-          >
-            {l.text}
-          </button>
-        ))}
+        <LyricLines lines={found.lines} synced={found.synced} current={current} />
       </div>
     );
   return (
@@ -169,6 +174,8 @@ function QueueTab() {
   const list = useRef<HTMLDivElement>(null);
   const [dragged, setDragged] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
+  const still = useReducedMotion();
+  const seen = new Map<string, number>(); // a song queued twice still gets a key of its own, and keeps it when it moves
   useLayoutEffect(() => { list.current?.querySelector("[data-current]")?.scrollIntoView({ block: "start" }); }, []); // braces: it returns a promise, which React would take for a clean-up
   const drop = () => {
     if (dragged !== null && over !== null && dragged !== over) void api.moveInQueue(dragged, over);
@@ -183,9 +190,11 @@ function QueueTab() {
           <button className="text-button" disabled={index === null || index >= songs.length - 1} onClick={() => void attempt(api.clearUpcoming(), "Cleared what was up next")}>Clear</button>
         </div>
       )}
-      {songs.map((song, i) => (
+      {songs.map((song, i) => { const nth = seen.get(song.id) ?? 0; seen.set(song.id, nth + 1); return (
+        // the rows slide to their new places; the wrapper is the motion element because the row's own drag events are the browser's
+        <motion.div key={`${song.id}-${nth}`} layout={still ? false : "position"} transition={{ type: "spring", stiffness: 520, damping: 42 }}>
         <div
-          key={`${song.id}-${i}`} className="queue-row" draggable data-dragged={dragged === i || undefined}
+          className="queue-row" draggable data-dragged={dragged === i || undefined}
           data-over={over === i && dragged !== i ? (dragged! < i ? "below" : "above") : undefined}
           onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; setDragged(i); }}
           onDragOver={(e) => { e.preventDefault(); if (over !== i) setOver(i); }} onDrop={drop} onDragEnd={drop}
@@ -200,7 +209,8 @@ function QueueTab() {
             <IconButton icon={X} label="Remove from Up next" size={16} onClick={() => void api.removeFromQueue(i)} />
           </>} />
         </div>
-      ))}
+        </motion.div>
+      ); })}
     </div>
   );
 }
@@ -261,13 +271,12 @@ export function NowPlaying({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void
         <CoverGestures song={song} />
         <div className="now-heading">
           <div><Marquee text={song.title} className="now-title" /><button className="artist-link" title={`Go to ${song.artist}`} disabled={!song.artist || !fromYouTube(song)} onClick={() => void goToArtist(song.artist)}><Marquee text={songLine(song)} className="now-artist" /></button></div>
-          <AddButton song={song} size={24} />
           <LikeButton song={song} size={24} />
           <SongMenuButton song={song} />
-          <SleepButton />
         </div>
         <Timeline stacked />
         <Transport large />
+        <div className="now-extras"><AddButton song={song} size={22} /><SleepButton /></div>
         {variant === "upnext" && <UpNextPeek all={() => setTab("queue")} />}
         {status === "failed" && <Failed message={error ?? "This song couldn't be played."} retry={() => void api.retry()} />}
       </div>
