@@ -319,7 +319,7 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .now-playing .slider::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--accent) var(--done), var(--glass-hover) var(--done)); }
 .now-drag { position: absolute; inset: 0 0 auto; height: 34px; }
 .now-close { position: absolute; top: 80px; left: 20px; width: 44px; height: 44px; }
-.now-song { min-width: 0; place-self: center; display: grid; grid-template-columns: minmax(0, 1fr); width: clamp(176px, min(100vh - 378px, 40vw - 96px), 460px); padding-top: 24px; container-type: inline-size; }
+.now-song { min-width: 0; place-self: safe center; max-height: 100%; overflow-y: auto; scrollbar-width: none; /* in a short window the column scrolls, it does not spill over the heading */ display: grid; grid-template-columns: minmax(0, 1fr); width: clamp(176px, min(100vh - 410px, 40vw - 96px), 460px); padding-top: 56px; container-type: inline-size; }
 .now-song .cover { width: 100%; border-radius: 14px; box-shadow: var(--shadow); }
 .cover-touch { position: relative; cursor: grab; touch-action: pan-y; }
 .cover-touch:active { cursor: grabbing; }
@@ -341,7 +341,7 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .now-song .note { padding: 12px 0 0; }
 
 /* Immersive: the cover is the whole left side, the song's words and controls sit over its lower edge */
-.now-playing[data-variant="immersive"] .now-song { position: relative; place-self: stretch; width: auto; margin: 0 8px 20px 20px; padding: 0 28px 24px; align-content: end; isolation: isolate; color: #fff; }
+.now-playing[data-variant="immersive"] .now-song { position: relative; overflow: visible; place-self: stretch; width: auto; margin: 0 8px 20px 20px; padding: 0 28px 24px; align-content: end; isolation: isolate; color: #fff; }
 .now-playing[data-variant="immersive"] .cover-touch { position: absolute; inset: 0; z-index: -1; border-radius: 22px; overflow: hidden; box-shadow: var(--shadow); }
 .now-playing[data-variant="immersive"] .cover-touch .cover { height: 100%; border-radius: 0; box-shadow: none; }
 .now-playing[data-variant="immersive"] .cover-touch::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 38%, rgb(0 0 0 / 0.82)); pointer-events: none; }
@@ -349,7 +349,7 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .now-playing[data-variant="immersive"] .now-song .icon-button, .now-playing[data-variant="immersive"] .now-song .transport .icon-button { color: #fff; }
 .now-playing[data-variant="immersive"] .playing-from { left: 100px; }
 /* Up Next: a smaller cover, to leave room for what is coming */
-.now-playing[data-variant="upnext"] .now-song { width: clamp(200px, min(100vh - 600px, 40vw - 96px), 460px); }
+.now-playing[data-variant="upnext"] .now-song { width: clamp(200px, min(100vh - 632px, 40vw - 96px), 460px); }
 .peek { margin-top: 18px; display: grid; gap: 2px; }
 .peek header { display: flex; align-items: center; justify-content: space-between; padding: 0 4px; font-size: 13px; color: var(--text-2); }
 .peek .song-row { grid-template-columns: auto minmax(0, 1fr) auto auto; }
