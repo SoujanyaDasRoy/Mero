@@ -61,12 +61,15 @@ any fix, so the fixes are aimed at what is really there.
 
 | State | Before | After | Budget |
 |---|---|---|---|
-| Idle, nothing playing | 3.4% | 0.6% | |
-| Playing, Home visible | about 43% | about 5% | 4% |
-| Playing, Now Playing open | about 31% | about 15% | 8% |
-| Playing, window minimized | 1.4%, 380 MB (not yet suspended) | 1.8%, 72 MB | 1%, 120 MB |
-| Memory, window visible (sum of working sets) | 510 MB | 430 MB (about 340 MB private) | 300 MB |
+| Idle, nothing playing | 4.1% | 0.4 to 1% | |
+| Playing, Home visible | 35% | 4 to 6% | 4% |
+| Playing, Now Playing open | 29% | 14 to 16% | 8% |
+| Playing, window minimized | 1.4%, 73 MB | 1 to 2%, 72 to 76 MB | 1%, 120 MB |
+| Memory, window visible (sum of working sets) | 485 to 503 MB | 395 to 470 MB (about 340 MB private) | 300 MB |
 | Installer / exe | | 6.3 MB / 20.8 MB | 15 MB / 35 MB |
+
+(An earlier set of numbers was taken with the first-run screen still covering the window, whose blur distorted them; the harness
+now reloads past it. The "before" build is the same code before the CSS fixes, run through the same script.)
 
 What the 17% was: not script (the page's main thread used under 2% of a core) but the graphics process. Three things kept it
 redrawing: always-on `backdrop-filter` blur on the panels and the player bar (re-blurred every frame whenever anything moved

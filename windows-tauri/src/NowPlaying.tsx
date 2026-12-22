@@ -114,7 +114,7 @@ function LyricsTab({ song }: { song: Song }) {
   const [wrong, setWrong] = useState(false);
   const [scale, zoom] = useLyricScale();
   const box = useRef<HTMLDivElement>(null);
-  const position = usePosition();
+  const position = usePosition(500); // a line of lyrics lasts seconds: twice a second is plenty
   const lyrics = typeof found === "object" ? found : null;
   const current = lyrics?.synced ? currentLine(lyrics.lines, position) : -1;
   // scrolling by hand stops the following; it comes back by the pill, or after a few quiet seconds (the phone's 4)

@@ -7,6 +7,7 @@ ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { waiting.get(d.
 const ev = (js) => new Promise((r) => { waiting.set(++n, r); ws.send(JSON.stringify({ id: n, method: "Runtime.evaluate", params: { expression: js, awaitPromise: true, returnByValue: true } })); });
 const inv = (c, a = {}) => ev(`window.__TAURI_INTERNALS__.invoke(${JSON.stringify(c)}, ${JSON.stringify(a)}).then(r => JSON.stringify(r), e => "ERR " + e)`).then((r) => r.result.result.value);
 await ev(`localStorage.setItem("mero.onboarded","1")`);
+if (await ev(`!!document.querySelector(".onboarding")`).then((r) => r.result.result.value)) { await ev(`location.reload()`); await new Promise((r) => setTimeout(r, 3000)); } // the first-run screen would sit over everything
 const found = JSON.parse(await inv("search", { query: "Daft Punk Instant Crush", kind: "song" }));
 const songs = found.map((i) => i.song).filter(Boolean).slice(0, 4);
 await inv("set_volume", { volume: 0.02 });
