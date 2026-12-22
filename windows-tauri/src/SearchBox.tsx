@@ -35,6 +35,14 @@ export function SearchBox() {
     else if (document.activeElement === input.current) input.current?.blur();
   }, [searching]);
 
+  // a press anywhere outside the field closes the offers, whatever it lands on (a blur alone misses clicks on parts that do not take focus)
+  useEffect(() => {
+    if (!searching) return;
+    const away = (e: PointerEvent) => { if (!(e.target as Element).closest?.(".search-field")) useUi.setState({ searching: false }); };
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [searching]);
+
   useEffect(() => {
     setAt(-1);
     if (!text) { setAsks([]); setSongs([]); return; }
@@ -96,10 +104,7 @@ export function SearchBox() {
               <Cover url={s.thumbnailUrl} size={36} /><span><b>{s.title}</b><i>{s.subtitle}</i></span><Play size={16} weight="fill" className="go" />
             </button>
           ))}
-          <footer className="offers-foot">
-            <button onClick={() => show(text)}>See all results for <b>{text}</b></button>
-            <span aria-hidden>↑↓ to move · Enter to open</span>
-          </footer>
+          <button className="offers-all" onClick={() => show(text)}><MagnifyingGlass size={15} /><span>See all results for <b>{text}</b></span></button>
         </div>
       )}
     </div>

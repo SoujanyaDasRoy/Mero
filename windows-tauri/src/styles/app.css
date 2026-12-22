@@ -122,8 +122,8 @@ dialog footer { display: flex; justify-content: end; gap: 8px; }
 .tb-chevron { width: 26px; height: 34px; margin-left: -6px; display: grid; place-items: center; border-radius: 13px; color: var(--icon-2); }
 .tb-chevron:hover, .tb-chevron[data-state="open"] { background: var(--hover); color: var(--icon); }
 .mirror { transform: scaleX(-1); }
-.search-field { position: relative; height: 42px; display: flex; align-items: center; padding: 0 14px; border: 1px solid color-mix(in srgb, var(--text) 20%, transparent); border-radius: 21px; background: color-mix(in srgb, var(--text) 8%, var(--panel)); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16); color: var(--text-2); font-size: 14.5px; cursor: text; transition: border-color 140ms, box-shadow 180ms, background 140ms; }
-.search-field:hover { background: color-mix(in srgb, var(--text) 12%, var(--panel)); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.search-field { position: relative; height: 42px; display: flex; align-items: center; padding: 0 14px; border: 1px solid var(--hairline); border-radius: 21px; background: color-mix(in srgb, var(--text) 8%, var(--panel)); color: var(--text-2); font-size: 14.5px; cursor: text; transition: border-color 140ms, box-shadow 180ms, background 140ms; }
+.search-field:hover { background: color-mix(in srgb, var(--text) 12%, var(--panel)); }
 .search-field[data-on] { border-color: var(--accent); background: color-mix(in srgb, var(--text) 10%, var(--panel-solid, var(--panel))); }
 .search-field[data-on] { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 14%, transparent); }
 .search-field .mag { position: absolute; left: 18px; color: var(--icon); }
@@ -135,25 +135,28 @@ dialog footer { display: flex; justify-content: end; gap: 8px; }
 .hint-key { position: absolute; right: 90px; padding: 0; border: 0; background: none; box-shadow: none; font: inherit; font-size: 12px; letter-spacing: 0.02em; color: var(--text-2); opacity: 0.55; pointer-events: none; }
 .search-field .reload { position: absolute; right: 8px; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 16px; color: var(--icon-2); z-index: 1; }
 .search-field .reload:hover { background: var(--hover); color: var(--icon); }
-.search-field[data-open] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-.offers { position: absolute; z-index: 30; top: calc(100% - 1px); left: -1px; right: -1px; max-height: min(520px, calc(100vh - 160px)); overflow-y: auto; padding: 6px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--hairline)); border-top-color: var(--hairline); border-radius: 0 0 21px 21px; background: var(--panel-solid); box-shadow: var(--shadow); text-align: left; animation: arrive 120ms ease; }
-.offer { width: 100%; display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 12px; border-radius: 10px; color: var(--text); font-size: 14px; text-align: left; }
+/* the offers float under the field as a panel of their own, like the Music app's: a gap, soft corners, a frosted surface (it is short-lived, so the blur is allowed) */
+.offers { position: absolute; z-index: 30; top: calc(100% + 8px); left: 0; right: 0; max-height: min(520px, calc(100vh - 160px)); overflow-y: auto; padding: 8px; border: 1px solid var(--hairline); border-radius: 16px; background: color-mix(in srgb, var(--panel-solid) 86%, transparent); -webkit-backdrop-filter: blur(28px) saturate(1.5); backdrop-filter: blur(28px) saturate(1.5); box-shadow: 0 24px 60px rgb(0 0 0 / 38%), 0 2px 8px rgb(0 0 0 / 18%); text-align: left; scrollbar-width: thin; }
+.offer { width: 100%; display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 10px; border-radius: 8px; color: var(--text); font-size: 14px; text-align: left; }
 .offer svg { flex: none; color: var(--icon-2); }
-.offer[aria-selected="true"], .offer:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+/* the row under the pointer or the arrow keys is filled with the accent, as in the Music app */
+.offer[aria-selected="true"], .offer:hover { background: var(--accent); color: var(--on-accent); }
+.offer[aria-selected="true"] svg, .offer:hover svg, .offer[aria-selected="true"] span, .offer:hover span, .offer[aria-selected="true"] i, .offer:hover i { color: inherit; }
+.offer[aria-selected="true"] i, .offer:hover i { opacity: 0.75; }
 .offer span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .offer.song { height: 52px; }
 .offer.song span { display: grid; }
 .offer.song i { color: var(--text-2); font-size: 12px; }
 .offer.song .go { opacity: 0; }
-.offer.song[aria-selected="true"] .go { opacity: 1; color: var(--accent); }
+.offer.song[aria-selected="true"] .go { opacity: 1; }
 .offer span b { font-weight: 700; }
 .offer span { color: var(--text-2); }
 .offer.song span { color: var(--text); }
-.offers-foot { position: sticky; bottom: -6px; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 6px -6px -6px; padding: 10px 18px; border-top: 1px solid var(--hairline); background: var(--panel-solid); font-size: 12.5px; color: var(--text-2); }
-.offers-foot button { color: var(--text-2); } .offers-foot button:hover { color: var(--text); } .offers-foot b { color: var(--text); font-weight: 600; }
-.offers-foot span { opacity: 0.7; white-space: nowrap; }
+.offers-all { width: 100%; display: flex; align-items: center; gap: 12px; height: 38px; margin-top: 6px; padding: 0 10px; border-top: 1px solid var(--hairline); border-radius: 0 0 8px 8px; font-size: 13.5px; color: var(--text-2); text-align: left; }
+.offers-all b { color: var(--text); font-weight: 600; }
+.offers-all:hover { color: var(--text); background: var(--hover); }
 @media (prefers-reduced-motion: no-preference) { .offers { animation: offers-in 180ms var(--ease); transform-origin: top center; } @keyframes offers-in { from { opacity: 0; translate: 0 -6px; scale: 0.985; } } }
-.offers-title { padding: 10px 12px 4px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.offers-title { padding: 10px 10px 4px; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
 .offers.start { max-height: min(520px, calc(100vh - 160px)); }
 .offers-head { display: flex; align-items: center; justify-content: space-between; }
 .offers-head button { display: flex; align-items: center; gap: 4px; margin-right: 8px; font-size: 12px; color: var(--text-2); }
