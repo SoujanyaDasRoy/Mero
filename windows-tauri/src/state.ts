@@ -20,6 +20,9 @@ export const playFrom = (source: string, songs: Song[], start = 0, shuffle?: boo
   return api.play(songs, start, shuffle);
 };
 
+/** "Artist · Album", the album left out when it only repeats the artist (a podcast episode's show). */
+export const songLine = (song: { artist: string; album: string }) => [song.artist, song.album !== song.artist && song.album].filter(Boolean).join(" · ");
+
 export const useQueue = create<QueueState>(() => ({ songs: [], index: null, suggested: [] }));
 
 export const useLibrary = create<Overview & { liked: Set<string>; kept: Set<string> }>(() => ({

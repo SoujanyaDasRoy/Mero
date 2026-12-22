@@ -120,7 +120,7 @@ export interface TasteNow {
 
 export type Linked = { kind: "song"; song: Song } | { kind: "playlist"; id: string };
 
-export type Settings = Partial<Record<"theme_mode" | "accent" | "close_to_tray" | "display_name" | "glass" | "eq_on" | "eqmatch" | "norm" | "silence" | "stream_codec" | "download_codec" | "quality" | "infinite" | "autopause" | "resumeafter" | "output_device" | "no_metered", string> & { lyrics_scale: number; speed: number; crossfeed: number }>;
+export type Settings = Partial<Record<"theme_mode" | "accent" | "player_variant" | "close_to_tray" | "display_name" | "glass" | "eq_on" | "eqmatch" | "norm" | "silence" | "stream_codec" | "download_codec" | "quality" | "infinite" | "autopause" | "resumeafter" | "output_device" | "no_metered", string> & { lyrics_scale: number; speed: number; crossfeed: number }>;
 
 const call = <T>(command: string, args?: Record<string, unknown>) => invoke<T>(command, args);
 

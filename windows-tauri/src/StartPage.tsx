@@ -1,14 +1,15 @@
-// What the empty search box offers: what was opened before, the artists this person plays, where they left off, and genres to
-// browse (the phone's SearchScreen.kt, in the shape of Safari's start page).
+// What the empty search box offers, kept short: what was opened before, the artists this person plays, and something to browse
+// (the phone's SearchScreen.kt, in the shape of Safari's start page).
 import { X } from "@phosphor-icons/react";
 import { useState } from "react";
-import { type SearchItem, type Song, api } from "./api";
+import { type SearchItem, api } from "./api";
 import { openItem } from "./Home";
-import { Cover, attempt } from "./parts";
-import { failed, go, playFrom, useLoad, useUi } from "./state";
+import { Cover } from "./parts";
+import { failed, go, useLoad, useUi } from "./state";
 
 const KEY = "mero.recent-results";
 const MAX_RECENT = 15;
+const SHOWN_RECENT = 4;
 
 /** What was opened from search, most recent first. This PC only; a song is kept by its id, never an address. */
 export function recentResults(): SearchItem[] {
@@ -35,29 +36,29 @@ const PODCAST_CATEGORIES = [
 const titled = (s: string) => s.replace(/(^|\s)\w/g, (c) => c.toUpperCase());
 
 export function StartPage({ at, hover }: { at: number; hover: (i: number) => void }) {
-  const [recents, setRecents] = useState(recentResults);
-  const [all, setAll] = useState(false);
-  const [last] = useLoad(() => api.songs({ kind: "recent" }), [], "start recent");
+  const [recents, setRecents] = useState(() => recentResults().slice(0, SHOWN_RECENT));
+  const [kind, setKind] = useState<"music" | "podcast">("music");
+  const [more, setMore] = useState(false);
   // a picture for each of the artists played most; with no history, for the artists behind the first few genres
   const [faces] = useLoad(async () => {
     const names = await api.topArtists();
     const found = await Promise.all((names.length ? names : GENRES.slice(0, 8)).map((n) => api.search(n, "artist").then((r) => r.find((a) => a.thumbnailUrl), () => undefined)));
     const faces = found.filter((a): a is SearchItem => !!a);
-    return { played: names.length > 0, faces: faces.filter((a, i) => faces.findIndex((b) => b.id === a.id) === i) };
+    return { played: names.length > 0, faces: faces.filter((a, i) => faces.findIndex((b) => b.id === a.id) === i).slice(0, 7) };
   }, [], "start artists");
-  // a new order each day, so the same eight are not always the ones on show
+  // a new order each day, so the same few are not always the ones on show
   const from = Math.floor(Date.now() / 86_400_000) % GENRES.length;
-  const genres = [...GENRES.slice(from), ...GENRES.slice(0, from)];
+  const genres = [...GENRES.slice(from), ...GENRES.slice(0, from)].map(titled);
+  const chips = kind === "music" ? genres : PODCAST_CATEGORIES;
 
   const leave = () => useUi.setState({ searching: false });
   const open = (item: SearchItem) => { leave(); remember(item); openItem(item, [item]); };
-  const songs: Song[] = last && !failed(last) ? last.slice(0, 10) : [];
 
   return (
     <>
       {recents.length > 0 && (
         <>
-          <div className="offers-head"><p className="offers-title">Recent searches</p>
+          <div className="offers-head"><p className="offers-title">Recent</p>
             <button onClick={() => { localStorage.removeItem(KEY); setRecents([]); }}><X size={12} />Clear</button></div>
           <div className="start-recents">
             {recents.map((r, i) => (
@@ -70,34 +71,23 @@ export function StartPage({ at, hover }: { at: number; hover: (i: number) => voi
       )}
       {faces && !failed(faces) && faces.faces.length > 0 && (
         <>
-          <p className="offers-title">{faces.played ? "Artists you play" : "Artists"}</p>
+          <p className="offers-title">{faces.played ? "Your artists" : "Artists"}</p>
           <div className="start-row">
             {faces.faces.map((a) => (
-              <button key={a.id} className="start-face" onClick={() => open(a)}><Cover url={a.thumbnailUrl} size={72} className="round" /><b>{a.title}</b></button>
+              <button key={a.id} className="start-face" onClick={() => open(a)}><Cover url={a.thumbnailUrl} size={60} className="round" /><b>{a.title}</b></button>
             ))}
           </div>
         </>
       )}
-      {songs.length > 0 && (
-        <>
-          <p className="offers-title">Pick up where you left off</p>
-          <div className="start-row">
-            {songs.map((s, i) => (
-              <button key={s.id} className="start-song" onClick={() => { leave(); void attempt(playFrom("Where you left off", songs, i)); }}>
-                <Cover url={s.thumbnailUrl} size={92} /><b>{s.title}</b><i>{s.artist}</i>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-      <p className="offers-title">Browse</p>
-      <div className="start-genres">
-        {(all ? genres : genres.slice(0, 8)).map((g) => <button key={g} className="chip" onClick={() => { leave(); go({ page: "search", query: titled(g) }); }}>{titled(g)}</button>)}
-        <button className="chip quiet" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${genres.length}`}</button>
+      <div className="offers-head">
+        <p className="offers-title">Browse</p>
+        <div className="start-kinds" role="tablist" aria-label="Browse">
+          {(["music", "podcast"] as const).map((k) => <button key={k} role="tab" aria-selected={kind === k} onClick={() => { setKind(k); setMore(false); }}>{k === "music" ? "Music" : "Podcasts"}</button>)}
+        </div>
       </div>
-      <p className="offers-title">Podcasts</p>
       <div className="start-genres">
-        {PODCAST_CATEGORIES.map((c) => <button key={c} className="chip" onClick={() => { leave(); go({ page: "search", query: c, kind: "podcast" }); }}>{c}</button>)}
+        {(more ? chips : chips.slice(0, 6)).map((g) => <button key={g} className="chip" onClick={() => { leave(); go(kind === "music" ? { page: "search", query: g } : { page: "search", query: g, kind: "podcast" }); }}>{g}</button>)}
+        <button className="chip quiet" onClick={() => setMore(!more)}>{more ? "Fewer" : "More"}</button>
       </div>
     </>
   );

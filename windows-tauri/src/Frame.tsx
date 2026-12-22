@@ -15,7 +15,7 @@ import { SleepButton } from "./SleepButton";
 import { SearchBox } from "./SearchBox";
 import { useFriends } from "./Friends";
 import { toggleLeft, toggleRight } from "./Panels";
-import { back, clock, forward, fromYouTube, go, usePlayer, usePosition, useUi } from "./state";
+import { back, clock, forward, fromYouTube, go, songLine, usePlayer, usePosition, useUi } from "./state";
 
 /** Apple's sidebar symbol: a deeply rounded window with a divider; the pane it controls fills in while it is open. */
 function SidebarGlyph({ on, className }: { on: boolean; className?: string }) {
@@ -152,37 +152,37 @@ export function PlayerBar({ showQueue }: { showQueue: () => void }) {
   const { song, status, error } = usePlayer();
   const expand = () => useUi.setState({ nowPlaying: true });
   const line = status === "failed" ? error : status === "loading" ? "Loading…" : song?.artist;
+  // Apple Music's order: the transport on the left, one display for the song in the middle (cover, words, position), volume and lists on the right
   return (
     <section className="player-bar" aria-label="Player">
-      <div className="bar-song">
-        <button onClick={expand} disabled={!song} title={song ? "Open Now Playing" : undefined} aria-label="Open Now Playing">
-          <Cover url={song?.thumbnailUrl} size={64} />
+      <Transport />
+      <div className="bar-display">
+        <button className="bar-cover" onClick={expand} disabled={!song} title={song ? "Open Now Playing" : undefined} aria-label="Open Now Playing">
+          <Cover url={song?.thumbnailUrl} size={56} />
         </button>
-        <span className="bar-words">
-          <button className="bar-name" onClick={expand} disabled={!song}><Marquee text={song?.title ?? "Nothing playing"} className="bar-title" /></button>
-          {song && line === song.artist && fromYouTube(song)
-            ? <button className="artist-link" title={`Go to ${song.artist}`} onClick={() => void goToArtist(song.artist)}><Marquee text={song.artist} /></button>
-            : <Marquee text={line ?? "Pick a song to start"} className={status === "failed" ? "failed" : ""} />}
-        </span>
-        {status === "failed" && <IconButton icon={ArrowClockwise} label="Try again" onClick={() => void api.retry()} />}
-        <AlongPill />
-      </div>
-      <div className="bar-center">
-        {/* two song actions each side of the transport; the slots keep play in the middle with or without a song */}
-        <div className="bar-controls">
-          <span className="bar-slot">{song && <IconButton icon={ShareNetwork} label="Copy a link to this song" onClick={() => void shareSong(song)} />}</span>
-          <span className="bar-slot">{song && <LikeButton song={song} />}</span>
-          <Transport />
-          <span className="bar-slot">{song && <AddButton song={song} />}</span>
-          <span className="bar-slot">{song && <SongMenuButton song={song} />}</span>
+        <div className="bar-mid">
+          <span className="bar-words">
+            <button className="bar-name" onClick={expand} disabled={!song}><Marquee text={song?.title ?? "Nothing playing"} className="bar-title" /></button>
+            {song && line === song.artist && fromYouTube(song)
+              ? <button className="artist-link" title={`Go to ${song.artist}`} onClick={() => void goToArtist(song.artist)}><Marquee text={songLine(song)} /></button>
+              : <Marquee text={line ?? "Pick a song to start"} className={status === "failed" ? "failed" : ""} />}
+          </span>
+          <Timeline />
         </div>
-        <Timeline />
+        <span className="bar-acts">
+          {status === "failed" && <IconButton icon={ArrowClockwise} label="Try again" onClick={() => void api.retry()} />}
+          <AlongPill />
+          {song && <LikeButton song={song} />}
+          {song && <AddButton song={song} />}
+          {song && <SongMenuButton song={song} />}
+        </span>
       </div>
       <div className="bar-right">
-        <IconButton icon={Queue} label="Up next" onClick={showQueue} disabled={!song} />
+        {song && <IconButton icon={ShareNetwork} label="Copy a link to this song" onClick={() => void shareSong(song)} />}
+        <Volume />
         <SleepButton />
         <OutputButton />
-        <Volume />
+        <IconButton icon={Queue} label="Up next" onClick={showQueue} disabled={!song} />
         <IconButton icon={CaretUp} label="Now Playing" className="bar-expand" onClick={expand} disabled={!song} />
       </div>
     </section>

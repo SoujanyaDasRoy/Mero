@@ -77,6 +77,9 @@ export function Settings({ tab = "look" }: { tab?: SettingsTab }) {
               {Object.entries(ACCENTS).map(([a, colour]) => <button key={a} role="radio" aria-checked={accent === a} aria-label={a} title={a[0].toUpperCase() + a.slice(1)} className="swatch" style={{ "--swatch": colour } as CSSProperties} onClick={() => setting("accent", a)} />)}
             </div>
           </div>
+          <Row icon={AppWindow} title="Now Playing layout" detail={{ classic: "Square cover, controls below", immersive: "The cover fills the left side", upnext: "What is coming, under the controls" }[s.player_variant ?? "classic"]}>
+            <Choice label="Now Playing layout" value={s.player_variant ?? "classic"} options={[["classic", "Classic"], ["immersive", "Immersive"], ["upnext", "Up Next"]]} set={(v) => setting("player_variant", v)} />
+          </Row>
           <Row icon={UserCircle} title="Your name" detail={s.display_name ? `Home greets you as ${s.display_name}` : "For Home's greeting"}>
             <Button onClick={() => void ask("Your name", "Name", s.display_name ?? "").then((n) => n !== null && setting("display_name", n))}>{s.display_name ? "Change" : "Add"}</Button>
           </Row>

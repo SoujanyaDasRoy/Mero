@@ -8,7 +8,7 @@ import { Component, type CSSProperties, type FormEvent, type ReactNode, createCo
 import { toast } from "sonner";
 import { create } from "zustand";
 import { type Song, api, songLink, why } from "./api";
-import { go, art, clock, playFrom, useLibrary, usePlayer, useQueue } from "./state";
+import { go, art, clock, playFrom, songLine, useLibrary, usePlayer, useQueue } from "./state";
 import { copySongCard } from "./share-card";
 
 interface IconButtonProps {
@@ -59,8 +59,8 @@ export function Marquee({ text, className = "" }: { text: string; className?: st
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const measure = () => {
-      const [outer, inner] = [box.current, box.current?.querySelector("span")];
-      if (outer && inner) setWidth(inner.offsetWidth > outer.clientWidth + 1 ? inner.offsetWidth : 0);
+      const [outer, inner] = [box.current, box.current?.querySelector(".track > span")];
+      if (outer && inner instanceof HTMLElement) setWidth(inner.offsetWidth > outer.clientWidth + 1 ? inner.offsetWidth : 0);
     };
     measure();
     const watch = new ResizeObserver(measure);
@@ -69,10 +69,13 @@ export function Marquee({ text, className = "" }: { text: string; className?: st
     return () => watch.disconnect();
   }, [text]);
   const style = { "--run": `${-(width + 56)}px`, "--time": `${(width + 56) / 42 + 1.6}s` } as CSSProperties;
+  // both copies ride one track, so they move as one and never overlap; the key restarts it for a new title
   return (
     <span className={`marquee ${className}`} ref={box} title={text}>
-      <span className={width ? "slides" : ""} style={style} key={text}>{text}</span>
-      {width > 0 && <span className="slides" style={style} aria-hidden>{text}</span>}
+      <span className={width ? "track slides" : "track"} style={style} key={`${text}-${width > 0}`}>
+        <span>{text}</span>
+        {width > 0 && <span aria-hidden>{text}</span>}
+      </span>
     </span>
   );
 }
@@ -300,7 +303,7 @@ export function SongRow({ song, onPlay, number, remove, actions, current, note }
       {number !== undefined && <span className="song-row-number">{number}</span>}
       <button className="song-row-main" onClick={onPlay} aria-label={`Play ${song.title} by ${song.artist}`}>
         {number === undefined && <Cover url={song.thumbnailUrl} size={44} />}
-        <span className="song-row-words"><b>{song.title}</b><i>{note ?? (number === undefined ? [song.artist, song.album].filter(Boolean).join(" · ") : song.artist)}</i></span>
+        <span className="song-row-words"><b>{song.title}</b><i>{note ?? (number === undefined ? songLine(song) : song.artist)}</i></span>
       </button>
       {liked && <Heart size={14} weight="fill" className="song-row-liked" aria-label="Liked" />}
       <span className="song-row-actions">{actions ?? <SongMenuButton song={song} remove={remove} />}</span>

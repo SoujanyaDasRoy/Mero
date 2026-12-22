@@ -9,6 +9,7 @@ import { LeftPanel, RightPanel } from "./Panels";
 import { Home } from "./Home";
 import { Collection, Library, isLink, openGiven, openPasted } from "./Library";
 import { Backdrop, NowPlaying, type Tab } from "./NowPlaying";
+import { Onboarding } from "./Onboarding";
 import { Guard, QuestionDialog, ScrollRoot } from "./parts";
 import { Settings } from "./Settings";
 import { Equalizer } from "./Equalizer";
@@ -123,6 +124,7 @@ export function App() {
       <WindowButtons />
       <Popups />
       <QuestionDialog />
+      <Onboarding />
       <SpotifyDialogs />
       <Toaster position="bottom-center" offset={126} theme={dark ? "dark" : "light"} toastOptions={{ className: "toast" }} />
     </>

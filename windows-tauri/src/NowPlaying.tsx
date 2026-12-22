@@ -6,7 +6,7 @@ import { type Lyrics, type Song, api } from "./api";
 import { Timeline, Transport } from "./Frame";
 import { attempt, newPlaylistWith, goToArtist, AddButton, Cover, Failed, Guard, IconButton, LikeButton, Marquee, SongMenuButton, SongRow } from "./parts";
 import { SleepButton } from "./SleepButton";
-import { art, currentLine, fromYouTube, playFrom, useLibrary, usePlaySource, usePlayer, usePosition, useQueue, useUi } from "./state";
+import { art, currentLine, fromYouTube, playFrom, songLine, useLibrary, usePlaySource, usePlayer, usePosition, useQueue, useSettings, useUi } from "./state";
 
 export type Tab = "lyrics" | "queue" | "related";
 const TABS: [Tab, string][] = [["lyrics", "Lyrics"], ["queue", "Up next"], ["related", "Related"]];
@@ -220,6 +220,19 @@ function RelatedTab({ song }: { song: Song }) {
   return <div className="list">{found.map((s, i) => <SongRow key={s.id} song={s} onPlay={() => void playFrom("Radio", found, i)} />)}</div>;
 }
 
+/** The Up Next layout: the next few songs under the controls; "All" opens the whole queue beside. */
+function UpNextPeek({ all }: { all: () => void }) {
+  const { songs, index } = useQueue();
+  const next = index === null ? [] : songs.slice(index + 1, index + 4);
+  if (next.length === 0) return null;
+  return (
+    <div className="peek">
+      <header><b>Up next</b><button className="text-button" onClick={all}>All {songs.length - (index ?? 0) - 1}</button></header>
+      {next.map((s, i) => <SongRow key={`${s.id}-${i}`} song={s} onPlay={() => void api.jumpTo(index! + 1 + i)} />)}
+    </div>
+  );
+}
+
 /** Where this music was picked from. */
 function PlayingFrom() {
   const source = usePlaySource((s) => s.source);
@@ -228,6 +241,7 @@ function PlayingFrom() {
 
 export function NowPlaying({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
   const { song, status, error } = usePlayer();
+  const variant = useSettings((s) => s.player_variant) ?? "classic";
   const tabs = useRef<HTMLDivElement>(null);
   const [line, setLine] = useState(0);
   useLayoutEffect(() => {
@@ -238,7 +252,7 @@ export function NowPlaying({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void
   // a list of songs fades at its edge only while there is more to scroll to
   const edge = (e: UIEvent<HTMLElement>) => { e.currentTarget.dataset.scrolled = String((e.target as HTMLElement).scrollTop > 4); };
   return (
-    <section className="now-playing" aria-label="Now Playing">
+    <section className="now-playing" aria-label="Now Playing" data-variant={variant}>
       <Backdrop url={art(song.thumbnailUrl, 120)} />
       <div className="now-drag" data-tauri-drag-region />
       <IconButton icon={CaretDown} label="Close Now Playing (Esc)" className="now-close glass" onClick={() => useUi.setState({ nowPlaying: false })} />
@@ -246,7 +260,7 @@ export function NowPlaying({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void
       <div className="now-song">
         <CoverGestures song={song} />
         <div className="now-heading">
-          <div><Marquee text={song.title} className="now-title" /><button className="artist-link" title={`Go to ${song.artist}`} disabled={!song.artist || !fromYouTube(song)} onClick={() => void goToArtist(song.artist)}><Marquee text={[song.artist, song.album].filter(Boolean).join(" · ")} className="now-artist" /></button></div>
+          <div><Marquee text={song.title} className="now-title" /><button className="artist-link" title={`Go to ${song.artist}`} disabled={!song.artist || !fromYouTube(song)} onClick={() => void goToArtist(song.artist)}><Marquee text={songLine(song)} className="now-artist" /></button></div>
           <AddButton song={song} size={24} />
           <LikeButton song={song} size={24} />
           <SongMenuButton song={song} />
@@ -254,6 +268,7 @@ export function NowPlaying({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void
         </div>
         <Timeline stacked />
         <Transport large />
+        {variant === "upnext" && <UpNextPeek all={() => setTab("queue")} />}
         {status === "failed" && <Failed message={error ?? "This song couldn't be played."} retry={() => void api.retry()} />}
       </div>
       <div className="now-side">
