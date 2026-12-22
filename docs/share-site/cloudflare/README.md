@@ -15,6 +15,7 @@ Serves <https://meroapp.pages.dev>: the short links Mero shares.
 | `DELETE /api/id/sessions`, `DELETE /api/id/sessions/<id>` | Log out everywhere else; log out one device |
 | `GET /api/lib?since=`, `POST /api/lib` | The encrypted library: newest blob per slot, numbered so devices ask for everything after N. 1,000 items or 1 MB per request; 10,000 items per account and 30,000 site-wide per UTC day |
 | `POST /api/login`, `GET /api/login/<code>`, `POST /api/login/<code>/approve`, `GET /api/login/<code>/result`, `/login/<code>` | Log in with your phone: a PC's request, the phone's view and approval, the PC collecting the sealed key; the page a camera opens |
+| `/admin`, `GET /api/admin` | The owner's read-only view: each Mero ID, its devices (first seen, last seen, country), library size, friends and last played. Needs `Authorization: Bearer <ADMIN_KEY>`; any other request gets 404 |
 | `/.well-known/assetlinks.json` | Tells Android that `com.mero` (with the signing certificate listed) may open these links |
 
 Deploy (needs `wrangler login`):
@@ -31,6 +32,11 @@ Mero ID needs the Pages secret `PEPPER` (`wrangler pages secret put PEPPER --pro
 from `openssl rand -base64 32`). **Keep a copy in a password manager.** Losing it locks nobody out for good:
 logged-in devices keep working, and others get in by phone approval or recovery code, which re-locks the PIN
 under the new secret. The live database got `migrate-002.sql` for the Mero ID tables.
+
+The admin view needs the Pages secret `ADMIN_KEY` (`wrangler pages secret put ADMIN_KEY --project-name meroapp`; the live
+one is in `~/.mero-release/admin.key`). `migrate-004.sql` adds `sessions.made` and `sessions.country` (a two-letter code
+from Cloudflare, no address stored); devices that signed in before it show "before tracking" until they next connect.
+It never shows secrets, library contents, or the last-played song of someone with sharing turned off.
 
 Why the daily item caps: the free D1 plan allows 100,000 row writes a day for the whole site, an item costs
 about two, and past the limit every database call fails until midnight UTC, group playlists included.

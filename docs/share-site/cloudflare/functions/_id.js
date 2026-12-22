@@ -121,11 +121,15 @@ export async function authed(env, request) {
   if (!token) return { error: unauthorised() };
   const hash = await sha256hex(token);
   const s = await env.DB.prepare(
-    `SELECT s.id, s.account, s.seen, a.username, a.day, a.day_items
+    `SELECT s.id, s.account, s.seen, s.country, a.username, a.day, a.day_items
      FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.hash = ?1`,
   ).bind(hash).first();
   if (!s) return { error: unauthorised() };
-  // Written at most once a day: every write counts against the free plan's daily limit.
-  if (Date.now() - s.seen > DAY_MS) await env.DB.prepare("UPDATE sessions SET seen = ?2 WHERE id = ?1").bind(s.id, Date.now()).run();
+  // Written at most once a day (every write counts against the free plan's daily limit), and when the country
+  // changes: Cloudflare names it, no address is kept.
+  const country = /^[A-Z]{2}$/.test(request.cf?.country || "") ? request.cf.country : s.country;
+  if (Date.now() - s.seen > DAY_MS || country !== s.country) {
+    await env.DB.prepare("UPDATE sessions SET seen = ?2, country = ?3 WHERE id = ?1").bind(s.id, Date.now(), country).run();
+  }
   return { s };
 }

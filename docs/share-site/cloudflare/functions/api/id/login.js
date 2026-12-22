@@ -34,7 +34,7 @@ export async function onRequestPost({ request, env }) {
   if (sameHex(await pepperAuth(env, auth), row.auth)) {
     await env.DB.batch([
       env.DB.prepare("UPDATE accounts SET fails = 0, locked_until = 0 WHERE id = ?1").bind(row.id),
-      env.DB.prepare("INSERT INTO sessions (hash, account, name, seen) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(hash) DO NOTHING")
+      env.DB.prepare("INSERT INTO sessions (hash, account, name, seen, made) VALUES (?1, ?2, ?3, ?4, ?4) ON CONFLICT(hash) DO NOTHING")
         .bind(session, row.id, deviceName(name), now),
     ]);
     return json({ wrapped: await unseal(env, username, row.wrapped) });
