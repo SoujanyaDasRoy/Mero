@@ -173,19 +173,13 @@ export function PlayerBar({ showQueue }: { showQueue: () => void }) {
             ? <button className="artist-link" title={`Go to ${song.artist}`} onClick={() => void goToArtist(song.artist)}><Marquee text={song.artist} /></button>
             : <Marquee text={line ?? "Pick a song to start"} className={status === "failed" ? "failed" : ""} />}
         </span>
+        {song && <span className="bar-actions"><LikeButton song={song} /><span className="opt"><AddButton song={song} /></span><span className="opt"><SongMenuButton song={song} /></span></span>}
         {status === "failed" && <IconButton icon={ArrowClockwise} label="Try again" onClick={() => void api.retry()} />}
         {status === "failed" && <OutputButton />}
         <AlongPill />
       </div>
       <div className="bar-center">
-        {/* two song actions each side of the transport; the slots keep play in the middle with or without a song */}
-        <div className="bar-controls">
-          <span className="bar-slot">{song && <IconButton icon={ShareNetwork} label="Copy a link to this song" onClick={() => void shareSong(song)} />}</span>
-          <span className="bar-slot">{song && <LikeButton song={song} />}</span>
-          <Transport />
-          <span className="bar-slot">{song && <AddButton song={song} />}</span>
-          <span className="bar-slot">{song && <SongMenuButton song={song} />}</span>
-        </div>
+        <div className="bar-controls"><Transport /></div>
         <Timeline />
       </div>
       <div className="bar-right">

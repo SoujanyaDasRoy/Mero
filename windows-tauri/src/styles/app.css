@@ -301,7 +301,9 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .bar-center .transport { gap: 8px; }
 .bar-controls { display: flex; align-items: center; gap: 8px; }
 @container (width < 900px) { .bar-controls { gap: 4px; } .bar-right .bar-expand { display: none; } /* the cover opens Now Playing too */ }
-.bar-slot { flex: none; width: 38px; height: 38px; display: grid; place-items: center; }
+/* the song's own actions sit beside its name; the middle is the player only */
+.bar-actions { flex: none; display: flex; align-items: center; gap: 2px; }
+@container (width < 1000px) { .bar-actions .opt { display: none; } }
 .bar-center .play { width: 42px; height: 42px; box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 38%, transparent); }
 .bar-center .timeline { font-size: 12px; }
 .timeline { width: 100%; display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 10px; color: var(--text-2); font-variant-numeric: tabular-nums; }
@@ -315,8 +317,8 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 @container (width < 600px) { .volume { display: none; } }
 @container (width < 800px) { .player-bar { gap: 12px; } .player-bar > .bar-song { min-width: 120px; } .player-bar > .bar-center { flex-basis: 0; } .bar-right { gap: 0; } }
 /* a bar this narrow is a small window at 125% or 150% Windows scaling: first the extras go, then all but the three buttons that matter */
-@container (width < 700px) { .bar-controls > .bar-slot:first-child, .bar-controls > .bar-slot:last-child { display: none; } .bar-right > :not(:first-child) { display: none; } }
-@container (width < 560px) { .bar-controls > .bar-slot { display: none; } .bar-center .transport > :first-child, .bar-center .transport > :last-child { display: none; } .bar-center .transport { gap: 14px; } }
+@container (width < 700px) { .bar-right > :not(:first-child) { display: none; } }
+@container (width < 560px) { .bar-actions { display: none; } .bar-center .transport > :first-child, .bar-center .transport > :last-child { display: none; } .bar-center .transport { gap: 14px; } }
 
 /* --- Now Playing --- */
 
@@ -835,7 +837,7 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .marquee[data-run] { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 8px, #000 calc(100% - 28px), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 8px, #000 calc(100% - 28px), transparent 100%); }
 .now-heading > div { -webkit-mask-image: none; }
 @container (width < 300px) { .transport.large > :first-child, .transport.large > :last-child { display: none; } .transport.large { justify-content: center; gap: 16px; } }
-.now-extras { display: flex; align-items: center; justify-content: center; gap: 28px; margin-top: 10px; opacity: 0.8; transition: opacity 160ms; } .now-extras:hover, .now-extras:focus-within { opacity: 1; }
+.now-extras { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 10px; opacity: 0.8; transition: opacity 160ms; } .now-extras:hover, .now-extras:focus-within { opacity: 1; }
 
 /* Quiet: nobody is looking, or a game has the screen. Nothing moves and nothing is blurred; the music does not care. */
 :root[data-quiet] *, :root[data-quiet] *::before, :root[data-quiet] *::after { animation: none !important; transition: none !important; backdrop-filter: none !important; }
