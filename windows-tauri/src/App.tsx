@@ -85,6 +85,16 @@ function useRememberScroll(el: HTMLElement | null, key: string) {
 }
 
 /** Nobody is looking (the window is hidden, or a game has the screen): the page stops animating, see the "quiet" rules in app.css. */
+/** Once, a little after start: say so if a newer Mero is out, with a button to install it. */
+function useUpdateNotice() {
+  useEffect(() => {
+    const t = setTimeout(() => void api.checkUpdate().then((v) => {
+      if (v) toast(`Mero ${v} is out`, { duration: 15000, action: { label: "Update", onClick: () => void api.installUpdate().catch(() => toast.error("The update didn't install. Try again in Settings.")) } });
+    }, () => {}), 20000);
+    return () => clearTimeout(t);
+  }, []);
+}
+
 function useQuiet() {
   useEffect(() => {
     let away = false;
@@ -139,6 +149,7 @@ export function App() {
   useTheme();
   useFloatingPanel();
   useQuiet();
+  useUpdateNotice();
   const pageKey = `${JSON.stringify({ ...route, tab: undefined, kind: undefined })}-${reload}`;
   useRememberScroll(scroller, pageKey);
   const covered = nowPlaying && hasSong;

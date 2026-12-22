@@ -230,6 +230,9 @@ export const api = {
   friendAccept: (id: number) => call<void>("friend_accept", { id }),
   friendRemove: (id: number) => call<void>("friend_remove", { id }),
   friendProfile: (name: string | undefined, share: boolean | undefined) => call<void>("friend_profile", { name, share }),
+  /** The version GitHub offers, if it is newer than this one. */
+  checkUpdate: () => call<string | null>("check_update"),
+  installUpdate: () => call<void>("install_update"),
   listenAsk: (host: number) => call<void>("listen_ask", { host }),
   listenAllow: (follower: number) => call<void>("listen_allow", { follower }),
   listenEnd: (other: number) => call<void>("listen_end", { other }),

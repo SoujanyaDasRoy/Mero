@@ -35,10 +35,16 @@
     }
   },
   "plugins": {
-    "deep-link": { "desktop": { "schemes": ["mero"] } }
+    "deep-link": { "desktop": { "schemes": ["mero"] } },
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJBM0REMERENDE3NUM4MTYKUldRV3lIVkIzZEE5dXFocW1obzBibU9FcnA3OGlEa0krVTZBVlMxZHJRK0w0YVVpNW9pdEVpVDQK",
+      "endpoints": ["https://github.com/SoujanyaDasRoy/Mero/releases/download/windows/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": [
       "nsis"
     ],

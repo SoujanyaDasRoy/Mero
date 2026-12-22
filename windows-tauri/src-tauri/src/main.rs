@@ -13,6 +13,7 @@ mod social;
 mod sync;
 mod backup;
 mod spotify;
+mod update;
 mod sound;
 mod watch;
 mod window;
@@ -124,8 +125,11 @@ fn main() {
     }
     app.plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(open::Opened(Mutex::new(mero_core::data::local_songs::to_open(std::env::args()))))
         .invoke_handler(tauri::generate_handler![
+            update::check_update,
+            update::install_update,
             commands::player,
             commands::queue,
             commands::play,

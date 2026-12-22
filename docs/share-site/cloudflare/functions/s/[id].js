@@ -27,6 +27,7 @@ export async function onRequestGet({ params, request }) {
     heading: title,
     line: artist,
     action: { href: yt, label: "Open in YouTube Music" },
+    app: `mero://s/${id}`,
     redirect: yt,
   });
 }
