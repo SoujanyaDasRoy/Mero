@@ -12,7 +12,7 @@ import { Backdrop, NowPlaying, type Tab } from "./NowPlaying";
 import { UpdateBar } from "./UpdateBar";
 import { Onboarding } from "./Onboarding";
 import { Guard, QuestionDialog, ScrollRoot } from "./parts";
-import { Settings } from "./Settings";
+import { Settings, accentKey } from "./Settings";
 import { Equalizer } from "./Equalizer";
 import { Friends } from "./Friends";
 import { Popups } from "./Popups";
@@ -55,7 +55,8 @@ function useShortcuts() {
 
 /** The theme and accent chosen in Settings (the phone's defaults until one is chosen); System follows Windows. */
 function useTheme() {
-  const { theme_mode: mode = "Dark", accent = "violet" } = useSettings();
+  const { theme_mode: mode = "Dark", accent: stored } = useSettings();
+  const accent = accentKey(stored);
   useEffect(() => {
     const dark = matchMedia("(prefers-color-scheme: dark)");
     const apply = () => Object.assign(document.documentElement.dataset, { theme: mode === "System" ? (dark.matches ? "dark" : "light") : mode.toLowerCase(), accent });

@@ -16,6 +16,10 @@ import { Button, ask, attempt } from "./parts";
 import { useLibrary, type SettingsTab, go, songs, swap, useSettings } from "./state";
 
 /** Each accent as the dark theme shows it, for its swatch. */
+/** The phone stores an accent as its enum name ("Peach"); the stylesheet and ACCENTS key it in lowercase. Read either, write the phone's. */
+export const accentKey = (a?: string) => { const k = a?.toLowerCase(); return k && k in ACCENTS ? k : "violet"; }; // an unknown one never leaves the UI colourless
+export const accentName = (key: string) => key[0].toUpperCase() + key.slice(1);
+
 export const ACCENTS: Record<string, string> = { cherry: "#ff375f", glacier: "#7dbfcf", violet: "#c5a8ff", blue: "#a8c7fa", peach: "#ffb59d", green: "#a6d3a0", amber: "#fed703", rose: "#ffb1c8", teal: "#7fd8ca", lime: "#c6e77d", crimson: "#ffb3b0", sky: "#8cd8f0", orchid: "#edb4e8", sand: "#e2c39b" };
 
 /** One line in a settings card: an icon, the name and what it does, and the control on the right. */
@@ -77,7 +81,7 @@ const SOURCE = "https://github.com/SoujanyaDasRoy/Mero";
 export function Settings({ tab = "look" }: { tab?: SettingsTab }) {
   const s = useSettings();
   const theme = s.theme_mode ?? "Dark";
-  const accent = s.accent ?? "violet";
+  const accent = accentKey(s.accent);
   return (
     <div className="settings">
       <header className="page-head"><h1>Settings</h1></header>
@@ -99,7 +103,7 @@ export function Settings({ tab = "look" }: { tab?: SettingsTab }) {
             <span className="row-icon"><Drop size={18} /></span>
             <div><b>Accent colour</b><i>Synced with your phone when you sign in</i></div>
             <div className="swatches" role="radiogroup" aria-label="Accent colour">
-              {Object.entries(ACCENTS).map(([a, colour]) => <button key={a} role="radio" aria-checked={accent === a} aria-label={a} title={a[0].toUpperCase() + a.slice(1)} className="swatch" style={{ "--swatch": colour } as CSSProperties} onClick={() => setting("accent", a)} />)}
+              {Object.entries(ACCENTS).map(([a, colour]) => <button key={a} role="radio" aria-checked={accent === a} aria-label={a} title={a[0].toUpperCase() + a.slice(1)} className="swatch" style={{ "--swatch": colour } as CSSProperties} onClick={() => setting("accent", accentName(a))} />)}
             </div>
           </div>
           <Row icon={AppWindow} title="Now Playing layout" detail={{ classic: "Square cover, controls below", immersive: "The cover fills the left side", upnext: "What is coming, under the controls" }[s.player_variant ?? "classic"]}>
