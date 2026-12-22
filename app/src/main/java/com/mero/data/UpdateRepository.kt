@@ -43,6 +43,8 @@ class UpdateRepository(
     private val settings: SettingsStore,
 ) {
 
+    private var lastCheckAt = 0L
+
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state.asStateFlow()
 
@@ -137,7 +139,11 @@ class UpdateRepository(
      */
     suspend fun check(manual: Boolean = false) {
         if (_state.value is UpdateState.Downloading) return
+        // Mero checks every time it comes to the front, but not more than twice an hour: opening and closing it
+        // ten times is one question to GitHub, not ten.
+        if (!manual && System.currentTimeMillis() - lastCheckAt < CHECK_EVERY_MS) return
         val before = _state.value
+        lastCheckAt = System.currentTimeMillis()
         _state.value = UpdateState.Checking
         val result = withContext(Dispatchers.IO) { runCatchingCancellable { fetchLatest() } }
         _state.value = result.fold(
@@ -587,6 +593,8 @@ class UpdateCheckWorker(context: Context, params: androidx.work.WorkerParameters
         }
     }
 }
+
+private const val CHECK_EVERY_MS = 30 * 60 * 1000L
 
 /** Set on the update notification's intent: open Settings at the update card. */
 const val EXTRA_OPEN_UPDATE = "com.mero.OPEN_UPDATE"

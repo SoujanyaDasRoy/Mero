@@ -437,10 +437,16 @@ private fun MeroContent(
     val updateState by updates.state.collectAsStateWithLifecycle()
     // One quiet check per cold start. It says nothing unless there is
     // something to say — see UpdateRepository.check.
-    LaunchedEffect(Unit) {
-        updates.check()
-        updates.fetchInBackground()
+    // Every time Mero comes to the front (the first time included); the repository spaces repeats out.
+    val updateScope = rememberCoroutineScope()
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        updateScope.launch {
+            updates.check()
+            updates.fetchInBackground()
+        }
     }
+    // The bar across the top is put off per version: a newer one brings it back.
+    var putOff by rememberSaveable { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) { onDispose { connection.release() } }
 
@@ -1704,11 +1710,31 @@ private fun MeroContent(
         ) { _ ->
 
             Box(Modifier.fillMaxSize()) {
+                val barRelease = updateState.barRelease()?.takeIf { it.versionName != putOff }
+                androidx.compose.animation.AnimatedVisibility(
+                    barRelease != null,
+                    Modifier.align(Alignment.TopCenter),
+                    enter = androidx.compose.animation.expandVertically(),
+                    exit = androidx.compose.animation.shrinkVertically(),
+                ) {
+                    com.mero.ui.components.UpdateBar(
+                        state = updateState,
+                        onDownload = {
+                            (updateState as? UpdateState.Available)?.let { scope.launch { updates.download(it.release) } }
+                        },
+                        onInstall = { (updateState as? UpdateState.Downloaded)?.let { updates.install(it.uri) } },
+                        onDismiss = { putOff = barRelease?.versionName },
+                    )
+                }
                 NavHost(
                     navController = navController,
                     startDestination = Home,
                     modifier = Modifier
-                        .fillMaxSize(),
+                        .fillMaxSize()
+                        .padding(top = androidx.compose.animation.core.animateDpAsState(
+                            if (barRelease != null) com.mero.ui.components.UPDATE_BAR_HEIGHT else 0.dp,
+                            label = "update-bar",
+                        ).value),
                     enterTransition = {
                         androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(com.mero.ui.components.Motion.Page)) +
                             androidx.compose.animation.slideInVertically(
@@ -1810,9 +1836,6 @@ private fun MeroContent(
                             onSongClick = { song, context -> playFrom(song, context, "Home") },
                             displayName = displayName,
                             recentlyPlayed = recentlyPlayed,
-                            updateAvailableVersion = (updateState as? UpdateState.Available)?.release?.versionName
-                                ?: (updateState as? UpdateState.Downloaded)?.release?.versionName,
-                            onUpdateClick = { openFrom(SettingsRoute) },
                             contentPadding = contentPadding,
                             customLogo = customLogo,
                         )
