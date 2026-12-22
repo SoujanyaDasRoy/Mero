@@ -71,7 +71,7 @@ export function Marquee({ text, className = "" }: { text: string; className?: st
   const style = { "--run": `${-(width + 56)}px`, "--time": `${(width + 56) / 42 + 1.6}s` } as CSSProperties;
   // both copies ride one track, so they move as one and never overlap; the key restarts it for a new title
   return (
-    <span className={`marquee ${className}`} ref={box} title={text}>
+    <span className={`marquee ${className}`} ref={box} title={text} data-run={width > 0 || undefined}>
       <span className={width ? "track slides" : "track"} style={style} key={`${text}-${width > 0}`}>
         <span>{text}</span>
         {width > 0 && <span aria-hidden>{text}</span>}
