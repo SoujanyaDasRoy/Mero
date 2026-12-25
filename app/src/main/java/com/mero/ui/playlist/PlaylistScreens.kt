@@ -181,6 +181,7 @@ fun PlaylistsTab(
         items(playlists, key = { it.id }) { playlist ->
             Row(
                 Modifier
+                    .animateItem()
                     .fillMaxWidth()
                     .height(64.dp)
                     .clickableScaled { onOpen(playlist.id) }
@@ -616,7 +617,7 @@ fun PlaylistDetailScreen(
                     onClick = { onPlay(song) },
                     onMore = onSongMore?.let { more -> { more(song) } },
                     height = 64.dp,
-                    modifier = Modifier.padding(start = 16.dp, end = 8.dp),
+                    modifier = Modifier.animateItem().padding(start = 16.dp, end = 8.dp),
                 ) {
                 Row(
                     Modifier.fillMaxSize(),

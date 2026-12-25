@@ -222,7 +222,7 @@ fun LibraryHome(
                 Text("Songs", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
             }
             items(matches, key = { "m" + it.id }, span = { GridItemSpan(maxLineSpan) }) { song ->
-                SongRow(song, onClick = { onSongClick(song) }, highlighted = song.id == nowPlayingId, onMore = { onSongMore(song) })
+                SongRow(song, onClick = { onSongClick(song) }, highlighted = song.id == nowPlayingId, onMore = { onSongMore(song) }, modifier = Modifier.animateItem())
             }
         }
     }

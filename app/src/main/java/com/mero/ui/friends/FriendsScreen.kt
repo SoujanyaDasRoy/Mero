@@ -134,15 +134,15 @@ fun FriendsScreen(
             }
         }
         if (live.isNotEmpty()) item(key = "live-head") { SectionTitle("Listening now") }
-        items(live, key = { "f" + it.id }) { FriendRow(it, overview, true, actions) }
+        items(live, key = { "f" + it.id }) { Box(Modifier.animateItem()) { FriendRow(it, overview, true, actions) } }
         if (rest.isNotEmpty()) item(key = "rest-head") { SectionTitle(if (live.isEmpty()) "Your friends" else "Everyone else") }
-        items(rest, key = { "f" + it.id }) { FriendRow(it, overview, false, actions) }
+        items(rest, key = { "f" + it.id }) { Box(Modifier.animateItem()) { FriendRow(it, overview, false, actions) } }
 
         item(key = "add") { AddFriend(overview, actions) }
         if (overview.incoming.isNotEmpty() || overview.outgoing.isNotEmpty()) {
             item(key = "req-head") { SectionTitle("Requests") }
-            items(overview.incoming, key = { "in" + it.id }) { RequestRow(it, true, actions) }
-            items(overview.outgoing, key = { "out" + it.id }) { RequestRow(it, false, actions) }
+            items(overview.incoming, key = { "in" + it.id }) { Box(Modifier.animateItem()) { RequestRow(it, true, actions) } }
+            items(overview.outgoing, key = { "out" + it.id }) { Box(Modifier.animateItem()) { RequestRow(it, false, actions) } }
         }
         item(key = "you") { YouCard(overview, actions) }
     }

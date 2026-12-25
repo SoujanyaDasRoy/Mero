@@ -1,11 +1,16 @@
 package com.mero.ui
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.ui.draw.drawBehind
+import com.mero.ui.components.Motion
+import com.mero.ui.components.SlidingSheet
+import com.mero.ui.components.pullDownToClose
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
@@ -853,13 +858,23 @@ private fun MeroContent(
             //
             // Except when the player has stopped on an error: playWhenReady
             // stays true there, and the button showed pause over silence.
+            //
+            // And except while a call or another app has silenced it: a tap then
+            // plays, so that is what the button says.
+            fun wantsToPlay() = controller.playWhenReady && controller.playbackState != Player.STATE_IDLE &&
+                controller.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
+
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                playing = playWhenReady && controller.playbackState != Player.STATE_IDLE
+                playing = wantsToPlay()
                 markInteraction()
             }
 
+            override fun onPlaybackSuppressionReasonChanged(reason: Int) {
+                playing = wantsToPlay()
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
-                playing = controller.playWhenReady && playbackState != Player.STATE_IDLE
+                playing = wantsToPlay()
                 buffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_ENDED) endedTick++
                 if (playbackState == Player.STATE_READY) failedTrackId = null
@@ -1152,6 +1167,15 @@ private fun MeroContent(
         }
     }
 
+    fun listenAlongWith(friend: com.mero.data.friends.Friend) {
+        scope.launch {
+            // Said in passing: this is asked for from Home and from the card, where the Friends screen's own line is not in sight.
+            val problem = friends.listenAlong(friend.id)
+            if (problem != null) say(problem)
+            else if (friends.overview.value?.following?.accepted != true) say("Asked ${friend.name}. You'll start when they say yes.")
+        }
+    }
+
     // Friends while the app is open: look every 20 s (requests and listen asks show up), tell the site what plays here.
     // Only while the app is on screen, except while listening along (or being listened to): nothing
     // to show, so nothing to poll, when the phone is in a pocket.
@@ -1159,7 +1183,7 @@ private fun MeroContent(
     LaunchedEffect(lifecycle) {
         while (true) {
             val o = friends.overview.value
-            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) || o?.following != null || friends.listeners > 0) {
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) || o?.following != null || friends.leaving || friends.listeners > 0) {
                 friends.refresh()
             }
             // 10 s: a friend asking to listen along should not wait long for an answer
@@ -1176,35 +1200,22 @@ private fun MeroContent(
             kotlinx.coroutines.delay(5_000)
         }
     }
-    // Listening along: every 2 s, move this player to where the friend is (a new song there starts here within a couple of seconds).
+    // Listening along: this player keeps to where the friend is (a new song there starts here within a couple of seconds).
     val following = friendsOverview?.following
-    LaunchedEffect(following?.host?.id, following?.accepted) {
-        val f = following ?: return@LaunchedEffect
-        while (true) {
-            val poll = friends.poll(f.host.id)
-            if (poll == null) { friends.expectedSongId = null; friends.refresh(); break }
-            val c = connection.controller
-            if (poll.accepted && c != null) {
-                // Already on the friend's song: from here a different one is the person's own choice.
-                if (poll.host != null && current?.id == poll.host.video) friends.expectedSongId = poll.host.video
-                val step = com.mero.data.friends.ListenAlong.next(poll.host, poll.now, com.mero.data.friends.MyPlayback(current?.id, c.currentPosition, c.playWhenReady))
-                when (step.action) {
-                    com.mero.data.friends.ListenAction.Play -> poll.host?.let { h ->
-                        friends.expectedSongId = h.video
-                        val song = Song(id = h.video, title = h.title, artist = h.artist, durationSec = (h.durationMs / 1000).toInt(), thumbnailUrl = h.thumb)
-                        playFrom(song, listOf(song), "Listening along with " + f.host.name)
-                        kotlinx.coroutines.delay(1_500)
-                        connection.controller?.seekTo(step.positionMs + 1_500)
-                        if (!step.playing) connection.controller?.pause()
-                    }
-                    com.mero.data.friends.ListenAction.Seek -> c.seekTo(step.positionMs)
-                    com.mero.data.friends.ListenAction.Pause, com.mero.data.friends.ListenAction.HostGone -> c.pause()
-                    com.mero.data.friends.ListenAction.Resume -> c.play()
-                    com.mero.data.friends.ListenAction.None -> Unit
-                }
+    val followPlayer = remember {
+        object : com.mero.data.friends.FollowPlayer {
+            override val now get() = com.mero.data.friends.MyPlayback(current?.id, connection.controller?.currentPosition ?: 0, connection.controller?.playWhenReady == true)
+            override fun play(host: com.mero.data.friends.Presence, hostName: String) {
+                val song = Song(id = host.video, title = host.title, artist = host.artist, durationSec = (host.durationMs / 1000).toInt(), thumbnailUrl = host.thumb)
+                playFrom(song, listOf(song), "Listening along with $hostName")
             }
-            kotlinx.coroutines.delay(2_000)
+            override fun seekTo(ms: Long) { connection.controller?.seekTo(ms) }
+            override fun pause() { connection.controller?.pause() }
+            override fun resume() { connection.controller?.play() }
         }
+    }
+    LaunchedEffect(following?.host?.id, following?.accepted, connection.controller != null) {
+        if (following != null && connection.controller != null) friends.follow(following.host, followPlayer)
     }
     // Saying so when a friend lets this phone listen along, and when it ends.
     var wasFollowing by remember { mutableStateOf<String?>(null) }
@@ -1214,15 +1225,8 @@ private fun MeroContent(
         if (f == null && wasFollowing != null) say("Listening along ended")
         wasFollowing = f?.host?.name
     }
-    // A song picked by hand while listening along ends it.
-    LaunchedEffect(current?.id) {
-        val f = friendsOverview?.following ?: return@LaunchedEffect
-        val expected = friends.expectedSongId ?: return@LaunchedEffect
-        if (f.accepted && current?.id != null && current?.id != expected) {
-            friends.expectedSongId = null
-            friendsError = friends.act { endListen(it, f.host.id) }
-        }
-    }
+    // A song picked by hand while listening along ends it. In the app's own scope: the next song must not cut this short.
+    LaunchedEffect(current?.id) { scope.launch { friends.songChanged(current?.id) } }
 
     // "Play next" with nothing loaded used to drop the song into the empty
     // player as a paused current track while saying it "plays next" — which it
@@ -1289,6 +1293,8 @@ private fun MeroContent(
     // A friend asking to listen along or to be friends: a floating card over whatever screen is open.
     com.mero.ui.friends.FriendPopup(
         overview = friendsOverview,
+        onListen = ::listenAlongWith,
+        onOpenFriends = { openFrom(FriendsRoute) },
         onAllowListen = { id -> scope.launch { friendsError = friends.act { allowListen(it, id) } } },
         onDeclineListen = { id -> scope.launch { friendsError = friends.act { endListen(it, id) } } },
         onAcceptFriend = { id -> scope.launch { friendsError = friends.act { accept(it, id) } } },
@@ -1730,27 +1736,12 @@ private fun MeroContent(
                             if (barRelease != null) com.mero.ui.components.UPDATE_BAR_HEIGHT else 0.dp,
                             label = "update-bar",
                         ).value),
-                    enterTransition = {
-                        androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(com.mero.ui.components.Motion.Page)) +
-                            androidx.compose.animation.slideInVertically(
-                                androidx.compose.animation.core.tween(
-                                    com.mero.ui.components.Motion.Page,
-                                    easing = androidx.compose.animation.core.FastOutSlowInEasing,
-                                ),
-                            ) { it / 20 }
-                    },
-                    exitTransition = {
-                        androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(com.mero.ui.components.Motion.Press))
-                    },
-                    popEnterTransition = {
-                        androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(com.mero.ui.components.Motion.Page))
-                    },
-                    popExitTransition = {
-                        androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(com.mero.ui.components.Motion.Press)) +
-                            androidx.compose.animation.slideOutVertically(
-                                androidx.compose.animation.core.tween(com.mero.ui.components.Motion.Page),
-                            ) { it / 20 }
-                    },
+                    // Between tabs, a plain fade: neither is further in than the other. Into a page, it comes from
+                    // the right and the one behind gives way a little; Back is the same thing the other way round.
+                    enterTransition = { if (betweenTabs()) PageIn else PageIn + slideInHorizontally(PageSlide) { it / 8 } },
+                    exitTransition = { if (betweenTabs()) PageOut else PageOut + slideOutHorizontally(PageSlide) { -it / 16 } },
+                    popEnterTransition = { if (betweenTabs()) PageIn else PageIn + slideInHorizontally(PageSlide) { -it / 16 } },
+                    popExitTransition = { if (betweenTabs()) PageOut else PageOut + slideOutHorizontally(PageSlide) { it / 8 } },
                 ) {
                     composable<Home> {
                         // Genre shelves ordered by the artists this listener likes
@@ -1773,9 +1764,11 @@ private fun MeroContent(
                             listOfNotNull(byArtist.firstOrNull()?.let { com.mero.data.MixSeed(com.mero.data.YOUR_MIX, it.seed) }) + dailyMixes + byArtist
                         }
                         HomeScreen(
-                            friendsBadge = friendsOverview?.let { it.listenAsks.size + it.incoming.size + it.liveCount } ?: 0,
+                            friendsBadge = friendsOverview?.let { it.listenAsks.size + it.incoming.size } ?: 0,
                             onFriends = { openFrom(FriendsRoute) },
                             friendsListening = friendsOverview?.let { o -> o.friends.filter(o::isLive) } ?: emptyList(),
+                            following = following,
+                            onListenAlong = ::listenAlongWith,
                             sections = personalSections + com.mero.data.rankShelvesByTaste(homeSections, affinity),
                             mixes = mixes,
                             onMix = { mix ->
@@ -2666,9 +2659,9 @@ private fun MeroContent(
                                 onAsk = { who -> friendAct { ask(it, who) } },
                                 onAccept = { id -> friendAct { accept(it, id) } },
                                 onRemove = { id -> friendAct { remove(it, id) } },
-                                onListenAlong = { id -> friendAct { askToListen(it, id) } },
+                                onListenAlong = { id -> scope.launch { friendsError = friends.listenAlong(id) } },
                                 onAllowListen = { id -> friendAct { allowListen(it, id) } },
-                                onEndListen = { id -> friends.expectedSongId = null; friendAct { endListen(it, id) } },
+                                onEndListen = { id -> scope.launch { friendsError = friends.stopListening(id) } },
                                 onPlaySong = { f ->
                                     f.presence?.let { p ->
                                         val song = Song(id = p.video, title = p.title, artist = p.artist, durationSec = (p.durationMs / 1000).toInt(), thumbnailUrl = p.thumb)
@@ -2796,7 +2789,7 @@ private fun MeroContent(
             // Floats over the content: nothing is painted behind the bar except a fade from the
             // content into the page colour (BottomScrim), the way Bhagavatam does it.
             val scrimHeight by androidx.compose.animation.core.animateDpAsState(
-                if (current != null && !expanded) 200.dp else 130.dp,
+                if (current != null) 200.dp else 130.dp,
                 androidx.compose.animation.core.tween(200),
                 label = "scrim",
             )
@@ -2809,17 +2802,10 @@ private fun MeroContent(
 
                     val song = current
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = song != null && !expanded,
-                        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(com.mero.ui.components.Motion.Sheet)) +
-                            androidx.compose.animation.expandVertically(
-                                androidx.compose.animation.core.tween(com.mero.ui.components.Motion.Sheet),
-                                expandFrom = Alignment.Bottom,
-                            ),
-                        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(com.mero.ui.components.Motion.Press)) +
-                            androidx.compose.animation.shrinkVertically(
-                                androidx.compose.animation.core.tween(com.mero.ui.components.Motion.Sheet),
-                                shrinkTowards = Alignment.Bottom,
-                            ),
+                        // It stays put under the full player, which slides over it and uncovers it again.
+                        visible = song != null,
+                        enter = fadeIn() + androidx.compose.animation.expandVertically(expandFrom = Alignment.Bottom),
+                        exit = fadeOut() + androidx.compose.animation.shrinkVertically(shrinkTowards = Alignment.Bottom),
                     ) {
                     if (song != null) {
                         MiniPlayer(
@@ -2845,6 +2831,7 @@ private fun MeroContent(
                             },
                             onNext = { playNext() },
                             onQueue = { overlay = "queue" },
+                            covered = expanded,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         )
                     }
@@ -2861,6 +2848,25 @@ private fun MeroContent(
                         androidx.compose.ui.platform.LocalDensity provides
                             androidx.compose.ui.unit.Density(density.density, density.fontScale.coerceAtMost(1.3f)),
                     ) {
+                    val items = listOf(
+                        NavItem("Home", Icons.Rounded.Home, Icons.Outlined.Home, Home, Home::class),
+                        NavItem("Search", Icons.Rounded.Search, Icons.Rounded.Search, SearchRoute, SearchRoute::class),
+                        NavItem("Library", Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic, Library, Library::class),
+                        NavItem("Settings", Icons.Rounded.Settings, Icons.Outlined.Settings, SettingsRoute, SettingsRoute::class),
+                    )
+                    val on = items.indexOfFirst { item -> destination?.hierarchy?.any { it.hasRoute(item.routeClass) } == true }
+                    // One highlight that glides to the tab picked; on a page that is no tab it fades where it was.
+                    val lastTab = remember { mutableIntStateOf(0) }
+                    if (on >= 0) lastTab.intValue = on
+                    val pillAt by androidx.compose.animation.core.animateFloatAsState(
+                        lastTab.intValue.toFloat(),
+                        androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 500f),
+                        label = "navPill",
+                    )
+                    val pill by androidx.compose.animation.animateColorAsState(
+                        scheme.primaryContainer.copy(alpha = if (on >= 0) scheme.primaryContainer.alpha else 0f),
+                        label = "navPillColour",
+                    )
                     Row(
                         Modifier
                             .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
@@ -2882,23 +2888,21 @@ private fun MeroContent(
                             .background(scheme.surfaceContainer)
                             .border(1.dp, scheme.outlineVariant, capsule)
                             .padding(6.dp)
-                            .height(androidx.compose.foundation.layout.IntrinsicSize.Min),
+                            .height(androidx.compose.foundation.layout.IntrinsicSize.Min)
+                            .drawBehind {
+                                val gap = 2.dp.toPx()
+                                val width = (size.width - gap * (items.size - 1)) / items.size
+                                drawRoundRect(
+                                    pill,
+                                    androidx.compose.ui.geometry.Offset(pillAt * (width + gap), 0f),
+                                    androidx.compose.ui.geometry.Size(width, size.height),
+                                    androidx.compose.ui.geometry.CornerRadius(26.dp.toPx()),
+                                )
+                            },
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        val items = listOf(
-                            NavItem("Home", Icons.Rounded.Home, Icons.Outlined.Home, Home, Home::class),
-                            NavItem("Search", Icons.Rounded.Search, Icons.Rounded.Search, SearchRoute, SearchRoute::class),
-                            NavItem("Library", Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic, Library, Library::class),
-                            NavItem("Settings", Icons.Rounded.Settings, Icons.Outlined.Settings, SettingsRoute, SettingsRoute::class),
-                        )
-                        items.forEach { item ->
-                            val selected =
-                                destination?.hierarchy?.any { it.hasRoute(item.routeClass) } == true
-                            val pill by androidx.compose.animation.animateColorAsState(
-                                if (selected) scheme.primaryContainer else scheme.primaryContainer.copy(alpha = 0f),
-                                androidx.compose.animation.core.tween(200),
-                                label = "navPill",
-                            )
+                        items.forEachIndexed { index, item ->
+                            val selected = index == on
                             val tint by androidx.compose.animation.animateColorAsState(
                                 if (selected) scheme.primary else scheme.onSurfaceVariant,
                                 androidx.compose.animation.core.tween(200),
@@ -2909,7 +2913,6 @@ private fun MeroContent(
                                     .weight(1f)
                                     .fillMaxHeight()
                                     .clip(RoundedCornerShape(26.dp))
-                                    .background(pill)
                                     .selectable(selected, role = androidx.compose.ui.semantics.Role.Tab) {
                                         // Re-tapping the current tab shouldn't rebuild it.
                                         if (selected) return@selectable
@@ -2967,6 +2970,12 @@ private fun MeroContent(
         //
         // Adding the callback at the moment the player opens puts it after
         // whatever else has registered, which is the only ordering that holds.
+        // Closing the menu plays its way out first; the sheet clears `menuSong` once it is gone.
+        val menuShown = remember(menuSong) {
+            androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = menuSong != null }
+        }
+        // Read through this: the callback below outlives the menu it was registered before.
+        val menuNow by androidx.compose.runtime.rememberUpdatedState(menuShown)
         val playerOwnsBack = menuSong != null || addingToPlaylist != null ||
             overlay != null || expanded
         val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
@@ -2977,7 +2986,7 @@ private fun MeroContent(
             val callback = object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
                     when {
-                        menuSong != null -> menuSong = null
+                        menuSong != null -> menuNow.targetState = false
                         addingToPlaylist != null -> addingToPlaylist = null
                         overlay != null -> overlay = null
                         else -> expanded = false
@@ -2990,15 +2999,17 @@ private fun MeroContent(
 
         val song = current
         if (song != null) {
-            // ponytail: full-screen swap with a slide. The design's signature move is
-            // the artwork animating from the mini bar into the full player — that
-            // needs a shared-element transition, and lands when the player is real.
-            AnimatedVisibility(
-                visible = expanded,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut(),
-            ) {
-                Surface(Modifier.fillMaxSize()) {
+            // ponytail: a sheet that follows the finger. The cover growing out of the mini bar needs a
+            // shared-element transition, which would have to be reconciled with the pull; add it if the slide is not enough.
+            AnimatedVisibility(visible = expanded, enter = Motion.SheetIn, exit = Motion.SheetOut) {
+                Surface(
+                    Modifier
+                        .fillMaxSize()
+                        // Not the queue-forward one: its list scrolls vertically, and a swipe meant for the list would
+                        // close the player instead.
+                        .pullDownToClose(playerVariant != PlayerVariant.QueueForward) { expanded = false },
+                ) {
+                    CompositionLocalProvider(com.mero.ui.player.LocalSpectrum provides audioEffects.spectrum) {
                     NowPlayingScreen(
                         variant = playerVariant,
                         ui = PlayerUi(
@@ -3089,6 +3100,7 @@ private fun MeroContent(
                             onOutput = { com.mero.playback.openOutputSwitcher(context) },
                         ),
                     )
+                    }
                 }
             }
         }
@@ -3102,7 +3114,7 @@ private fun MeroContent(
                     connection.addToQueue(listOf(song.copy(origin = com.mero.domain.Origin.USER_CHOSE)))
                     say(song.title + " added to the queue")
                 },
-                onAddToPlaylist = { menuSong = null; addingToPlaylist = song },
+                onAddToPlaylist = { addingToPlaylist = song },
                 onToggleLike = { scope.launch { library.toggleLiked(song) } },
                 downloaded = downloadedSongs.any { it.id == song.id },
                 onDownload = {
@@ -3152,7 +3164,6 @@ private fun MeroContent(
                     }
                 },
                 onGoToArtist = {
-                    menuSong = null
                     scope.launch {
                         container.searchRepository.searchItems(song.artist, SearchResultType.Artist)
                             .onSuccess { artists ->
@@ -3178,6 +3189,7 @@ private fun MeroContent(
                     scope.launch { com.mero.ui.components.shareSong(context, song) }
                 },
                 onClose = { menuSong = null },
+                shown = menuShown,
                 onNotInterested = if (song.origin == com.mero.domain.Origin.AUTO_QUEUE || song.origin == com.mero.domain.Origin.MIX) {
                     {
                         com.mero.data.Nopes.mark(container.settings, song.id, com.mero.data.primaryArtist(song), System.currentTimeMillis())
@@ -3205,7 +3217,7 @@ private fun MeroContent(
             )
         }
 
-        addingAll?.let { (title, songs) ->
+        SlidingSheet(addingAll) { (title, songs) ->
             AddToPlaylistSheet(
                 what = "${songs.size} songs from $title",
                 playlists = playlists,
@@ -3229,7 +3241,7 @@ private fun MeroContent(
             )
         }
 
-        addingToPlaylist?.let { song ->
+        SlidingSheet(addingToPlaylist) { song ->
             AddToPlaylistSheet(
                 what = song.title,
                 playlists = playlists,
@@ -3250,8 +3262,8 @@ private fun MeroContent(
         }
 
         if (song != null) {
-            if (overlay != null) {
-            when (overlay) {
+            SlidingSheet(overlay) { sheet ->
+            when (sheet) {
                 "queue" -> QueueSheet(
                     current = song,
                     position = positionOf,
@@ -3351,6 +3363,14 @@ private fun MeroContent(
  */
 private fun effectiveDuration(playerDurationSec: Int, song: Song): Int =
     if (playerDurationSec > 0) playerDurationSec else song.durationSec
+
+private val PageIn = fadeIn(tween(com.mero.ui.components.Motion.Page, easing = com.mero.ui.components.Motion.Glide))
+private val PageOut = fadeOut(tween(com.mero.ui.components.Motion.Press))
+private val PageSlide = tween<androidx.compose.ui.unit.IntOffset>(com.mero.ui.components.Motion.Page, easing = com.mero.ui.components.Motion.Glide)
+private val TABS = listOf(Home::class, SearchRoute::class, Library::class, SettingsRoute::class)
+
+private fun androidx.compose.animation.AnimatedContentTransitionScope<androidx.navigation.NavBackStackEntry>.betweenTabs() =
+    listOf(initialState, targetState).all { entry -> TABS.any { entry.destination.hasRoute(it) } }
 
 private const val FIRST_BATCH = 2
 private const val NEXT_BATCH = 3

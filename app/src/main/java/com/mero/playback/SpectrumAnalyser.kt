@@ -27,8 +27,11 @@ import kotlin.math.sqrt
  *
  * The output is [EqBands.count] magnitudes in dB, one per equalizer band, so
  * the spectrum lines up with the sliders drawn over it.
+ *
+ * Samples pass here before they are heard, by as much as the phone buffers: up to most of a second. [heardNow] keeps
+ * what was read until its moment comes, so the player's bars move with the beat and not ahead of it.
  */
-class SpectrumAnalyser : TeeAudioProcessor.AudioBufferSink {
+class SpectrumAnalyser(private val now: () -> Long = System::nanoTime) : TeeAudioProcessor.AudioBufferSink {
 
     private val _bands = MutableStateFlow(FloatArray(EqBands.count))
 
@@ -37,6 +40,41 @@ class SpectrumAnalyser : TeeAudioProcessor.AudioBufferSink {
 
     @Volatile
     var listening: Boolean = false
+
+    /** Whether the player's bars are on screen. Apart from [listening]: the equalizer can be open underneath. */
+    @Volatile
+    var drawing: Boolean = false
+
+    /** How fast the song goes by: the sound is stretched after it passes here. */
+    @Volatile
+    var speed: Float = 1f
+
+    // A clock that stands still while the music does, as the sound waiting in the phone does.
+    private var playing = false
+    private var stoppedAt = 0L
+    private var offset = 0L
+
+    /** When, on that clock, the next sample to arrive here will be heard. */
+    private var next = 0L
+    private val waiting = ArrayDeque<Pair<Long, FloatArray>>()
+    private var latest = FloatArray(EqBands.count)
+
+    private fun clock() = if (playing) now() - offset else stoppedAt
+
+    @Synchronized
+    fun setPlaying(isPlaying: Boolean) {
+        if (isPlaying == playing) return
+        if (isPlaying) offset = now() - stoppedAt else stoppedAt = clock()
+        playing = isPlaying
+    }
+
+    /** The bands of the sound coming out right now. */
+    @Synchronized
+    fun heardNow(): FloatArray {
+        val clock = clock()
+        while (waiting.isNotEmpty() && waiting.first().first <= clock) latest = waiting.removeFirst().second
+        return latest
+    }
 
     private var sampleRate = 44_100
     private var channelCount = 2
@@ -56,10 +94,23 @@ class SpectrumAnalyser : TeeAudioProcessor.AudioBufferSink {
         this.channelCount = max(1, channelCount)
         filled = 0
         smoothed.fill(0f)
+        synchronized(this) {
+            waiting.clear()
+            next = 0
+        }
     }
 
     override fun handleBuffer(buffer: ByteBuffer) {
-        if (!listening) return
+        val frameNanos = 1_000_000_000.0 / sampleRate / speed
+        val start = synchronized(this) {
+            val clock = clock()
+            // Never behind the clock, and never further ahead than a phone buffers.
+            val at = next.coerceIn(clock, clock + MAX_AHEAD_NANOS)
+            next = at + (buffer.remaining() / (2 * channelCount) * frameNanos).toLong()
+            at
+        }
+        if (!listening && !drawing) return
+        var read = 0
         val view = buffer.duplicate().order(ByteOrder.nativeOrder())
         while (view.remaining() >= 2 * channelCount) {
             // Mono sum: a spectrum of the stereo image is not a thing anyone
@@ -67,9 +118,16 @@ class SpectrumAnalyser : TeeAudioProcessor.AudioBufferSink {
             var frame = 0f
             repeat(channelCount) { frame += view.short / 32_768f }
             samples[filled++] = frame / channelCount
+            read++
             if (filled == FFT_SIZE) {
                 analyse()
                 filled = 0
+                if (drawing) {
+                    synchronized(this) {
+                        waiting.addLast(start + (read * frameNanos).toLong() to _bands.value)
+                        if (waiting.size > MAX_WAITING) waiting.removeFirst()
+                    }
+                }
             }
         }
     }
@@ -130,6 +188,10 @@ class SpectrumAnalyser : TeeAudioProcessor.AudioBufferSink {
         const val FLOOR_DB = -70f
         const val CEILING_DB = -10f
         const val DECAY = 0.82f
+        const val MAX_AHEAD_NANOS = 1_000_000_000L
+
+        /** More than a second of readings, at any sample rate. */
+        const val MAX_WAITING = 256
 
         /** Full-scale bin magnitude: N/2 from the transform, halved by Hann. */
         const val BIN_SCALE = FFT_SIZE / 4f
