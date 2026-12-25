@@ -3,7 +3,7 @@ import { Play, Shuffle } from "@phosphor-icons/react";
 import { type ItemKind, api } from "./api";
 import { openItem } from "./Home";
 import { Button, Card, Cover, Empty, Failed, Loading, More, Section, Shelf, SongList, attempt } from "./parts";
-import { remember } from "./StartPage";
+import { remember } from "./recents";
 import { failed, go, playFrom, swap, useInfinite, useLoad } from "./state";
 
 const KINDS: [ItemKind | "podcast", string][] = [["song", "Songs"], ["album", "Albums"], ["artist", "Artists"], ["playlist", "Playlists"], ["podcast", "Podcasts"]];
@@ -79,7 +79,7 @@ function CatalogueResults({ query, kind }: { query: string; kind: ItemKind }) {
       {found === undefined ? <Loading what="Searching…" />
         : failed(found) ? <Failed message={found.failed} retry={again} />
         : found.length === 0 ? <Empty title={`Nothing found for “${query}”`}><p>Check the spelling, or try fewer words.</p></Empty>
-        : kind === "song" ? <SongList songs={found.flatMap((i) => (i.song ? [i.song] : []))} from="Search" opened={(s) => { const item = found.find((i) => i.id === s.id); if (item) remember(item); }} />
+        : kind === "song" ? <SongList songs={found.flatMap((i) => (i.song ? [i.song] : []))} from="Search" similar opened={(s) => { const item = found.find((i) => i.id === s.id); if (item) remember(item); }} />
         : <div className="card-grid">{found.map((i) => <Card key={i.id} title={i.title} subtitle={i.subtitle} url={i.thumbnailUrl} round={i.kind === "artist"} open={() => { remember(i); openItem(i, found, "Search"); }} size={176} />)}</div>}
       <More more={feed.more} hasMore={feed.hasMore} busy={feed.busy} />
     </>

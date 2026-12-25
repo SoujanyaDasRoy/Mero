@@ -29,6 +29,7 @@ impl From<YtError> for Failure {
     fn from(e: YtError) -> Self {
         Self(match e {
             YtError::Network => "Couldn't reach YouTube Music. Check your connection.".into(),
+            YtError::Refused => "YouTube is turning this connection away for now. It usually passes; try again in a while.".into(),
             YtError::Answer(_) => "YouTube Music gave an answer Mero couldn't read.".into(),
         })
     }
@@ -53,6 +54,12 @@ pub fn play(mero: App, songs: Vec<Song>, start: usize, shuffle: Option<bool>) {
         mero.player.set_shuffle(on);
     }
     mero.player.play(&songs, start, Origin::Chosen);
+}
+
+/// One song picked on its own, then music like it, ranked for this listener.
+#[tauri::command]
+pub fn play_similar(app: AppHandle, song: Song) {
+    crate::play_similar(&app, song);
 }
 
 /// Before the song playing, or as the first if nothing is.

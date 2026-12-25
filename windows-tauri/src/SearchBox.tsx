@@ -1,11 +1,11 @@
-import { ArrowClockwise, MagnifyingGlass, Play } from "@phosphor-icons/react";
+import { ArrowClockwise, LinkSimple, MagnifyingGlass } from "@phosphor-icons/react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { type SearchItem, api } from "./api";
 import { isLink, openPasted } from "./Library";
 import { Cover, attempt } from "./parts";
-import { StartPage, recentResults, remember } from "./StartPage";
+import { forgetRecents, recentResults, remember } from "./recents";
 import { openItem } from "./Home";
-import { go, kept, playFrom, refreshLibrary, useUi } from "./state";
+import { go, playSimilar, reloadPage, useUi } from "./state";
 
 /** An offer as the search engine finished it: what was typed stays quiet, what it adds is bold. */
 function Completion({ typed, offer }: { typed: string; offer: string }) {
@@ -17,8 +17,8 @@ type Entry = { kind: "words"; text: string } | { kind: "song"; item: SearchItem 
 
 /**
  * The field in the middle of the top bar, as in Safari but plainly a search box: a magnifier, the words to say what it is for, and
- * Ctrl+K to reach it. Click anywhere on it and it is the search itself. As you type it offers what people search for and the best songs, live; Enter
- * shows every result, or opens a pasted YouTube address. Up and Down walk the offers.
+ * Ctrl+K to reach it. Click anywhere on it and it is the search itself. Under it is one plain list: what was opened lately, or as you
+ * type, those words, what people search for and the best songs. Enter shows every result, or opens a pasted address. Up and Down walk the list.
  */
 export function SearchBox() {
   const searching = useUi((u) => u.searching);
@@ -26,12 +26,15 @@ export function SearchBox() {
   const [asks, setAsks] = useState<string[]>([]);
   const [songs, setSongs] = useState<SearchItem[]>([]);
   const [at, setAt] = useState(-1);
+  const [recents, setRecents] = useState<SearchItem[]>([]);
   const input = useRef<HTMLInputElement>(null);
   const text = words.trim();
+  const link = isLink(text);
 
   // Ctrl+K and the page's own go() turn `searching` on and off; the field follows
   useEffect(() => {
-    if (searching) { input.current?.focus(); input.current?.select(); }
+    setAt(-1);
+    if (searching) { setRecents(recentResults()); input.current?.focus(); input.current?.select(); }
     else if (document.activeElement === input.current) input.current?.blur();
   }, [searching]);
 
@@ -45,19 +48,18 @@ export function SearchBox() {
 
   useEffect(() => {
     setAt(-1);
-    if (!text) { setAsks([]); setSongs([]); return; }
+    if (!text || link) { setAsks([]); setSongs([]); return; }
     let wanted = true;
-    const quick = setTimeout(() => api.suggest(text).then((r) => wanted && setAsks(r.slice(0, 4)), () => {}), 120);
-    const full = setTimeout(() => text.length > 1 && api.search(text, "song").then((r) => wanted && setSongs(r.slice(0, 4)), () => {}), 260);
+    const quick = setTimeout(() => api.suggest(text).then((r) => wanted && setAsks(r.filter((a) => a.toLowerCase() !== text.toLowerCase()).slice(0, 3)), () => {}), 120);
+    const full = setTimeout(() => text.length > 1 && api.search(text, "song").then((r) => wanted && setSongs(r.slice(0, 4)), () => wanted && setSongs([])), 260);
     return () => { wanted = false; clearTimeout(quick); clearTimeout(full); };
-  }, [text]);
+  }, [text, link]);
 
-  // with nothing typed, the arrows walk the recent searches
-  const entries: Entry[] = text ? [...asks.map((t): Entry => ({ kind: "words", text: t })), ...songs.map((item): Entry => ({ kind: "song", item }))]
-    : recentResults().map((item): Entry => ({ kind: "song", item }));
+  const entries: Entry[] = text ? [...[text, ...asks].map((t): Entry => ({ kind: "words", text: t })), ...songs.map((item): Entry => ({ kind: "song", item }))]
+    : recents.map((item): Entry => ({ kind: "song", item }));
   const finish = () => { setWords(""); useUi.setState({ searching: false }); };
-  const show = (what: string) => { finish(); go({ page: "search", query: what }); };
-  const play = (item: SearchItem) => { finish(); remember(item); if (item.song) void attempt(playFrom("Search", [item.song], 0)); else openItem(item, [item], "Search"); };
+  const show = (what: string) => { finish(); if (isLink(what)) void openPasted(what); else go({ page: "search", query: what }); };
+  const play = (item: SearchItem) => { finish(); remember(item); if (item.song) void attempt(playSimilar("Search", item.song)); else openItem(item, [item], "Search"); };
 
   const keys = (e: KeyboardEvent) => {
     if (e.key === "Escape") { e.stopPropagation(); return finish(); }
@@ -67,16 +69,12 @@ export function SearchBox() {
     }
     if (e.key !== "Enter" || e.target !== input.current) return;
     const pick = entries[at];
-    if (pick?.kind === "song") return play(pick.item);
-    if (!text) return;
-    if (pick) return show(pick.text);
-    if (isLink(text)) { finish(); return void openPasted(text); }
-    show(text);
+    if (pick?.kind === "song") play(pick.item);
+    else if (text) show(pick?.text ?? text);
   };
 
-  const open = searching;
   return (
-    <div className="search-field" data-open={open || undefined} data-on={searching || undefined} onKeyDown={keys}
+    <div className="search-field" data-open={searching || undefined} data-on={searching || undefined} onKeyDown={keys}
       // focus may move to the offers (Tab) without closing them
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) useUi.setState({ searching: false }); }}>
       <MagnifyingGlass size={17} className="mag" />
@@ -84,27 +82,23 @@ export function SearchBox() {
         value={words} onChange={(e) => setWords(e.currentTarget.value)} onFocus={() => useUi.setState({ searching: true })} spellCheck={false} autoComplete="off" />
       {!searching && <kbd className="hint-key" aria-hidden>Ctrl K</kbd>}
       {!searching && (
-        <button className="reload" aria-label="Reload this page" title="Reload this page" onClick={() => { kept.clear(); void refreshLibrary(); useUi.setState((u) => ({ reload: u.reload + 1 })); }}>
+        <button className="reload" aria-label="Reload this page" title="Reload this page" onClick={reloadPage}>
           <ArrowClockwise size={17} />
         </button>
       )}
-      {open && !text && (
-        <div className="offers start" role="listbox" onMouseDown={(e) => e.preventDefault()}><StartPage at={at} hover={setAt} /></div>
-      )}
-      {open && text && (
-        <div className="offers" role="listbox" onMouseDown={(e) => e.preventDefault()}>
-          {asks.map((t, i) => (
-            <button key={t} role="option" aria-selected={at === i} className="offer" onClick={() => show(t)} onMouseEnter={() => setAt(i)}>
-              <MagnifyingGlass size={15} /><span><Completion typed={text} offer={t} /></span>
-            </button>
-          ))}
-          {songs.length > 0 && <p className="offers-title">Songs</p>}
-          {songs.map((s, i) => (
-            <button key={s.id} role="option" aria-selected={at === asks.length + i} className="offer song" onClick={() => play(s)} onMouseEnter={() => setAt(asks.length + i)}>
-              <Cover url={s.thumbnailUrl} size={36} /><span><b>{s.title}</b><i>{s.subtitle}</i></span><Play size={16} weight="fill" className="go" />
-            </button>
-          ))}
-          <button className="offers-all" onClick={() => show(text)}><MagnifyingGlass size={15} /><span>See all results for <b>{text}</b></span></button>
+      {searching && entries.length > 0 && (
+        <div className="offers" role="listbox" aria-label={text ? "Suggestions" : "Recent"} onMouseDown={(e) => e.preventDefault()}>
+          {!text && <div className="offers-head"><span>Recent</span><button onClick={() => { forgetRecents(); setRecents([]); }}>Clear</button></div>}
+          {entries.map((e, i) => {
+            const row = { role: "option", "aria-selected": at === i, onMouseEnter: () => setAt(i) };
+            return e.kind === "song"
+              ? <button key={e.item.id} {...row} className="offer song" onClick={() => play(e.item)}>
+                  <Cover url={e.item.thumbnailUrl} size={32} className={e.item.kind === "artist" ? "round" : ""} /><b>{e.item.title}</b><i>{e.item.subtitle}</i>
+                </button>
+              : <button key={`w${i}`} {...row} className="offer" onClick={() => show(e.text)}>
+                  {link ? <LinkSimple size={16} /> : <MagnifyingGlass size={16} />}<span>{link ? "Open this link" : i === 0 ? e.text : <Completion typed={text} offer={e.text} />}</span>
+                </button>;
+          })}
         </div>
       )}
     </div>

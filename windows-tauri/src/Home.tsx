@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { type SearchItem, type Shelf as ShelfData, type Song, api } from "./api";
 import { importPlaylist } from "./Library";
 import { Card, Cover, Failed, Shelf, attempt } from "./parts";
-import { failed, go, kept, playFrom, songs as count, useLibrary, useLoad, useUi } from "./state";
+import { failed, go, kept, playFrom, playSimilar, songs as count, useLibrary, useLoad, useUi } from "./state";
 
 const MOODS = ["Chill", "Focus", "Workout", "Party", "Romance", "Sad", "Sleep", "Commute"];
 
@@ -14,10 +14,11 @@ const greeting = () => {
   return h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 };
 
-/** Opens an item from a YouTube shelf: a song plays with its shelf after it, anything else opens its page. */
+/** Opens an item from a YouTube shelf: a song plays with its shelf after it (alone, with music like it), anything else opens its page. */
 export function openItem(item: SearchItem, shelf: SearchItem[], from = "Home") {
   if (item.kind === "song" && item.song) {
     const songs = shelf.flatMap((i) => (i.song ? [i.song] : []));
+    if (songs.length === 1) return void attempt(playSimilar(from, songs[0]));
     return void attempt(playFrom(from, songs, songs.findIndex((s) => s.id === item.id)));
   }
   go(item.kind === "artist" ? { page: "artist", id: item.id } : { page: "collection", source: { kind: item.kind === "album" ? "album" : "youtube", id: item.id } });

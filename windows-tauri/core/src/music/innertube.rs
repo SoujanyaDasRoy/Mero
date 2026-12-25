@@ -19,13 +19,18 @@ const ASK_AGAIN_AFTER: Duration = Duration::from_millis(2500);
 pub enum YtError {
     #[error("no connection")]
     Network,
+    /// Too many questions from this connection: YouTube turns it away for a while.
+    #[error("YouTube is turning this connection away for now")]
+    Refused,
     #[error("YouTube Music answered in a way Mero does not understand: {0}")]
     Answer(String),
 }
 
 impl From<reqwest::Error> for YtError {
     fn from(e: reqwest::Error) -> Self {
-        if e.is_connect() || e.is_timeout() { Self::Network } else { Self::Answer(e.without_url().to_string()) }
+        if e.is_connect() || e.is_timeout() { return Self::Network; }
+        if e.status().is_some_and(|s| matches!(s.as_u16(), 403 | 429)) { return Self::Refused; }
+        Self::Answer(e.without_url().to_string())
     }
 }
 
@@ -143,5 +148,31 @@ impl InnerTube {
             page = next;
         }
         Ok(shelves)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+
+    use super::*;
+
+    async fn answered(status: &str) -> YtError {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = server.local_addr().unwrap();
+        let reply = format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        std::thread::spawn(move || {
+            let (mut to, _) = server.accept().unwrap();
+            let _ = to.read(&mut [0; 2048]);
+            let _ = to.write_all(reply.as_bytes());
+        });
+        Client::builder().no_proxy().build().unwrap().get(format!("http://{at}")).send().await.unwrap().error_for_status().unwrap_err().into()
+    }
+
+    #[tokio::test]
+    async fn being_turned_away_is_not_an_unreadable_answer() {
+        assert!(matches!(answered("403 Forbidden").await, YtError::Refused));
+        assert!(matches!(answered("429 Too Many Requests").await, YtError::Refused));
+        assert!(matches!(answered("500 Internal Server Error").await, YtError::Answer(_)));
     }
 }

@@ -7,7 +7,7 @@ import { create } from "zustand";
 import { api } from "./api";
 import { SetPin } from "./Account";
 import { Button, Cover, Empty, IconButton, Section, ask, attempt } from "./parts";
-import { go } from "./state";
+import { go, playSimilar } from "./state";
 
 export interface Presence { video: string; title: string; artist: string; thumb: string | null; dur: number; pos: number; playing: boolean; at: number }
 export interface Person { id: number; name: string; username: string | null }
@@ -32,6 +32,20 @@ void load().catch(() => {});
 
 /** A friend counts as listening now when their last report was playing and recent. */
 export const live = (o: Overview, f: Friend) => !!f.presence?.playing && o.now - f.presence.at < 75_000;
+
+const lastLive = new Map<number, number>();
+let looked = false;
+/** Friends who have just started playing, each said once: not whoever plays already when Mero opens, nor a pause (less than half an hour), nor a friend listening together with you. The phone's FriendStarts. */
+export function started(o: Overview): Friend[] {
+  const playing = o.friends.filter((f) => live(o, f));
+  const together = new Set([...o.listeners.map((l) => l.id), o.following?.id]);
+  const fresh = playing.filter((f) => looked && !together.has(f.id) && !(o.now - (lastLive.get(f.id) ?? -Infinity) < 30 * 60_000));
+  for (const f of playing) lastLive.set(f.id, o.now);
+  looked = true;
+  return fresh;
+}
+
+export const listenAlong = (f: Person) => attempt(api.listenAsk(f.id), `Asked ${f.name}. You'll start when they say yes.`);
 
 /** Requests and listen asks waiting for an answer: the sidebar's badge. */
 export const useWaiting = () => useFriends((s) => (s.overview ? s.overview.incoming.length + s.overview.listenAsks.length : 0));
@@ -149,8 +163,8 @@ export function Friends() {
                     <i>{p.artist}</i>
                     <div className="list-actions">
                       {following ? <Button onClick={() => void attempt(api.listenEnd(f.id))}>Stop listening</Button>
-                        : <Button icon={Headphones} kind="primary" onClick={() => void attempt(api.listenAsk(f.id), `Asked ${f.name}. You'll start when they say yes.`)}>Listen along</Button>}
-                      <IconButton icon={Play} label={`Play ${p.title}`} onClick={() => void attempt(api.play([{ id: p.video, title: p.title, artist: p.artist, album: "", durationSec: Math.round(p.dur / 1000), thumbnailUrl: p.thumb }]))} />
+                        : <Button icon={Headphones} kind="primary" onClick={() => void listenAlong(f)}>Listen along</Button>}
+                      <IconButton icon={Play} label={`Play ${p.title}`} onClick={() => void attempt(playSimilar(`${f.name}'s song`, { id: p.video, title: p.title, artist: p.artist, album: "", durationSec: Math.round(p.dur / 1000), thumbnailUrl: p.thumb }))} />
                     </div>
                   </div>
                 </article>

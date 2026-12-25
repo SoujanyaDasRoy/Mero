@@ -31,6 +31,8 @@ pub struct Social {
     listeners: std::sync::atomic::AtomicI64,
     /// The song listening along put on; another one playing means the person chose it.
     expected: Mutex<Option<String>>,
+    /// The friend this PC stopped following, until the site has heard it too.
+    left: Mutex<Option<i64>>,
     /// True while following a friend who said yes: their player chooses what comes next, so autoplay waits.
     pub following: std::sync::atomic::AtomicBool,
 }
@@ -45,6 +47,7 @@ impl Social {
             sent: Mutex::new(None),
             listeners: 0.into(),
             expected: Mutex::new(None),
+            left: Mutex::new(None),
             following: false.into(),
         }
     }
@@ -89,8 +92,16 @@ pub async fn sync_groups(app: &AppHandle) -> usize {
 
 async fn refresh(app: &AppHandle) -> Option<Overview> {
     let token = token(app)?;
-    let overview = app.state::<Mero>().social.friends.overview(&token).await.ok()?;
+    let mut overview = app.state::<Mero>().social.friends.overview(&token).await.ok()?;
     let social = &app.state::<Mero>().social;
+    let gone = *social.left.lock().await;
+    if gone.is_some() && overview.following.as_ref().map(|f| f.host.id) == gone {
+        // the site can lag behind a person who left, or have missed it: it is told again, and never brings the friend back
+        overview.following = None;
+        let _ = social.friends.end_listen(&token, gone.unwrap_or_default()).await;
+    } else {
+        *social.left.lock().await = None;
+    }
     social.following.store(overview.following.as_ref().is_some_and(|f| f.state == "on"), std::sync::atomic::Ordering::Relaxed);
     *social.last.lock().await = Some(overview.clone());
     let _ = app.emit("friends", &overview);
@@ -123,34 +134,60 @@ async fn report(app: &AppHandle) {
     }
 }
 
+/// Stops following: over here at once, and the site hears it as soon as it can (`refresh` tells it).
+async fn leave(app: &AppHandle, host: i64) {
+    let social = &app.state::<Mero>().social;
+    *social.left.lock().await = Some(host);
+    *social.expected.lock().await = None;
+    social.following.store(false, std::sync::atomic::Ordering::Relaxed);
+    if let Some(o) = social.last.lock().await.as_mut() {
+        o.following = None;
+        let _ = app.emit("friends", &*o);
+    }
+    refresh(app).await;
+}
+
+/// Whether following this friend is over: Stop was pressed, or the person put on something else (which ends it).
+async fn has_left(app: &AppHandle, host: i64) -> bool {
+    let mero = app.state::<Mero>();
+    if mero.social.last.lock().await.as_ref().and_then(|o| o.following.as_ref()).map(|f| f.host.id) != Some(host) {
+        return true;
+    }
+    let state = mero.player.state();
+    let chose = match (mero.social.expected.lock().await.as_ref(), state.song.as_ref()) {
+        (Some(want), Some(now)) => &now.id != want && state.status != Status::Idle,
+        _ => false,
+    };
+    if chose {
+        leave(app, host).await;
+    }
+    chose
+}
+
 /// While listening along: one step towards the host's player.
 async fn follow(app: &AppHandle) {
     let Some(token) = token(app) else { return };
     let mero = app.state::<Mero>();
     let social = &mero.social;
     let Some(host) = social.last.lock().await.as_ref().and_then(|o| o.following.clone()) else { return };
-    let state = mero.player.state();
-    let mut expected = social.expected.lock().await;
-    // the person put on something else: no longer listening along
-    if let (Some(want), Some(now)) = (expected.as_ref(), state.song.as_ref())
-        && &now.id != want
-        && matches!(state.status, Status::Playing | Status::Loading)
-    {
-        *expected = None;
-        drop(expected);
-        let _ = social.friends.end_listen(&token, host.host.id).await;
-        refresh(app).await;
+    let host = host.host.id;
+    if has_left(app, host).await {
         return;
     }
-    let Ok(poll) = social.friends.poll(&token, host.host.id).await else { return };
+    let Ok(poll) = social.friends.poll(&token, host).await else { return };
+    // the person may have picked a song, or pressed Stop, while the site was answering
+    if has_left(app, host).await {
+        return;
+    }
     let Some((true, site_now, presence)) = poll else {
         if poll.is_none() {
-            *expected = None;
-            drop(expected);
+            *social.expected.lock().await = None;
             refresh(app).await;
         }
         return;
     };
+    let state = mero.player.state();
+    let mut expected = social.expected.lock().await;
     let my_song = state.song.as_ref().map(|s| s.id.as_str());
     if let (Some(p), Some(mine)) = (&presence, my_song)
         && p.video == mine
@@ -273,6 +310,8 @@ pub async fn friend_profile(app: AppHandle, mero: State<'_, Mero>, name: Option<
 #[tauri::command]
 pub async fn listen_ask(app: AppHandle, mero: State<'_, Mero>, host: i64) -> Answer<()> {
     let t = need(&app)?;
+    *mero.social.left.lock().await = None;
+    *mero.social.expected.lock().await = None;
     change(&app, mero.social.friends.ask_to_listen(&t, host)).await
 }
 
@@ -286,7 +325,10 @@ pub async fn listen_allow(app: AppHandle, mero: State<'_, Mero>, follower: i64) 
 #[tauri::command]
 pub async fn listen_end(app: AppHandle, mero: State<'_, Mero>, other: i64) -> Answer<()> {
     let t = need(&app)?;
-    *mero.social.expected.lock().await = None;
+    if mero.social.last.lock().await.as_ref().and_then(|o| o.following.as_ref()).is_some_and(|f| f.host.id == other) {
+        leave(&app, other).await;
+        return Ok(());
+    }
     change(&app, mero.social.friends.end_listen(&t, other)).await
 }
 

@@ -8,7 +8,7 @@ import { PlayerBar, TopBar, WindowButtons } from "./Frame";
 import { LeftPanel, RightPanel } from "./Panels";
 import { Home } from "./Home";
 import { Collection, Library, isLink, openGiven, openPasted } from "./Library";
-import { Backdrop, NowPlaying, type Tab } from "./NowPlaying";
+import { Backdrop, NowPlaying } from "./NowPlaying";
 import { UpdateBar } from "./UpdateBar";
 import { Onboarding } from "./Onboarding";
 import { Guard, QuestionDialog, ScrollRoot } from "./parts";
@@ -17,25 +17,34 @@ import { Equalizer } from "./Equalizer";
 import { Friends } from "./Friends";
 import { Popups } from "./Popups";
 import { SpotifyDialogs } from "./SpotifyImport";
-import { type Route, art, back, forward, usePlayer, useSettings, useUi } from "./state";
+import { type Route, art, back, forward, reloadPage, usePlayer, useSettings, useUi } from "./state";
 
 /** Space plays and pauses (unless typing); Ctrl+arrows skip; Ctrl+K or Ctrl+F searches; Alt+Left goes back; Escape closes what is on top. */
 function useShortcuts() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement).matches("input:not([type=range]):not([type=checkbox]), textarea");
+      const at = e.target as HTMLElement;
+      const typing = at.matches("input:not([type=range]):not([type=checkbox]), textarea");
       const ui = useUi.getState();
+      const letter = e.key.toLowerCase(); // Caps Lock makes it a capital
+      // the browser underneath has keys of its own (print, find, save, reload the window): none of them belong in an app
+      if (e.key === "F5" || (e.ctrlKey && letter === "r")) { e.preventDefault(); return reloadPage(); }
+      if (["F3", "F7"].includes(e.key) || (e.ctrlKey && "pgjsu".includes(letter))) return e.preventDefault();
+      if (document.querySelector("dialog[open], [role=menu]")) return; // the keys are the dialog's or the menu's
+      if (e.key === " " && at.matches("select, input[type=checkbox]")) return;
       const act = e.ctrlKey
-        ? { ArrowRight: api.next, ArrowLeft: api.previous, k: () => useUi.setState({ searching: !ui.searching }), f: () => useUi.setState({ searching: true }) }[e.key]
+        ? { arrowright: api.next, arrowleft: api.previous, k: () => useUi.setState({ searching: !ui.searching }), f: () => useUi.setState({ searching: true }) }[letter]
         : e.altKey && e.key === "ArrowLeft" ? back
         : e.altKey && e.key === "ArrowRight" ? forward
         : e.key === " " && !typing ? api.toggle
-        : e.key === "Escape" && ui.nowPlaying && !document.querySelector("dialog[open], [role=menu]") ? () => useUi.setState({ nowPlaying: false })
+        : e.key === "Escape" && ui.nowPlaying && !ui.searching ? () => useUi.setState({ nowPlaying: false })
         : undefined;
       if (!act || (typing && e.key.startsWith("Arrow"))) return;
       e.preventDefault();
-      void act();
+      if (!e.repeat) void act(); // held down is still one press
     };
+    // right-click is Mero's own menus; the browser's (Back, Print, Save as) only makes sense in a text field
+    const menu = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest("input, textarea")) e.preventDefault(); };
     // a link pasted anywhere but a text field opens it
     const paste = (e: ClipboardEvent) => {
       const text = e.clipboardData?.getData("text") ?? "";
@@ -47,9 +56,10 @@ function useShortcuts() {
     const opened = listen<string>("open-link", (e) => void openGiven(e.payload));
     void api.launchLink().then((link) => { if (link) void openGiven(link); });
     addEventListener("keydown", key, true); // capture: Space gets here before a focused button would take it
+    addEventListener("contextmenu", menu);
     addEventListener("paste", paste);
     addEventListener("mouseup", mouse);
-    return () => { removeEventListener("keydown", key, true); removeEventListener("paste", paste); removeEventListener("mouseup", mouse); void opened.then((stop) => stop()); };
+    return () => { removeEventListener("keydown", key, true); removeEventListener("contextmenu", menu); removeEventListener("paste", paste); removeEventListener("mouseup", mouse); void opened.then((stop) => stop()); };
   }, []);
 }
 
@@ -74,7 +84,7 @@ function useTheme() {
 const scrolled = new Map<string, number>();
 function useRememberScroll(el: HTMLElement | null, key: string) {
   useEffect(() => {
-    if (!el) return;
+    if (!el || el.dataset.page !== key) return; // the page on its way out is not the one to scroll, or to remember
     const want = scrolled.get(key) ?? 0;
     let tries = 0;
     // the page may still be filling in, so try for a moment until it is tall enough
@@ -131,7 +141,6 @@ export function App() {
   const { history, nowPlaying, left, right, reload } = useUi();
   const still = useReducedMotion();
   const route = history.at(-1)!;
-  const [tab, setTab] = useState<Tab>("lyrics");
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const hasSong = usePlayer((p) => p.song !== null);
   const elsewhere = usePlayer((p) => p.elsewhere);
@@ -148,27 +157,31 @@ export function App() {
     <>
       <UpdateBar />
       <Ambient />
-      <div className="frame" data-left={left ? "open" : "rail"} data-right={right ? "open" : "closed"} inert={covered}>
+      <div className="frame" data-left={left ? "open" : "rail"} data-right={right ? "open" : "closed"}>
+        {/* the top bar stays in reach over Now Playing; what is covered does not */}
         <TopBar />
-        <LeftPanel />
+        <LeftPanel inert={covered} />
         <AnimatePresence mode="wait" initial={false}>
           <motion.main
             className="page panel"
             // a tab inside a page is not another page: what is on screen stays
             key={pageKey}
+            data-page={pageKey}
+            inert={covered}
             ref={setScroller}
-            initial={still ? false : { opacity: 0, y: 10, filter: "blur(4px)" }}
-            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-            exit={still ? undefined : { opacity: 0, transition: { duration: 0.08 } }}
-            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            // only a fade here: the page's own parts do the moving (app.css, "rise"), and two movements at once look unsteady
+            initial={still ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={still ? undefined : { opacity: 0, transition: { duration: 0.07 } }}
+            transition={{ duration: 0.16 }}
           >
             <ScrollRoot value={scroller}><Guard><Page route={route} /></Guard></ScrollRoot>
           </motion.main>
         </AnimatePresence>
-        <AnimatePresence initial={false}>{right && !covered && <RightPanel key="right" />}</AnimatePresence>
-        <PlayerBar showQueue={() => { setTab("queue"); useUi.setState({ nowPlaying: true }); }} />
+        <AnimatePresence initial={false}>{right && <RightPanel key="right" inert={covered} />}</AnimatePresence>
+        <PlayerBar inert={covered} />
       </div>
-      {covered && <Guard><NowPlaying tab={tab} setTab={setTab} /></Guard>}
+      <AnimatePresence initial={false}>{covered && <Guard key="now"><NowPlaying /></Guard>}</AnimatePresence>
       <WindowButtons />
       <Popups />
       <QuestionDialog />

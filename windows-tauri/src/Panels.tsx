@@ -2,13 +2,13 @@
 // what is yours (pages, playlists, you); the right one is what is happening (the song, what comes next, friends playing now).
 // Each folds to a narrow rail.
 import {
-  ArrowSquareOut, Books, Check, DownloadSimple, GearSix, Headphones, Heart, House, Link, MagnifyingGlass, MusicNotes, Play, Plus, UsersThree, type Icon,
+  ArrowSquareOut, Books, Check, DownloadSimple, Headphones, Heart, House, Link, MagnifyingGlass, MusicNotes, Play, Plus, UsersThree, type Icon,
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 import { type Song, api, songLink } from "./api";
-import { live, useFriends, useWaiting } from "./Friends";
-import { goToArtist, AddButton, Cover, IconButton, LikeButton, Marquee, SongMenuButton, attempt, newPlaylistWith } from "./parts";
+import { listenAlong, live, useFriends, useWaiting } from "./Friends";
+import { goToArtist, AddButton, Cover, IconButton, LikeButton, Marquee, SongMenuButton, attempt, keepSong, newPlaylistWith } from "./parts";
 import { type Route, art, fromYouTube, go, playFrom, songLine, songs as count, useLibrary, usePlayer, useQueue, useUi } from "./state";
 
 type Page = "home" | "library" | "friends" | "settings";
@@ -21,6 +21,7 @@ function NavRow({ page, label, icon: Glyph }: { page: Page; label: string; icon:
   // the latest sidebar page or Settings in the trail: a playlist opened from Library still lights Library, Settings lights nothing
   const active = useUi((u) => u.history.findLast((r) => r.page === "settings" || PAGES.some(([p]) => p === r.page))?.page === page);
   const waiting = useWaiting();
+  const playing = useFriends((s) => (s.overview ? s.overview.friends.filter((f) => live(s.overview!, f)).map((f) => f.name).join(", ") : ""));
   const still = useReducedMotion();
   return (
     <button className="nav-row" aria-current={active ? "page" : undefined} title={label} onClick={() => go({ page } as Route)}>
@@ -28,6 +29,7 @@ function NavRow({ page, label, icon: Glyph }: { page: Page; label: string; icon:
       <span className="nav-icon"><Glyph size={22} weight={active ? "fill" : "regular"} /></span>
       <span className="nav-label">{label}</span>
       {page === "friends" && waiting > 0 && <span className="badge" aria-label={`${waiting} waiting`}>{waiting}</span>}
+      {page === "friends" && waiting === 0 && playing && <span className="nav-live" title={`Playing now: ${playing}`} aria-label={`Playing now: ${playing}`} />}
     </button>
   );
 }
@@ -67,7 +69,7 @@ function Playlists() {
   );
 }
 
-/** You, at the bottom: your username once you have one, and Settings. */
+/** You, at the bottom: your username once you have one. Settings is in the top bar. */
 function You() {
   const me = useFriends((s) => s.overview?.me);
   const signedIn = useFriends((s) => s.signedIn);
@@ -78,14 +80,13 @@ function You() {
         <span className="avatar">{(me?.username || me?.name || "M")[0].toUpperCase()}</span>
         <span className="you-words"><b>{name}</b><i>{me?.username ? "Mero ID" : signedIn ? "So friends can find you" : "Sync, friends and listening along"}</i></span>
       </button>
-      <IconButton icon={GearSix} label="Settings" onClick={() => go({ page: "settings" })} />
     </footer>
   );
 }
 
-export function LeftPanel() {
+export function LeftPanel({ inert }: { inert: boolean }) {
   return (
-    <nav className="panel left-panel" aria-label="Main">
+    <nav className="panel left-panel" aria-label="Main" inert={inert}>
       <div className="nav">{PAGES.map(([page, label, icon]) => <NavRow key={page} page={page} label={label} icon={icon} />)}</div>
       <Playlists />
       <You />
@@ -97,10 +98,10 @@ export function LeftPanel() {
 /** Download (or remove the download of) the song, ticked once it is kept. */
 function KeepButton({ song }: { song: Song }) {
   const kept = useLibrary((l) => l.kept.has(song.id));
-  return <IconButton icon={kept ? Check : DownloadSimple} label={kept ? "Downloaded. Remove the download" : "Download"} on={kept} size={20} onClick={() => void attempt(kept ? api.letGo(song.id) : api.keep(song), kept ? undefined : `Downloaded ${song.title}`)} />;
+  return <IconButton icon={kept ? Check : DownloadSimple} label={kept ? "Downloaded. Remove the download" : "Download"} on={kept} size={20} onClick={() => void (kept ? attempt(api.letGo(song.id), "Download removed") : keepSong(song))} />;
 }
 
-export function RightPanel() {
+export function RightPanel({ inert }: { inert: boolean }) {
   const song = usePlayer((p) => p.song);
   const status = usePlayer((p) => p.status);
   const { songs, index } = useQueue();
@@ -111,7 +112,7 @@ export function RightPanel() {
   const following = overview?.following?.state === "on" ? overview.following : null;
   return (
     // it fades while the column widens or narrows (the frame's own transition); the contents keep their width, so they are clipped, not squashed
-    <motion.aside className="panel right-panel" aria-label="Now" initial={still ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={still ? undefined : { opacity: 0, transition: { duration: 0.14 } }} transition={{ duration: 0.28, delay: still ? 0 : 0.06 }}>
+    <motion.aside className="panel right-panel" aria-label="Now" inert={inert} initial={still ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={still ? undefined : { opacity: 0, transition: { duration: 0.14 } }} transition={{ duration: 0.28, delay: still ? 0 : 0.06 }}>
       <header className="panel-head"><b>Now playing</b>{status === "playing" && <span className="live-dot" aria-hidden />}</header>
       <div className="right-scroll">
         <AnimatePresence mode="wait" initial={false}>
@@ -119,10 +120,10 @@ export function RightPanel() {
             <motion.section
               key={song.id}
               className="now-card"
-              initial={still ? false : { opacity: 0, y: 10, filter: "blur(6px)" }}
-              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-              exit={still ? undefined : { opacity: 0, y: -6, filter: "blur(6px)" }}
-              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+              initial={still ? false : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={still ? undefined : { opacity: 0, transition: { duration: 0.1 } }}
+              transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
             >
               <button className="now-art" onClick={() => useUi.setState({ nowPlaying: true })} aria-label="Open Now Playing">
                 <span className="glow" style={{ backgroundImage: song.thumbnailUrl ? `url("${art(song.thumbnailUrl, 120)}")` : undefined }} aria-hidden />
@@ -150,9 +151,24 @@ export function RightPanel() {
           )}
         </AnimatePresence>
 
+        {friends.length > 0 && (
+          <section className="side-section">
+            <header><span>Friends listening</span><button className="text-link small" onClick={() => go({ page: "friends" })}>Friends</button></header>
+            {friends.map((f) => (
+              <div key={f.id} className="friend-live">
+                <Cover url={f.presence!.thumb} size={44} />
+                <span className="friend-words"><i>{f.name}</i><b>{f.presence!.title}</b><i>{f.presence!.artist}</i></span>
+                {overview?.following?.id === f.id
+                  ? <span className="pill">{following ? "Together" : "Asked"}</span>
+                  : <IconButton icon={Headphones} label={`Listen along with ${f.name}`} size={20} onClick={() => void listenAlong(f)} />}
+              </div>
+            ))}
+          </section>
+        )}
+
         {next.length > 0 && (
           <section className="side-section">
-            <header><span>Up next{songs.length - (index ?? 0) - 1 > 6 ? ` · ${songs.length - (index ?? 0) - 1}` : ""}</span><button className="text-link small" onClick={() => useUi.setState({ nowPlaying: true })}>All <ArrowSquareOut size={12} /></button></header>
+            <header><span>Up next{songs.length - (index ?? 0) - 1 > 6 ? ` · ${songs.length - (index ?? 0) - 1}` : ""}</span><button className="text-link small" onClick={() => useUi.setState({ nowPlaying: true, nowTab: "queue" })}>All <ArrowSquareOut size={12} /></button></header>
             {next.map((s, i) => (
               <button key={`${s.id}-${i}`} className="mini-row" onClick={() => void api.jumpTo(index! + 1 + i)} title={`Play ${s.title}`}>
                 <Cover url={s.thumbnailUrl} size={36} /><span><b>{s.title}</b><i>{s.artist}</i></span>
@@ -161,22 +177,7 @@ export function RightPanel() {
           </section>
         )}
 
-        <section className="side-section">
-          <header><span>Friends listening</span><button className="text-link small" onClick={() => go({ page: "friends" })}>Friends</button></header>
-          {!signedIn ? (
-            <button className="side-invite" onClick={() => go({ page: "friends" })}><UsersThree size={20} /><span>Listen together with friends. Set up takes a minute.</span></button>
-          ) : friends.length === 0 ? (
-            <p className="side-quiet">No friend is playing anything right now.</p>
-          ) : friends.map((f) => (
-            <div key={f.id} className="friend-live">
-              <span className="avatar beam">{(f.name || "?")[0].toUpperCase()}</span>
-              <span className="friend-words"><b>{f.name}</b><i>{f.presence!.title} · {f.presence!.artist}</i></span>
-              {following?.id === f.id
-                ? <span className="pill">Along</span>
-                : <IconButton icon={Headphones} label={`Listen along with ${f.name}`} size={18} onClick={() => void attempt(api.listenAsk(f.id), `Asked ${f.name}`)} />}
-            </div>
-          ))}
-        </section>
+        {!signedIn && <button className="side-invite" onClick={() => go({ page: "friends" })}><UsersThree size={20} /><span>Listen together with friends. Set up takes a minute.</span></button>}
       </div>
     </motion.aside>
   );

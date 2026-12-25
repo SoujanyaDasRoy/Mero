@@ -1,11 +1,11 @@
-// Floating cards for what friends ask of you right now: to listen along, to be friends; and a word when listening along
-// starts or ends. They float above whatever page is open, so nobody has to be on the Friends page to see them.
+// Floating cards for what friends ask of you right now: to listen along, to be friends; and a word in passing when a friend
+// starts playing, or when listening along starts or ends. They float above whatever page is open, so nobody has to be on the Friends page to see them.
 import { Headphones, UserPlus, X } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import { type Person, useFriends } from "./Friends";
-import { attempt } from "./parts";
+import { type Person, listenAlong, started, useFriends } from "./Friends";
+import { Cover, attempt } from "./parts";
 import { go } from "./state";
 
 interface Card {
@@ -13,6 +13,8 @@ interface Card {
   icon: "listen" | "friend";
   title: string;
   body: string;
+  /** The song's cover, in place of the icon. */
+  cover?: string | null;
   /** The main button and what it does; none for a passing word. */
   yes?: [string, () => Promise<unknown>];
   no?: [string, () => Promise<unknown>];
@@ -41,12 +43,20 @@ export function Popups() {
     was.current = { following: now, name: o?.following?.name ?? "" };
   }, [o?.following?.id, o?.following?.state]);
 
+  // a friend who has just started playing: their song, and one button to hear it with them
+  useEffect(() => {
+    if (!o) return;
+    for (const f of started(o).slice(0, 2)) {
+      say({ key: `live-${f.id}-${o.now}`, icon: "listen", title: `${f.name} is playing`, body: `${f.presence!.title} · ${f.presence!.artist}`, cover: f.presence!.thumb, yes: ["Listen along", () => listenAlong(f)], passing: 8000 });
+    }
+  }, [o]);
+
   function say(card: Card) {
     setWords((w) => [...w, card]);
     setTimeout(() => setWords((w) => w.filter((c) => c.key !== card.key)), card.passing);
   }
 
-  const dismiss = (key: string) => setDismissed((d) => new Set(d).add(key));
+  const dismiss = (key: string) => { setDismissed((d) => new Set(d).add(key)); setWords((w) => w.filter((c) => c.key !== key)); };
   const asks: Card[] = (o?.listenAsks ?? []).map((p) => ({
     key: `ask-${p.id}`,
     icon: "listen",
@@ -83,7 +93,7 @@ export function Popups() {
               exit={still ? { opacity: 0 } : { opacity: 0, x: 40, transition: { duration: 0.18 } }}
               transition={{ type: "spring", stiffness: 380, damping: 30 }}
             >
-              <span className="popup-icon">{who ? initial(who) : c.icon === "listen" ? <Headphones size={20} weight="fill" /> : <UserPlus size={20} />}</span>
+              {c.cover !== undefined ? <Cover url={c.cover} size={48} /> : <span className="popup-icon">{who ? initial(who) : c.icon === "listen" ? <Headphones size={20} weight="fill" /> : <UserPlus size={20} />}</span>}
               <div className="popup-words">
                 <b>{c.title}</b>
                 <i>{c.body}</i>
@@ -91,11 +101,11 @@ export function Popups() {
                   <div className="popup-actions">
                     {c.yes && <button className="button primary" onClick={() => { dismiss(c.key); void attempt(c.yes![1]()); }}>{c.yes[0]}</button>}
                     {c.no && <button className="button quiet" onClick={() => { dismiss(c.key); void attempt(c.no![1]()); }}>{c.no[0]}</button>}
-                    <button className="button quiet" onClick={() => go({ page: "friends" })}>Friends</button>
+                    <button className="button quiet" onClick={() => { if (c.passing) dismiss(c.key); go({ page: "friends" }); }}>Friends</button>
                   </div>
                 )}
               </div>
-              <button className="icon-button popup-close" aria-label="Close" onClick={() => (c.passing ? setWords((w) => w.filter((x) => x.key !== c.key)) : dismiss(c.key))}><X size={16} /></button>
+              <button className="icon-button popup-close" aria-label="Close" onClick={() => dismiss(c.key)}><X size={16} /></button>
             </motion.div>
           );
         })}

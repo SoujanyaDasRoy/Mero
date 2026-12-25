@@ -22,7 +22,7 @@ use std::{path::PathBuf, sync::{Arc, Mutex}, time::Duration};
 
 use mero_core::{
     data::library::Library,
-    music::{audio_cache::AudioCache, fetch::YouTube, innertube::InnerTube, lyrics::LyricsClient, radio::Radio, recommender::taste_from},
+    music::{audio_cache::AudioCache, fetch::YouTube, innertube::InnerTube, lyrics::LyricsClient, models::Song, radio::Radio, recommender::taste_from},
     playback::{engine::{Change, Engine}, recorder::Origin, resume::{self, Resume}},
 };
 use tauri::{AppHandle, Emitter, Manager, async_runtime};
@@ -86,17 +86,34 @@ fn extend_queue(app: &AppHandle) {
     if mero.social.following.load(std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    if !mero.player.is_running_out() || mero_core::data::local_songs::is_local(&song.id) || mero.extended_for.lock().unwrap().replace(song.id.clone()).as_ref() == Some(&song.id) {
+    if !mero.player.is_running_out() || mero_core::data::local_songs::is_not_youtube(&song.id) || mero.extended_for.lock().unwrap().replace(song.id.clone()).as_ref() == Some(&song.id) {
         return;
     }
+    fill_after(app, song);
+}
+
+/// One song, then music like it ranked for this listener: for a song picked on its own (a search result, a link, a friend's
+/// song), where the rest of the list is only other songs with the same name. The phone's playWithSimilar.
+pub fn play_similar(app: &AppHandle, song: Song) {
+    let mero = app.state::<Mero>();
+    // said before it plays, so extend_queue does not ask for the same songs again
+    *mero.extended_for.lock().unwrap() = Some(song.id.clone());
+    mero.player.play(std::slice::from_ref(&song), 0, Origin::Chosen);
+    if !mero_core::data::local_songs::is_not_youtube(&song.id) {
+        fill_after(app, song);
+    }
+}
+
+/// Adds the song's radio, ranked for this listener, to the end of the queue, if that song is still the one playing by then.
+fn fill_after(app: &AppHandle, song: Song) {
     let app = app.clone();
     async_runtime::spawn(async move {
         let mero = app.state::<Mero>();
         let taste = taste_from(&mero.library, 7., 6);
         match mero.radio.after(&mero.yt, &song.id, &taste, None).await {
-            Ok(more) if mero.player.state().song.as_ref() == Some(&song) => {
+            Ok(more) if mero.player.state().song.as_ref().is_some_and(|s| s.id == song.id) => {
                 let known = mero.player.queue().songs;
-                mero.player.add(more.into_iter().filter(|s| !known.iter().any(|k| k.id == s.id)).take(20).collect(), Origin::AutoQueue);
+                mero.player.add(more.into_iter().filter(|s| !known.iter().any(|k| k.id == s.id)).collect(), Origin::AutoQueue);
             }
             Ok(_) => {}
             Err(_) => *mero.extended_for.lock().unwrap() = None, // tried again at the next change
@@ -135,6 +152,7 @@ fn main() {
             commands::player,
             commands::queue,
             commands::play,
+            commands::play_similar,
             commands::play_next,
             commands::add_to_queue,
             commands::jump_to,
@@ -202,7 +220,6 @@ fn main() {
             library::clear_cover,
             library::import_eq_profile,
             home::taste,
-            home::front_artists,
             podcasts::podcast_search,
             podcasts::podcast_episodes,
             home::more_like,

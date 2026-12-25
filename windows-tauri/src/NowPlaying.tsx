@@ -1,5 +1,5 @@
 import { ArrowDown, CaretDown, DotsSixVertical, Heart, MusicNotes, ThumbsDown, X } from "@phosphor-icons/react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { toast } from "sonner";
 import { type FormEvent, type UIEvent, memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Lyrics, type Song, api } from "./api";
@@ -9,7 +9,7 @@ import { OutputButton } from "./OutputPicker";
 import { SleepButton } from "./SleepButton";
 import { art, currentLine, fromYouTube, playFrom, songLine, useLibrary, usePlaySource, usePlayer, usePosition, useQueue, useSettings, useUi } from "./state";
 
-export type Tab = "lyrics" | "queue" | "related";
+type Tab = "lyrics" | "queue" | "related";
 const TABS: [Tab, string][] = [["lyrics", "Lyrics"], ["queue", "Up next"], ["related", "Related"]];
 
 /**
@@ -127,7 +127,7 @@ function LyricsTab({ song }: { song: Song }) {
     const back = setInterval(() => { if (Date.now() - touched.current >= 4000) setFollowing(true); }, 500);
     return () => clearInterval(back);
   }, [following]);
-  useEffect(() => setFollowing(true), [song.id]);
+  useEffect(() => { setFollowing(true); setWrong(false); }, [song.id]); // words typed for the last song are not for this one
 
   useEffect(() => {
     let wanted = true;
@@ -177,11 +177,14 @@ function QueueTab() {
   const [over, setOver] = useState<number | null>(null);
   const still = useReducedMotion();
   const seen = new Map<string, number>(); // a song queued twice still gets a key of its own, and keeps it when it moves
-  useLayoutEffect(() => { list.current?.querySelector("[data-current]")?.scrollIntoView({ block: "start" }); }, []); // braces: it returns a promise, which React would take for a clean-up
+  // the song playing is at the top when the list opens, and again when the music moves on
+  const playing = index === null ? undefined : songs[index]?.id;
+  const opened = useRef(false);
+  useLayoutEffect(() => { list.current?.querySelector("[data-current]")?.scrollIntoView({ block: "start", behavior: opened.current && !still ? "smooth" : "instant" }); opened.current = true; }, [playing]); // braces: it returns a promise, which React would take for a clean-up
+  const letGo = () => { setDragged(null); setOver(null); }; // dropped outside the list, or Escape: nothing moves
   const drop = () => {
     if (dragged !== null && over !== null && dragged !== over) void api.moveInQueue(dragged, over);
-    setDragged(null);
-    setOver(null);
+    letGo();
   };
   return (
     <div className="list" ref={list}>
@@ -198,7 +201,7 @@ function QueueTab() {
           className="queue-row" draggable data-dragged={dragged === i || undefined}
           data-over={over === i && dragged !== i ? (dragged! < i ? "below" : "above") : undefined}
           onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; setDragged(i); }}
-          onDragOver={(e) => { e.preventDefault(); if (over !== i) setOver(i); }} onDrop={drop} onDragEnd={drop}
+          onDragOver={(e) => { e.preventDefault(); if (over !== i) setOver(i); }} onDrop={drop} onDragEnd={letGo}
           onKeyDown={(e) => {
             const to = e.key === "ArrowUp" ? i - 1 : e.key === "ArrowDown" ? i + 1 : -1;
             if (e.altKey && to >= 0 && to < songs.length) { e.preventDefault(); void api.moveInQueue(i, to); }
@@ -221,7 +224,8 @@ function RelatedTab({ song }: { song: Song }) {
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let wanted = true;
-    setFound(null);
+    setFound(fromYouTube(song) ? null : []); // a file or an episode: nothing to ask YouTube about
+    if (!fromYouTube(song)) return;
     api.radio(song.id).then((s) => wanted && setFound(s.slice(0, 30)), (e) => wanted && setFound(String(e)));
     return () => { wanted = false; };
   }, [song.id, attempt]);
@@ -250,11 +254,15 @@ function PlayingFrom() {
   return <p className="playing-from"><small>Playing from</small><b>{source}</b></p>;
 }
 
-export function NowPlaying({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
+export function NowPlaying() {
+  const tab = useUi((u) => u.nowTab);
+  const setTab = (nowTab: Tab) => useUi.setState({ nowTab });
   const { song, status, error } = usePlayer();
   const variant = useSettings((s) => s.player_variant) ?? "classic";
   const tabs = useRef<HTMLDivElement>(null);
   const [line, setLine] = useState(0);
+  const still = useReducedMotion();
+  const open = useIsPresent(); // false while it slides away: what is under it already answers
   useLayoutEffect(() => {
     const on = tabs.current?.querySelector<HTMLElement>("[aria-selected=true]");
     if (on) setLine(on.offsetLeft + on.offsetWidth / 2 - 11);
@@ -263,7 +271,11 @@ export function NowPlaying({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void
   // a list of songs fades at its edge only while there is more to scroll to
   const edge = (e: UIEvent<HTMLElement>) => { e.currentTarget.dataset.scrolled = String((e.target as HTMLElement).scrollTop > 4); };
   return (
-    <section className="now-playing" aria-label="Now Playing" data-variant={variant}>
+    <motion.section
+      className="now-playing" aria-label="Now Playing" data-variant={variant} inert={!open}
+      initial={still ? false : { y: "100%" }} animate={{ y: 0 }} exit={still ? undefined : { y: "100%", transition: { duration: 0.3, ease: [0.4, 0, 0.7, 0.2] } }}
+      transition={{ duration: 0.46, ease: [0.22, 1, 0.36, 1] }}
+    >
       <Backdrop url={art(song.thumbnailUrl, 120)} />
       <div className="now-drag" data-tauri-drag-region />
       <IconButton icon={CaretDown} label="Close Now Playing (Esc)" className="now-close glass" onClick={() => useUi.setState({ nowPlaying: false })} />
@@ -291,6 +303,6 @@ export function NowPlaying({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void
           <Guard>{tab === "lyrics" ? <LyricsTab song={song} /> : tab === "queue" ? <QueueTab /> : <RelatedTab song={song} />}</Guard>
         </div>
       </div>
-    </section>
+    </motion.section>
   );
 }
