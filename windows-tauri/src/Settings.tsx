@@ -3,7 +3,7 @@ import { motion } from "motion/react";
 import { megabytes, useReadyUpdate } from "./UpdateBar";
 import { Switch } from "radix-ui";
 import { OutputMenu } from "./OutputPicker";
-import { Infinity as InfinityIcon, SpeakerHigh, SpeakerHifi, HardDrives, Gauge, Waveform, ClockCounterClockwise, FloppyDisk, DownloadSimple, CellTower, Moon, AppWindow, CaretRight, Code, Copy, Drop, FolderOpen, Info, LinkSimple, MusicNotes, MusicNotesPlus, Palette, ShieldCheck, Sliders, UserCircle, type Icon } from "@phosphor-icons/react";
+import { Infinity as InfinityIcon, SpeakerHigh, Airplay, HardDrives, Gauge, Waveform, ClockCounterClockwise, FloppyDisk, DownloadSimple, CellTower, Moon, AppWindow, CaretRight, Code, Copy, Drop, FolderOpen, Info, LinkSimple, MusicNotes, MusicNotesPlus, Palette, ShieldCheck, Sliders, UserCircle, type Icon } from "@phosphor-icons/react";
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ArrowsClockwise } from "@phosphor-icons/react";
@@ -109,7 +109,7 @@ export function Settings({ tab = "look" }: { tab?: SettingsTab }) {
             <Choice label="Now Playing layout" value={s.player_variant ?? "classic"} options={[["classic", "Classic"], ["immersive", "Immersive"], ["upnext", "Up Next"]]} set={(v) => setting("player_variant", v)} />
           </Row>
           <Row icon={UserCircle} title="Your name" detail={s.display_name ? `Home greets you as ${s.display_name}` : "For Home's greeting"}>
-            <Button onClick={() => void ask("Your name", "Name", s.display_name ?? "").then((n) => n !== null && setting("display_name", n))}>{s.display_name ? "Change" : "Add"}</Button>
+            <Button onClick={() => void ask("Your name", "Name", s.display_name ?? "", "Save", true).then((n) => n !== null && setting("display_name", n))}>{s.display_name ? "Change" : "Add"}</Button>
           </Row>
         </div>
       )}
@@ -130,7 +130,7 @@ export function Settings({ tab = "look" }: { tab?: SettingsTab }) {
           <Row icon={Gauge} title="Opus quality" detail="Lower uses less data">
             <Choice label="Opus quality" value={s.quality ?? "high"} options={[["low", "Low"], ["medium", "Medium"], ["high", "High"]]} set={(v) => setting("quality", v)} />
           </Row>
-          <Row icon={SpeakerHifi} title="Play on" detail={s.output_device || "Windows default"}>
+          <Row icon={Airplay} title="Play on" detail={s.output_device || "Windows default"}>
             <OutputMenu><button className="text-button">Change</button></OutputMenu>
           </Row>
           <Row icon={InfinityIcon} title="Endless play" detail="Keep adding songs when the queue runs out">

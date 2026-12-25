@@ -13,11 +13,19 @@ export const fromYouTube = (song: { id: string }) => !song.id.startsWith("local-
 /** Where what is playing was picked from ("Playing from …"). Kept across restarts, like the queue it belongs to. */
 const SOURCE_KEY = "mero.play-source";
 export const usePlaySource = create<{ source: string }>(() => ({ source: localStorage.getItem(SOURCE_KEY) ?? "Mero" }));
-/** Plays songs and remembers the name of where they came from. */
-export const playFrom = (source: string, songs: Song[], start = 0, shuffle?: boolean) => {
+const playingFrom = (source: string) => {
   localStorage.setItem(SOURCE_KEY, source);
   usePlaySource.setState({ source });
+};
+/** Plays songs and remembers the name of where they came from. */
+export const playFrom = (source: string, songs: Song[], start = 0, shuffle?: boolean) => {
+  playingFrom(source);
   return api.play(songs, start, shuffle);
+};
+/** A song picked on its own (a search result, a link), then music like it: the rest of a search is only more songs with that name. */
+export const playSimilar = (source: string, song: Song) => {
+  playingFrom(source);
+  return api.playSimilar(song);
 };
 
 /** "Artist · Album", the album left out when it only repeats the artist (a podcast episode's show). */
@@ -51,6 +59,8 @@ interface Ui {
   /** Pages stepped back from, so Forward can return to them; a new page clears it. */
   ahead: Route[];
   nowPlaying: boolean;
+  /** What Now Playing shows beside the song. */
+  nowTab: "lyrics" | "queue" | "related";
   searching: boolean;
   /** The side panels open (true) or folded to a rail; remembered between runs. */
   left: boolean;
@@ -58,7 +68,7 @@ interface Ui {
 }
 
 export const useUi = create<Ui>(() => ({
-  history: [{ page: "home" }], reload: 0, ahead: [], nowPlaying: false, searching: false,
+  history: [{ page: "home" }], reload: 0, ahead: [], nowPlaying: false, nowTab: "lyrics", searching: false,
   left: localStorage.getItem("panel_left") !== "false", right: localStorage.getItem("panel_right") !== "false",
 }));
 
@@ -74,8 +84,23 @@ export function go(to: Route) {
 /** Replaces the page without adding a step, for a page changing its own view (a Library tab). */
 export const swap = (to: Route) => useUi.setState((u) => ({ history: [...u.history.slice(0, -1), to] }));
 
-export const back = () => useUi.setState((u) => u.history.length > 1
-  ? { history: u.history.slice(0, -1), ahead: [...u.ahead, u.history.at(-1)!], nowPlaying: false } : {});
+/** Now Playing covers the page, so the first step back only takes it away. */
+export const back = () => useUi.setState((u) => u.nowPlaying ? { nowPlaying: false } : u.history.length > 1
+  ? { history: u.history.slice(0, -1), ahead: [...u.ahead, u.history.at(-1)!] } : {});
+
+/** A playlist that is gone: Back and Forward no longer lead to it. */
+export const forget = (id: string) => useUi.setState((u) => {
+  const there = (r: Route) => !(r.page === "collection" && "id" in r.source && r.source.id === id);
+  const history = u.history.filter(there);
+  return { history: history.length ? history : [{ page: "home" }], ahead: u.ahead.filter(there) };
+});
+
+/** Reads the page and the library again. */
+export function reloadPage() {
+  kept.clear();
+  void refreshLibrary();
+  useUi.setState((u) => ({ reload: u.reload + 1, nowPlaying: false }));
+}
 
 export const forward = () => useUi.setState((u) => u.ahead.length
   ? { history: [...u.history, u.ahead.at(-1)!], ahead: u.ahead.slice(0, -1), nowPlaying: false } : {});

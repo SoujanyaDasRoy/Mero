@@ -78,6 +78,25 @@ class SpectrumAnalyserTest {
     }
 
     @Test
+    fun `the player's bars wait for the sound to be heard, and stand still while it is paused`() {
+        var time = 5_000_000_000L
+        val a = SpectrumAnalyser { time }.apply { drawing = true; flush(sampleRate, channels, C.ENCODING_PCM_16BIT); setPlaying(true) }
+        // Half a second of nothing and then a tone, all handed over at once, as a phone filling its buffer does.
+        feed(a, 1_000.0, amplitude = 0.0, frames = sampleRate / 2)
+        feed(a, 1_000.0, amplitude = 0.9, frames = sampleRate / 2)
+        time += 400_000_000
+        assertEquals(0f, a.heardNow()[5], 1e-3f)
+        a.setPlaying(false)
+        time += 60_000_000_000
+        assertEquals("paused", 0f, a.heardNow()[5], 1e-3f)
+        a.setPlaying(true)
+        time += 50_000_000
+        assertEquals("not yet", 0f, a.heardNow()[5], 1e-3f)
+        time += 150_000_000
+        assertTrue("now it is heard", a.heardNow()[5] > 0.7f)
+    }
+
+    @Test
     fun `nothing is reported while not listening`() {
         val a = SpectrumAnalyser().apply { flush(sampleRate, channels, C.ENCODING_PCM_16BIT) }
         feed(a, 1_000.0, amplitude = 0.9)

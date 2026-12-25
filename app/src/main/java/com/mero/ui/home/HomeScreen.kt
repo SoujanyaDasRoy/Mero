@@ -92,11 +92,14 @@ fun HomeScreen(
     onMood: (com.mero.data.Mood) -> Unit = {},
     /** The user's own photo icon, when they have made one (Settings > App icon). */
     customLogo: androidx.compose.ui.graphics.ImageBitmap? = null,
-    /** Friends live, plus requests waiting: shown as a dot on the Friends button. */
+    /** Requests waiting for an answer: a number on the Friends button. Without any, a friend playing is a dot. */
     friendsBadge: Int = 0,
     onFriends: () -> Unit = {},
     /** Friends playing something right now: a row of their songs, so listening along is one tap from Home. */
     friendsListening: List<com.mero.data.friends.Friend> = emptyList(),
+    /** The friend being followed, or asked. */
+    following: com.mero.data.friends.Following? = null,
+    onListenAlong: (com.mero.data.friends.Friend) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -183,7 +186,10 @@ fun HomeScreen(
             // No settings gear here: the bottom bar already has one, and two
             // ways into the same screen in one viewport is just noise.
             IconButton(onClick = onFriends) {
-                androidx.compose.material3.BadgedBox(badge = { if (friendsBadge > 0) androidx.compose.material3.Badge { Text(friendsBadge.toString()) } }) {
+                androidx.compose.material3.BadgedBox(badge = {
+                    if (friendsBadge > 0) androidx.compose.material3.Badge { Text(friendsBadge.toString()) }
+                    else if (friendsListening.isNotEmpty()) androidx.compose.material3.Badge(containerColor = scheme.primary)
+                }) {
                     Icon(Icons.Rounded.Group, "Friends", tint = scheme.onSurfaceVariant)
                 }
             }
@@ -230,7 +236,7 @@ fun HomeScreen(
                 item(key = "moods") { Box(Modifier.reveal("home-moods", 0)) { MoodPills(onMood) } }
 
                 if (friendsListening.isNotEmpty()) {
-                    item(key = "friends-listening") { FriendsListening(friendsListening, onFriends) }
+                    item(key = "friends-listening") { FriendsListening(friendsListening, following, onFriends, onListenAlong) }
                 }
 
                 if (recentlyPlayed.isNotEmpty()) {
@@ -311,12 +317,17 @@ fun HomeScreen(
  * quantities being returned to, not things to browse, so the title matters
  * more than the artwork and the row can be half the height.
  */
-/** What friends are playing now. A tap opens Friends, where Listen along is. */
+/** What friends are playing now. The headphones start listening along; the rest of the card opens Friends. */
 @Composable
-private fun FriendsListening(friends: List<com.mero.data.friends.Friend>, onOpen: () -> Unit) {
+private fun FriendsListening(
+    friends: List<com.mero.data.friends.Friend>,
+    following: com.mero.data.friends.Following?,
+    onOpen: () -> Unit,
+    onListen: (com.mero.data.friends.Friend) -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     Column {
-        ShelfTitle("Friends listening", "Tap to listen along with them")
+        ShelfTitle("Friends listening")
         androidx.compose.foundation.lazy.LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -339,7 +350,13 @@ private fun FriendsListening(friends: List<com.mero.data.friends.Friend>, onOpen
                         Text(p.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(p.artist, fontSize = 12.sp, color = scheme.onSecondaryContainer.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Icon(Icons.Rounded.Headphones, "Listen along", Modifier.padding(end = 14.dp), tint = scheme.onSecondaryContainer)
+                    if (following?.host?.id == f.id) {
+                        Text(if (following.accepted) "Together" else "Asked", Modifier.padding(end = 14.dp), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSecondaryContainer)
+                    } else {
+                        androidx.compose.material3.FilledIconButton(onClick = { onListen(f) }, Modifier.padding(end = 10.dp)) {
+                            Icon(Icons.Rounded.Headphones, "Listen along with ${f.name}")
+                        }
+                    }
                 }
             }
         }
@@ -405,7 +422,7 @@ private fun MoodPills(onMood: (com.mero.data.Mood) -> Unit) {
             Text(
                 mood.label,
                 Modifier
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(androidx.compose.foundation.shape.CircleShape)
                     .background(scheme.surfaceContainerHigh)
                     .clickableScaled { onMood(mood) }
                     .padding(horizontal = 20.dp, vertical = 14.dp),

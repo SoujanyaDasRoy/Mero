@@ -10,7 +10,7 @@ import { Button, Card, Cover, Empty, Failed, IconButton, SongList, ask, attempt,
 import { copyPlaylistCard } from "./share-card";
 import { AddSongs, SmartPlaylistForm } from "./PlaylistDialogs";
 import { importSpotify, isSpotify } from "./SpotifyImport";
-import { type LibraryTab, failed, fromYouTube, go, playFrom, songs as count, swap, useLibrary, useLoad } from "./state";
+import { type LibraryTab, failed, forget, fromYouTube, go, playFrom, playSimilar, songs as count, swap, useLibrary, useLoad } from "./state";
 import { toast } from "sonner";
 
 const TABS: [LibraryTab, string][] = [["playlists", "Playlists"], ["all", "Songs"], ["liked", "Liked"], ["recent", "Recent"], ["most", "Most played"], ["downloads", "Downloads"], ["local", "On this PC"]];
@@ -51,7 +51,7 @@ export async function openPasted(text: string) {
     }
     const found = await api.openLink(text);
     if (!found) return toast.error("That isn't a YouTube or YouTube Music address.");
-    if (found.kind === "song") return void (await playFrom("Search", [found.song]));
+    if (found.kind === "song") return void (await playSimilar("Shared link", found.song));
     // A pasted playlist is kept, not just looked at: a new playlist of its own, named as it is on YouTube Music.
     const waiting = toast.loading("Reading the playlist…");
     try {
@@ -298,12 +298,15 @@ function CollectionMenu({ songs, own, smart, title }: { songs: Song[]; own?: Pla
   const others = useLibrary((l) => l.playlists).filter((p) => p.kind === "playlist" && p.id !== own?.id && !p.group);
   const [busy, setBusy] = useState(false);
   const downloadAll = async () => {
+    if (busy) return;
     setBusy(true);
+    const waiting = toast.loading(`Downloading ${count(songs.filter(fromYouTube).length)}…`);
     let done = 0, failure = "";
     for (const s of songs.filter(fromYouTube)) {
       try { await api.keep(s); done++; } catch (e) { failure = why(e); } // the rest still try
     }
     setBusy(false);
+    toast.dismiss(waiting);
     if (!done && failure) toast.error(failure);
     else toast(`Downloaded ${count(done)}`);
   };
@@ -349,12 +352,12 @@ function CollectionMenu({ songs, own, smart, title }: { songs: Song[]; own?: Pla
               </>
               : item(UsersThree, "Share as a group playlist", () => void attempt(api.groupMake(own.id).then((l) => navigator.clipboard.writeText(l)), "Group link copied. Friends who open it can add songs too."))}
             {item(PencilSimple, "Rename", () => void ask("Rename playlist", "Name", own.name).then((n) => { if (n) void attempt(api.renamePlaylist(own.id, n)); }))}
-            {item(PencilSimple, "Edit description", () => void ask("Description", "Description", own.description ?? "").then((d) => { if (d !== null) void attempt(api.describePlaylist(own.id, d)); }))}
+            {item(PencilSimple, "Edit description", () => void ask("Description", "Description", own.description ?? "", "Save", true).then((d) => { if (d !== null) void attempt(api.describePlaylist(own.id, d)); }))}
             {item(Image, "Choose a cover…", () => void attempt(api.chooseCover(own.id)))}
             {own.cover && item(Image, "Use the first song's cover", () => void attempt(api.clearCover(own.id)))}
-            {item(Trash, "Delete playlist", () => { if (confirm(`Delete ${own.name}? Its songs stay in your library.`)) void attempt(api.deletePlaylist(own.id).then(() => go({ page: "library" }))); }, true)}
+            {item(Trash, "Delete playlist", () => { if (confirm(`Delete ${own.name}? Its songs stay in your library.`)) void attempt(api.deletePlaylist(own.id).then(() => { forget(own.id); go({ page: "library" }); })); }, true)}
           </>}
-          {smart && item(Trash, "Delete smart playlist", () => void attempt(api.deleteSmartPlaylist(smart.id).then(() => go({ page: "library" }))), true)}
+          {smart && item(Trash, "Delete smart playlist", () => void attempt(api.deleteSmartPlaylist(smart.id).then(() => { forget(smart.id); go({ page: "library" }); })), true)}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

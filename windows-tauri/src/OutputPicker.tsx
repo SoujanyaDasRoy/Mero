@@ -1,6 +1,6 @@
 // Which speakers Mero plays through: whatever Windows uses, or one chosen by name.
 
-import { Check, SpeakerHifi } from "@phosphor-icons/react";
+import { Airplay, Check } from "@phosphor-icons/react";
 import { DropdownMenu } from "radix-ui";
 import { useState } from "react";
 import { api } from "./api";
@@ -35,7 +35,7 @@ export function OutputButton() {
   return (
     <OutputMenu>
       <button className="icon-button output-button" aria-label="Play on" title="Play on">
-        <SpeakerHifi size={20} />
+        <Airplay size={20} />
       </button>
     </OutputMenu>
   );

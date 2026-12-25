@@ -66,6 +66,7 @@ class MeroPlaybackService : MediaLibraryService() {
 
     private var recovery: PlaybackRecovery? = null
     private var resumeAfter: ResumeAfterInterruption? = null
+    private var playThroughCalls: PlayThroughCalls? = null
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onCreate() {
@@ -76,6 +77,10 @@ class MeroPlaybackService : MediaLibraryService() {
         search = container.searchRepository
         radio = container.radioRepository
 
+        val music = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(
@@ -101,13 +106,7 @@ class MeroPlaybackService : MediaLibraryService() {
                     .setPrioritizeTimeOverSizeThresholds(true)
                     .build(),
             )
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .build(),
-                /* handleAudioFocus = */ true,
-            )
+            .setAudioAttributes(music, /* handleAudioFocus = */ true)
             .setRenderersFactory(
                 // Mero's own audio stages live in here — see MeroRenderersFactory.
                 MeroRenderersFactory(
@@ -156,7 +155,12 @@ class MeroPlaybackService : MediaLibraryService() {
             /** The track last counted as played, so pausing and resuming it counts once. */
             private var counted: String? = null
 
+            override fun onPlaybackParametersChanged(parameters: androidx.media3.common.PlaybackParameters) {
+                container.audioEffects.spectrum.speed = parameters.speed
+            }
+
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                container.audioEffects.spectrum.setPlaying(isPlaying)
                 if (!isPlaying) {
                     events.onPaused(player.currentPosition)
                     saveResumePoint(player)
@@ -219,7 +223,8 @@ class MeroPlaybackService : MediaLibraryService() {
             }
         })
 
-        mediaSession = MediaLibrarySession.Builder(this, SkipIgnoresRepeatOne(player), LibraryCallback())
+        val calls = PlayThroughCalls(this, player, music).also { playThroughCalls = it }
+        mediaSession = MediaLibrarySession.Builder(this, SkipIgnoresRepeatOne(player, calls::beforePlay), LibraryCallback())
             // Without this the notification is not tappable: Media3 only makes
             // it open something if the session says what to open. Tapping it
             // did nothing at all.
@@ -252,6 +257,8 @@ class MeroPlaybackService : MediaLibraryService() {
         recovery = null
         resumeAfter?.release()
         resumeAfter = null
+        playThroughCalls?.release()
+        playThroughCalls = null
         mediaSession?.run {
             events.onPaused(player.currentPosition)
             events.close()
@@ -538,7 +545,18 @@ class MeroPlaybackService : MediaLibraryService() {
  * Repeat-one is restored immediately, so it still governs the thing it should:
  * what happens when the track ends on its own.
  */
-private class SkipIgnoresRepeatOne(player: Player) : ForwardingPlayer(player) {
+private class SkipIgnoresRepeatOne(player: Player, private val beforePlay: () -> Unit) : ForwardingPlayer(player) {
+
+    // Every play button (app, notification, headset, car) comes through here.
+    override fun play() {
+        beforePlay()
+        super.play()
+    }
+
+    override fun setPlayWhenReady(playWhenReady: Boolean) {
+        if (playWhenReady) beforePlay()
+        super.setPlayWhenReady(playWhenReady)
+    }
 
     private inline fun ignoringRepeatOne(block: () -> Unit) {
         val original = repeatMode

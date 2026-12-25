@@ -78,6 +78,8 @@ fun MiniPlayer(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onQueue: () -> Unit,
+    /** The full player is over it: its text stops sliding, since nobody can see it. */
+    covered: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -93,12 +95,12 @@ fun MiniPlayer(
             .pointerInput(Unit) {
                 var dx = 0f
                 var dy = 0f
+                var opened = false
                 detectDragGestures(
-                    onDragStart = { dx = 0f; dy = 0f },
+                    onDragStart = { dx = 0f; dy = 0f; opened = false },
                     onDragEnd = {
                         when {
-                            -dy > SWIPE_THRESHOLD_PX && kotlin.math.abs(dy) > kotlin.math.abs(dx) ->
-                                onExpand()
+                            opened -> Unit
                             dx < -SWIPE_THRESHOLD_PX -> onNext()
                             dx > SWIPE_THRESHOLD_PX -> onPrevious()
                         }
@@ -107,6 +109,11 @@ fun MiniPlayer(
                     change.consume()
                     dx += dragAmount.x
                     dy += dragAmount.y
+                    // up opens it while the finger is still moving, not once it lets go
+                    if (!opened && -dy > SWIPE_THRESHOLD_PX && kotlin.math.abs(dy) > kotlin.math.abs(dx)) {
+                        opened = true
+                        onExpand()
+                    }
                 }
             }
             .clickable(onClick = onExpand),
@@ -125,14 +132,14 @@ fun MiniPlayer(
             ) {
                 Text(
                     song.title,
-                    Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+                    Modifier.basicMarquee(iterations = if (covered) 0 else Int.MAX_VALUE),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                 )
                 Text(
                     song.artist,
-                    Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+                    Modifier.basicMarquee(iterations = if (covered) 0 else Int.MAX_VALUE),
                     fontSize = 12.sp,
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
@@ -142,18 +149,20 @@ fun MiniPlayer(
                 Icon(Icons.Rounded.SkipPrevious, "Previous", Modifier.size(24.dp))
             }
             IconButton(onClick = onPlayPause) {
-                if (buffering) {
-                    CircularProgressIndicator(
-                        Modifier.size(20.dp),
-                        color = scheme.primary,
-                        strokeWidth = 2.dp,
-                    )
-                } else {
-                    Icon(
-                        if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (playing) "Pause" else "Play",
-                        modifier = Modifier.size(26.dp),
-                    )
+                com.mero.ui.components.Morph(if (buffering) null else playing) { on ->
+                    if (on == null) {
+                        CircularProgressIndicator(
+                            Modifier.size(20.dp),
+                            color = scheme.primary,
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(
+                            if (on) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (on) "Pause" else "Play",
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
                 }
             }
             IconButton(onClick = onNext) {

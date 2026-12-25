@@ -265,7 +265,7 @@ private fun CollectionPage(
             item(key = "none") { Text("No songs match.", Modifier.padding(16.dp), color = scheme.onSurfaceVariant) }
         }
         items(songs, key = { it.id }) { song ->
-            SongRow(song = song, highlighted = song.id == nowPlayingId, onClick = { onSongClick(song) }, onMore = { onSongMore(song) })
+            SongRow(song = song, highlighted = song.id == nowPlayingId, onClick = { onSongClick(song) }, onMore = { onSongMore(song) }, modifier = Modifier.animateItem())
         }
     }
 }

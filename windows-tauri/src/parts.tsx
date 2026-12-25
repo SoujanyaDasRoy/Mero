@@ -3,12 +3,13 @@ import {
   Broadcast, User, ImageSquare, CaretLeft, CaretRight, Check, DotsThree, DownloadSimple, Heart, Link, ListPlus, MusicNotes, Play, Plus, Queue, SpinnerGap, ThumbsDown, Trash, type Icon,
 } from "@phosphor-icons/react";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { useReducedMotion } from "motion/react";
 import { ContextMenu, DropdownMenu } from "radix-ui";
 import { Component, type CSSProperties, type FormEvent, type ReactNode, createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { create } from "zustand";
 import { type Song, api, songLink, why } from "./api";
-import { go, art, clock, playFrom, songLine, useLibrary, usePlayer, useQueue } from "./state";
+import { go, art, clock, playFrom, playSimilar, songLine, useLibrary, usePlayer, useQueue } from "./state";
 import { copySongCard } from "./share-card";
 
 interface IconButtonProps {
@@ -69,12 +70,19 @@ export function Marquee({ text, className = "" }: { text: string; className?: st
     void document.fonts.ready.then(measure);
     return () => watch.disconnect();
   }, [text]);
-  useLayoutEffect(() => setRested(false), [text, width]);
+  const [lap, setLap] = useState(0); // bumped to slide again: the key below restarts the animation
+  useLayoutEffect(() => setRested(false), [text, width, lap]);
+  // a title that has stopped is cut off for good, so it slides again every 20 s, or when the pointer lands on it
+  useEffect(() => {
+    if (!rested || !width) return;
+    const again = setTimeout(() => setLap((n) => n + 1), 20_000);
+    return () => clearTimeout(again);
+  }, [rested, width]);
   const style = { "--run": `${-(width + 56)}px`, "--time": `${(width + 56) / 42 + 1.6}s` } as CSSProperties;
   // both copies ride one track, so they move as one and never overlap; the key restarts it for a new title
   return (
-    <span className={`marquee ${className}`} ref={box} title={text} data-run={(width > 0 && !rested) || undefined}>
-      <span className={width ? "track slides" : "track"} style={style} onAnimationEnd={() => setRested(true)} key={`${text}-${width > 0}`}>
+    <span className={`marquee ${className}`} ref={box} title={text} data-run={(width > 0 && !rested) || undefined} onMouseEnter={() => rested && setLap((n) => n + 1)}>
+      <span className={width ? "track slides" : "track"} style={style} onAnimationEnd={() => setRested(true)} key={`${text}-${width > 0}-${lap}`}>
         <span>{text}</span>
         {width > 0 && <span aria-hidden>{text}</span>}
       </span>
@@ -92,32 +100,108 @@ interface SliderProps {
   disabled?: boolean;
   valueText?: string;
   step?: number;
+  /** How far an arrow key goes, when `step` is too fine for one. */
+  keyStep?: number;
   vertical?: boolean;
+  /** The played part is drawn as a wave, which drifts while `moving`. For the song's own bar. */
+  wavy?: boolean;
+  moving?: boolean;
 }
 
 /** The scrubber for the song, the volume and the equalizer. It follows the hand while held and commits on release. */
-export function Slider({ label, value, max, min = 0, onCommit, onMove, disabled, valueText, step = 1, vertical }: SliderProps) {
+export function Slider({ label, value, max, min = 0, onCommit, onMove, disabled, valueText, step = 1, keyStep, vertical, wavy, moving }: SliderProps) {
   const [held, setHeld] = useState<number | null>(null);
   const move = (v: number | null) => { setHeld(v); onMove?.(v); };
   const commit = () => { if (held !== null) { onCommit(held); move(null); } };
   const at = held ?? value;
-  return (
+  const done = { "--done": `${(100 * (at - min)) / ((max || 1) - min)}%` } as CSSProperties;
+  const input = (
     <input
       type="range" className={`slider ${vertical ? "vertical" : ""}`} aria-label={label} aria-valuetext={valueText} min={min} max={max || 1} step={step} value={at} disabled={disabled}
-      style={{ "--done": `${(100 * (at - min)) / ((max || 1) - min)}%` } as CSSProperties}
-      onChange={(e) => move(e.currentTarget.valueAsNumber)} onPointerUp={commit} onKeyUp={commit} onBlur={commit}
+      style={wavy ? undefined : done}
+      onChange={(e) => move(e.currentTarget.valueAsNumber)} onPointerUp={commit}
+      onKeyDown={(e) => {
+        const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+        if (!keyStep || !by || e.ctrlKey || e.altKey) return;
+        e.preventDefault();
+        move(Math.min(max, Math.max(min, at + by * keyStep)));
+      }}
+      onKeyUp={commit} onBlur={commit}
     />
   );
+  // the bars sit under the (see-through) input, which still does all the work
+  return wavy
+    ? <span className="wavy">{input}<SongBars moving={!!moving} done={(at - min) / ((max || 1) - min)} /></span>
+    : input;
+}
+
+const BAR = 3, GAP = 3;
+
+/** The song's bar as bars that rise and fall with what is heard, each with its own pitch; `done` (0 to 1) of them wear the accent. */
+function SongBars({ moving, done }: { moving: boolean; done: number }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const played = useRef(done);
+  const paint = useRef(() => {});
+  const live = !useReducedMotion() && moving;
+  useEffect(() => {
+    const c = canvas.current!, g = c.getContext("2d")!, colours = getComputedStyle(c);
+    let heard: number[] = [], loudest: number[] = [], heights: number[] = [], waiting = false;
+    paint.current = () => {
+      const w = c.clientWidth, h = c.clientHeight, dpr = devicePixelRatio;
+      if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.clearRect(0, 0, w, h);
+      const n = Math.floor((w + GAP) / (BAR + GAP));
+      for (const [colour, from, to] of [[colours.color, 0, played.current * w], [colours.fill, played.current * w, w + BAR]] as const) {
+        g.fillStyle = colour;
+        g.beginPath();
+        for (let i = 0; i < n; i++) {
+          const x = i * (BAR + GAP), tall = BAR + (heights[i] ?? 0) * (h - BAR);
+          if (x + BAR / 2 >= from && x + BAR / 2 < to) g.roundRect(x, (h - tall) / 2, BAR, tall, BAR / 2);
+        }
+        g.fill();
+      }
+    };
+    const step = () => {
+      if (document.hidden) return;
+      if (live && !waiting) {
+        waiting = true;
+        void api.eqSpectrum().then((levels) => {
+          // against the loudest that pitch has been lately, so a quiet song and the treble move as much as a loud bass
+          loudest = levels.map((l, i) => Math.max(0.3, l, (loudest[i] ?? 0) * 0.998));
+          heard = levels.map((l, i) => (l / loudest[i]) ** 2.2);
+        }).catch(() => {}).finally(() => { waiting = false; });
+      }
+      const n = Math.floor((c.clientWidth + GAP) / (BAR + GAP));
+      let still = true;
+      heights = Array.from({ length: n }, (_, i) => {
+        // neighbours far apart in pitch, and not all as tall: a waveform, not a hill
+        const to = live && heard.length ? heard[(i * 13) % heard.length] * (0.55 + 0.45 * Math.abs(Math.sin(i * 2.4))) : 0;
+        const from = heights[i] ?? 0, next = from + (to - from) * (to > from ? 0.75 : 0.3);
+        if (Math.abs(next - to) > 0.01) still = false;
+        return next;
+      });
+      paint.current();
+      if (!live && still) clearInterval(timer);
+    };
+    const timer = setInterval(step, 33); // not every frame of the screen: it looks the same and costs half
+    step();
+    const resized = new ResizeObserver(() => paint.current());
+    resized.observe(c);
+    return () => { clearInterval(timer); resized.disconnect(); };
+  }, [live]);
+  useEffect(() => { played.current = done; paint.current(); }, [done]);
+  return <canvas ref={canvas} className="song-bars" aria-hidden />;
 }
 
 // --- asking for a name, without a window of its own ---
 
-interface Question { title: string; label: string; value: string; confirm: string; answer: (text: string | null) => void }
+interface Question { title: string; label: string; value: string; confirm: string; optional: boolean; answer: (text: string | null) => void }
 const useQuestion = create<{ q: Question | null }>(() => ({ q: null }));
 
-/** Asks for some words in a small dialog; null when the person cancels. */
-export const ask = (title: string, label: string, value = "", confirm = "Save") =>
-  new Promise<string | null>((answer) => useQuestion.setState({ q: { title, label, value, confirm, answer } }));
+/** Asks for some words in a small dialog; null when the person cancels. `optional` words may be left empty, which clears them. */
+export const ask = (title: string, label: string, value = "", confirm = "Save", optional = false) =>
+  new Promise<string | null>((answer) => useQuestion.setState({ q: { title, label, value, confirm, optional, answer } }));
 
 export function QuestionDialog() {
   const q = useQuestion((s) => s.q);
@@ -126,13 +210,13 @@ export function QuestionDialog() {
   useEffect(() => { if (q) { setText(q.value); dialog.current?.showModal(); } }, [q]);
   if (!q) return null;
   const done = (answer: string | null) => { dialog.current?.close(); useQuestion.setState({ q: null }); q.answer(answer); };
-  const submit = (e: FormEvent) => { e.preventDefault(); if (text.trim()) done(text.trim()); };
+  const submit = (e: FormEvent) => { e.preventDefault(); if (text.trim() || q.optional) done(text.trim()); };
   return (
     <dialog ref={dialog} onClose={() => useQuestion.getState().q && done(null)} aria-labelledby="question-title">
       <form onSubmit={submit}>
         <h2 id="question-title">{q.title}</h2>
         <label>{q.label}<input value={text} onChange={(e) => setText(e.currentTarget.value)} maxLength={80} autoFocus /></label>
-        <footer><button type="button" className="text-button" onClick={() => done(null)}>Cancel</button><button className="text-button primary" disabled={!text.trim()}>{q.confirm}</button></footer>
+        <footer><button type="button" className="text-button" onClick={() => done(null)}>Cancel</button><button className="text-button primary" disabled={!text.trim() && !q.optional}>{q.confirm}</button></footer>
       </form>
     </dialog>
   );
@@ -146,6 +230,19 @@ export async function attempt(work: Promise<unknown>, done?: string) {
   } catch (e) {
     toast.error(why(e));
   }
+}
+
+/** Downloads a song, saying so from the start: it can take a minute. */
+export async function keepSong(song: Song) {
+  const waiting = toast.loading(`Downloading ${song.title}…`);
+  await attempt(api.keep(song), `Downloaded ${song.title}`);
+  toast.dismiss(waiting);
+}
+
+function playNext(song: Song) {
+  const now = usePlayer.getState().song;
+  if (now?.id === song.id) return void toast(`${song.title} is already playing`);
+  void attempt(api.playNext(song), now ? `${song.title} plays next` : undefined);
 }
 
 export async function newPlaylistWith(songs: Song[], name = "") {
@@ -163,8 +260,8 @@ export async function goToArtist(name: string) {
   }
 }
 
-/** This song, then more like it. */
-export const startRadio = (song: Song) => attempt(api.radio(song.id).then((more) => playFrom("Radio", [song, ...more.filter((s) => s.id !== song.id)])), `Radio from ${song.title}`);
+/** This song, then more like it, ranked for this listener. */
+export const startRadio = (song: Song) => attempt(playSimilar("Radio", song), `Radio from ${song.title}`);
 
 // --- the song menu: the same everywhere, from the ⋯ button or a right-click ---
 
@@ -231,7 +328,7 @@ function MenuItems({ song, remove, of: M }: MenuProps & { of: Parts }) {
   return (
     <M.Portal>
       <M.Content className="menu" collisionPadding={8} {...("sideOffset" in M.Content ? {} : {})}>
-        {item(Queue, "Play next", () => void attempt(api.playNext(song)))}
+        {item(Queue, "Play next", () => playNext(song))}
         {item(ListPlus, "Add to queue", () => void attempt(api.addToQueue([song]), "Added to the queue"))}
         <M.Sub>
           <M.SubTrigger className="menu-item"><Plus size={16} />Add to playlist<CaretRight size={14} className="end" /></M.SubTrigger>
@@ -242,7 +339,7 @@ function MenuItems({ song, remove, of: M }: MenuProps & { of: Parts }) {
           </M.Portal>
         </M.Sub>
         {item(Heart, a.liked ? "Remove from Liked songs" : "Like", () => void attempt(api.toggleLike(song)))}
-        {!a.local && item(a.kept ? Check : DownloadSimple, a.kept ? "Remove download" : "Download", () => void attempt(a.kept ? api.letGo(song.id) : api.keep(song), a.kept ? undefined : `Downloaded ${song.title}`))}
+        {!a.local && item(a.kept ? Check : DownloadSimple, a.kept ? "Remove download" : "Download", () => void (a.kept ? attempt(api.letGo(song.id), "Download removed") : keepSong(song)))}
         {!a.elsewhere && <>
           {song.artist && item(User, "Go to artist", () => void goToArtist(song.artist))}
           {item(Broadcast, "Start radio", () => void startRadio(song))}
@@ -331,13 +428,13 @@ export function More({ more, hasMore, busy }: { more: () => void; hasMore: boole
   return hasMore ? <div className="more" ref={mark}>{busy && <><SpinnerGap size={18} className="spin" /> Loading more…</>}</div> : null;
 }
 
-export function SongList({ songs, numbered, remove, opened, notes, from = "Mero" }: { songs: Song[]; numbered?: boolean; from?: string; remove?: (s: Song) => MenuProps["remove"]; opened?: (s: Song) => void; notes?: Record<string, string> }) {
+export function SongList({ songs, numbered, remove, opened, notes, similar, from = "Mero" }: { songs: Song[]; numbered?: boolean; /** Each song plays with music like it, not with the rest of this list. */ similar?: boolean; from?: string; remove?: (s: Song) => MenuProps["remove"]; opened?: (s: Song) => void; notes?: Record<string, string> }) {
   const root = useContext(ScrollRoot);
   const list = useRef<HTMLDivElement>(null);
   const [offset, setOffset] = useState(0);
   useLayoutEffect(() => setOffset(list.current && root ? list.current.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop : 0), [root, songs.length]);
   const rows = useVirtualizer({ count: songs.length, getScrollElement: () => root, estimateSize: () => 60, overscan: 8, scrollMargin: offset, enabled: songs.length > 80 && !!root });
-  const row = (i: number) => <SongRow song={songs[i]} note={notes?.[songs[i].id]} number={numbered ? i + 1 : undefined} remove={remove?.(songs[i])} onPlay={() => { opened?.(songs[i]); void attempt(playFrom(from, songs, i)); }} />;
+  const row = (i: number) => <SongRow song={songs[i]} note={notes?.[songs[i].id]} number={numbered ? i + 1 : undefined} remove={remove?.(songs[i])} onPlay={() => { opened?.(songs[i]); void attempt(similar ? playSimilar(from, songs[i]) : playFrom(from, songs, i)); }} />;
   if (songs.length <= 80 || !root) return <div className="song-list" ref={list}>{songs.map((s, i) => <div key={`${s.id}-${i}`}>{row(i)}</div>)}</div>;
   return (
     <div className="song-list" ref={list} style={{ height: rows.getTotalSize(), position: "relative" }}>

@@ -1,11 +1,11 @@
 // The parts that are always there: the top bar (which is also the window's title bar) and the player bar. The side panels are in Panels.tsx.
 import {
-  ArrowClockwise, CaretDown, Headphones, Plus, CaretLeft, CaretRight, CaretUp, Minus, Pause, Play, Queue, Repeat, RepeatOnce, Shuffle, ShareNetwork, SkipBack, SkipForward, SpeakerHigh, SpeakerSlash,
+  ArrowClockwise, CaretDown, GearSix, Headphones, Plus, CaretLeft, CaretRight, CaretUp, CopySimple, Minus, Pause, Play, Queue, Repeat, RepeatOnce, Shuffle, ShareNetwork, SkipBack, SkipForward, SpeakerHigh, SpeakerSlash,
   SpinnerGap, Square, X,
 } from "@phosphor-icons/react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { type Song, api, songLink } from "./api";
 import tile from "./assets/mero_tile.png";
 import { DropdownMenu } from "radix-ui";
@@ -33,10 +33,17 @@ function SidebarGlyph({ on, className }: { on: boolean; className?: string }) {
 
 export function WindowButtons() {
   const w = getCurrentWindow();
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    const look = () => void w.isMaximized().then(setFull);
+    look();
+    const told = w.onResized(look);
+    return () => void told.then((off) => off());
+  }, []);
   return (
     <div className="window-buttons">
       <button aria-label="Minimise" onClick={() => void w.minimize()}><Minus size={14} /></button>
-      <button aria-label="Maximise" onClick={() => void w.toggleMaximize()}><Square size={12} /></button>
+      <button aria-label={full ? "Restore" : "Maximise"} onClick={() => void w.toggleMaximize()}>{full ? <CopySimple size={13} /> : <Square size={12} />}</button>
       <button aria-label="Close" className="close" onClick={() => void w.close()}><X size={14} /></button>
     </div>
   );
@@ -54,18 +61,19 @@ async function shareSong(song: Song | null) {
  * icons in soft pills. The panel buttons never move or vanish, folded or open.
  */
 export function TopBar() {
-  const { left, right, history, ahead } = useUi();
+  const { left, right, history, ahead, nowPlaying } = useUi();
   const song = usePlayer((p) => p.song);
+  const covered = nowPlaying && song !== null; // the side panels are out of sight, so their buttons wait
   return (
     <header className="top-bar" data-tauri-drag-region>
       <div className="tb-side" data-tauri-drag-region>
         <img className="brand-tile" src={tile} alt="Mero" draggable={false} data-tauri-drag-region />
         <div className="tb-pill">
-          <button className="tb-icon" aria-pressed={left} aria-label={left ? "Fold the left panel" : "Open the left panel"} title={left ? "Fold the left panel" : "Open the left panel"} onClick={toggleLeft}>
+          <button className="tb-icon" disabled={covered} aria-pressed={left} aria-label={left ? "Fold the left panel" : "Open the left panel"} title={left ? "Fold the left panel" : "Open the left panel"} onClick={toggleLeft}>
             <SidebarGlyph on={left} />
           </button>
           <DropdownMenu.Root>
-            <DropdownMenu.Trigger className="tb-chevron" aria-label="Panels"><CaretDown size={12} weight="bold" /></DropdownMenu.Trigger>
+            <DropdownMenu.Trigger disabled={covered} className="tb-chevron" aria-label="Panels"><CaretDown size={12} weight="bold" /></DropdownMenu.Trigger>
             <DropdownMenu.Portal>
               <DropdownMenu.Content className="menu" align="start" sideOffset={8}>
                 <DropdownMenu.Item className="menu-item" onSelect={toggleLeft}>{left ? "Fold the left panel" : "Open the left panel"}</DropdownMenu.Item>
@@ -75,16 +83,19 @@ export function TopBar() {
           </DropdownMenu.Root>
         </div>
         <div className="tb-pill">
-          <button className="tb-icon" aria-label="Back (Alt Left)" title="Back (Alt Left)" onClick={back} disabled={history.length < 2}><CaretLeft size={19} weight="bold" /></button>
+          <button className="tb-icon" aria-label="Back (Alt Left)" title="Back (Alt Left)" onClick={back} disabled={history.length < 2 && !covered}><CaretLeft size={19} weight="bold" /></button>
           <button className="tb-icon" aria-label="Forward (Alt Right)" title="Forward (Alt Right)" onClick={forward} disabled={!ahead.length}><CaretRight size={19} weight="bold" /></button>
         </div>
       </div>
       <SearchBox />
       <div className="tb-side end" data-tauri-drag-region>
         <div className="tb-pill">
+          <button className="tb-icon" aria-label="Settings" title="Settings" onClick={() => go({ page: "settings" })}><GearSix size={21} /></button>
+        </div>
+        <div className="tb-pill">
           <button className="tb-icon tb-extra" aria-label="Share the playing song" title="Copy a link to the playing song" onClick={() => void shareSong(song)}><ShareNetwork size={21} /></button>
           <button className="tb-icon tb-extra" aria-label="New playlist" title="New playlist" onClick={() => void newPlaylistWith([])}><Plus size={22} /></button>
-          <button className="tb-icon" aria-pressed={right} aria-label={right ? "Hide the Now panel" : "Show the Now panel"} title={right ? "Hide the Now panel" : "Show the Now panel"} onClick={toggleRight}>
+          <button className="tb-icon" disabled={covered} aria-pressed={right} aria-label={right ? "Hide the Now panel" : "Show the Now panel"} title={right ? "Hide the Now panel" : "Show the Now panel"} onClick={toggleRight}>
             <SidebarGlyph on={right} className="mirror" />
           </button>
         </div>
@@ -95,7 +106,7 @@ export function TopBar() {
 
 /** Previous, play and next, with shuffle and repeat around them. The same on the bar and in Now Playing. */
 export function Transport({ large }: { large?: boolean }) {
-  const { status, shuffle, repeat } = usePlayer();
+  const { status, shuffle, repeat, song } = usePlayer();
   const playing = status === "playing";
   const still = useReducedMotion();
   const after = { off: "all", all: "one", one: "off" } as const;
@@ -104,8 +115,8 @@ export function Transport({ large }: { large?: boolean }) {
   return (
     <div className={`transport ${large ? "large" : ""}`}>
       <IconButton icon={Shuffle} size={large ? 20 : 18} label={shuffle ? "Shuffle is on" : "Shuffle is off"} on={shuffle} onClick={() => void api.setShuffle(!shuffle)} />
-      <IconButton icon={SkipBack} label="Previous (Ctrl+←)" filled size={24} className="strong" onClick={() => void api.previous()} />
-      <button className="play" aria-label={playing ? "Pause" : "Play"} title={`${playing ? "Pause" : "Play"} (Space)`} onClick={() => void api.toggle()}>
+      <IconButton icon={SkipBack} label="Previous (Ctrl+←)" filled size={24} className="strong" disabled={!song} onClick={() => void api.previous()} />
+      <button className="play" disabled={!song} aria-label={playing ? "Pause" : "Play"} title={`${playing ? "Pause" : "Play"} (Space)`} onClick={() => void api.toggle()}>
         {/* the glyph turns into the next one instead of being swapped */}
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.span key={Main === Pause ? "pause" : Main === Play ? "play" : "wait"} className="play-glyph"
@@ -114,7 +125,7 @@ export function Transport({ large }: { large?: boolean }) {
           </motion.span>
         </AnimatePresence>
       </button>
-      <IconButton icon={SkipForward} label="Next (Ctrl+→)" filled size={24} className="strong" onClick={() => void api.next()} />
+      <IconButton icon={SkipForward} label="Next (Ctrl+→)" filled size={24} className="strong" disabled={!song} onClick={() => void api.next()} />
       <IconButton icon={repeat === "one" ? RepeatOnce : Repeat} size={large ? 20 : 18} label={repeatLabel} on={repeat !== "off"} onClick={() => void api.setRepeat(after[repeat])} />
     </div>
   );
@@ -123,13 +134,18 @@ export function Transport({ large }: { large?: boolean }) {
 export function Timeline({ stacked }: { stacked?: boolean }) {
   const { durationMs, status } = usePlayer();
   // once a second is plenty for a thin bar and its clock; Now Playing, which follows lyrics, wants it quicker
-  const position = usePosition(useUi((u) => u.nowPlaying) ? 500 : 1000);
+  const nowPlaying = useUi((u) => u.nowPlaying);
+  const position = usePosition(nowPlaying ? 500 : 1000);
   const [held, setHeld] = useState<number | null>(null);
   const still = status !== "playing" && status !== "paused";
+  const seek = (ms: number) => {
+    usePlayer.setState({ positionMs: ms, atMs: Date.now() }); // at once: the bar would show the old place until the player answers
+    void api.seek(ms);
+  };
   return (
     <div className={`timeline ${stacked ? "stacked" : ""}`}>
       <span>{clock(held ?? position)}</span>
-      <Slider label="Position in the song" value={position} max={durationMs} disabled={still} onMove={setHeld} onCommit={(v) => void api.seek(v)} valueText={`${clock(held ?? position)} of ${clock(durationMs)}`} />
+      <Slider wavy keyStep={5000} moving={status === "playing" && nowPlaying === !!stacked} label="Position in the song" value={position} max={durationMs} disabled={still} onMove={setHeld} onCommit={seek} valueText={`${clock(held ?? position)} of ${clock(durationMs)}`} />
       <span>{durationMs > 0 ? clock(durationMs) : ""}</span>
     </div>
   );
@@ -137,7 +153,13 @@ export function Timeline({ stacked }: { stacked?: boolean }) {
 
 function Volume() {
   const volume = usePlayer((p) => p.volume);
-  const before = useRef(1); // what to come back to from mute
+  const before = useRef(0.5); // what to come back to from mute
+  const dragging = useRef(false);
+  const drag = (v: number | null) => {
+    if (!dragging.current && v !== null && volume > 0) before.current = volume; // where the drag began, should it end at zero
+    dragging.current = v !== null;
+    if (v !== null) void api.setVolume(v / 100);
+  };
   const toggle = () => {
     if (volume > 0) before.current = volume;
     void api.setVolume(volume > 0 ? 0 : before.current);
@@ -145,7 +167,7 @@ function Volume() {
   return (
     <div className="volume">
       <IconButton icon={volume === 0 ? SpeakerSlash : SpeakerHigh} label={volume === 0 ? "Unmute" : "Mute"} onClick={toggle} />
-      <Slider label="Volume" value={volume * 100} max={100} onMove={(v) => v !== null && void api.setVolume(v / 100)} onCommit={(v) => void api.setVolume(v / 100)} valueText={`${Math.round(volume * 100)}%`} />
+      <Slider label="Volume" value={volume * 100} max={100} onMove={drag} onCommit={(v) => void api.setVolume(v / 100)} valueText={`${Math.round(volume * 100)}%`} />
     </div>
   );
 }
@@ -157,12 +179,12 @@ function AlongPill() {
   return <button className="along-pill" onClick={() => go({ page: "friends" })} title="Listening along"><Headphones size={14} weight="fill" />{f.name}</button>;
 }
 
-export function PlayerBar({ showQueue }: { showQueue: () => void }) {
+export function PlayerBar({ inert }: { inert: boolean }) {
   const { song, status, error } = usePlayer();
   const expand = () => useUi.setState({ nowPlaying: true });
   const line = status === "failed" ? error : status === "loading" ? "Loading…" : song?.artist;
   return (
-    <section className="player-bar" aria-label="Player">
+    <section className="player-bar" aria-label="Player" inert={inert}>
       <div className="bar-song">
         <button onClick={expand} disabled={!song} title={song ? "Open Now Playing" : undefined} aria-label="Open Now Playing">
           <Cover url={song?.thumbnailUrl} size={64} />
@@ -183,7 +205,7 @@ export function PlayerBar({ showQueue }: { showQueue: () => void }) {
         <Timeline />
       </div>
       <div className="bar-right">
-        <IconButton icon={Queue} label="Up next" onClick={showQueue} disabled={!song} />
+        <IconButton icon={Queue} label="Up next" onClick={() => useUi.setState({ nowPlaying: true, nowTab: "queue" })} disabled={!song} />
         <SleepButton />
         <OutputButton />
         <Volume />

@@ -5,8 +5,6 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -77,6 +75,8 @@ fun SongMenuSheet(
     onGoToArtist: () -> Unit,
     onShare: () -> Unit,
     onClose: () -> Unit,
+    /** The caller holds it so that Back can play the exit too: set its target to false. */
+    shown: MutableTransitionState<Boolean>,
     /** Set only when the menu was opened from inside a playlist; adds a row that takes the song out of it. */
     onRemoveFromPlaylist: (() -> Unit)? = null,
     /** Set only for a song Mero chose (autoplay, a mix): "Not interested" (spec v2). A song the person picked is theirs. */
@@ -87,7 +87,6 @@ fun SongMenuSheet(
 
     // The sheet slides up over a scrim that fades in, and goes the same way back: `close` plays the exit, and only
     // then tells the caller, which is what takes the sheet off the screen.
-    val shown = remember { MutableTransitionState(false).apply { targetState = true } }
     val close = { shown.targetState = false }
     LaunchedEffect(shown.currentState, shown.targetState) { if (!shown.currentState && !shown.targetState) onClose() }
 
@@ -109,8 +108,8 @@ fun SongMenuSheet(
     }
     AnimatedVisibility(
         shown,
-        enter = slideInVertically(tween(260)) { it },
-        exit = slideOutVertically(tween(200)) { it },
+        enter = Motion.SheetIn,
+        exit = Motion.SheetOut,
     ) {
     Column(
         Modifier
@@ -166,7 +165,7 @@ fun SongMenuSheet(
 
         MenuRow(Icons.Rounded.PlaylistPlay, "Play next") { close(); onPlayNext() }
         MenuRow(Icons.Rounded.LibraryAdd, "Add to queue") { close(); onAddToQueue() }
-        MenuRow(Icons.Rounded.PlaylistAdd, "Add to playlist") { onAddToPlaylist() }
+        MenuRow(Icons.Rounded.PlaylistAdd, "Add to playlist") { close(); onAddToPlaylist() }
         onRemoveFromPlaylist?.let { remove ->
             MenuRow(Icons.Rounded.RemoveCircleOutline, "Remove from this playlist") { close(); remove() }
         }
