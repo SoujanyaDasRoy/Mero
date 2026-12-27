@@ -25,6 +25,16 @@ class PlaybackRecoveryTest {
         assertEquals(Recovery.Skip, recoveryFor(4, online = true, hasOtherTrack = true))
     }
 
+    /** It starts each time, plays to the bad spot and dies there again: that is not getting anywhere. */
+    @Test
+    fun `failing at the same spot keeps counting, and getting further starts over`() {
+        val first = failedAgain(null, atMs = 21_443)
+        assertEquals(Failed(1, 21_443), first)
+        assertEquals(Failed(2, 21_500), failedAgain(first, atMs = 21_500))
+        assertEquals(Failed(3, 21_443), failedAgain(Failed(2, 21_500), atMs = 21_443))
+        assertEquals(Failed(1, 95_000), failedAgain(first, atMs = 95_000))
+    }
+
     @Test
     fun `with nothing to skip to, give up and let the play button retry`() {
         assertEquals(Recovery.GiveUp, recoveryFor(4, online = true, hasOtherTrack = false))

@@ -170,7 +170,7 @@ class HomeRepository {
 
         val byArtist = artists.map { name ->
             async {
-                YouTube.search(name, YouTube.SearchFilter.FILTER_SONG).getOrNull()
+                askYouTube { YouTube.search(name, YouTube.SearchFilter.FILTER_SONG) }.getOrNull()
                     ?.items
                     ?.filterIsInstance<SongItem>()
                     ?.filter { it.id.isNotBlank() }
@@ -204,7 +204,7 @@ class HomeRepository {
             seedBatch
                 .map { seed ->
                     async {
-                        val songs = YouTube.search(seed, YouTube.SearchFilter.FILTER_SONG)
+                        val songs = askYouTube { YouTube.search(seed, YouTube.SearchFilter.FILTER_SONG) }
                             .getOrNull()
                             ?.items
                             ?.filterIsInstance<SongItem>()

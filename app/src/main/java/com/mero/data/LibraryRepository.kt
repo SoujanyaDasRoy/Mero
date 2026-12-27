@@ -96,6 +96,8 @@ class LibraryRepository(
 
     suspend fun clearDownloadedMarkers() = dao.clearDownloadedMarkers()
 
+    suspend fun downloadedIds(): Set<String> = dao.downloadedIds().toSet()
+
     suspend fun onPlayed(song: Song) {
         ensure(song)
         dao.markPlayed(song.id, System.currentTimeMillis())

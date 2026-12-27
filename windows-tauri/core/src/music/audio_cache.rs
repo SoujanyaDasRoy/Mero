@@ -2,11 +2,13 @@
 //! A song is whole or absent: the source writes it under another name and renames it when complete.
 
 use std::{
-    io::Read,fs, io, path::{Path, PathBuf}, time::SystemTime};
+    fs, io::{self, Read}, path::{Path, PathBuf}, sync::Arc, time::{Duration, SystemTime},
+};
 
 use tokio::sync::Mutex;
 
-use super::fetch::{AudioSource, FetchError, Want};
+use super::fetch::{AudioSource, FetchError, Want, part_of};
+use crate::playback::growing::{HEAD_START, Progress};
 
 pub struct AudioCache<S> {
     source: S,
@@ -16,7 +18,33 @@ pub struct AudioCache<S> {
     max_bytes: u64,
     /// One fetch at a time. Whoever wants another song stops the one under way by dropping it.
     fetching: Mutex<()>,
+    /// The same for downloads, on their own, so that a song someone wants to hear never waits for one.
+    keeping: Mutex<()>,
+    /// Which song that is, and how far it has come.
+    under_way: UnderWay,
     wanted: std::sync::Mutex<(Want, Want)>,
+}
+
+type UnderWay = std::sync::Mutex<Option<(String, Arc<Progress>)>>;
+
+/// Says how the fetch under way ended, also when it is simply dropped.
+struct Fetching<'a>(&'a UnderWay, Arc<Progress>);
+
+impl<'a> Fetching<'a> {
+    fn start(under_way: &'a UnderWay, id: &str) -> Self {
+        let progress = Arc::new(Progress::default());
+        *under_way.lock().unwrap_or_else(|e| e.into_inner()) = Some((id.to_owned(), progress.clone()));
+        Self(under_way, progress)
+    }
+}
+
+impl Drop for Fetching<'_> {
+    fn drop(&mut self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        if !self.1.is_done() {
+            self.1.fail();
+        }
+    }
 }
 
 fn exists(path: PathBuf) -> Option<PathBuf> {
@@ -25,7 +53,7 @@ fn exists(path: PathBuf) -> Option<PathBuf> {
 
 impl<S: AudioSource> AudioCache<S> {
     pub fn new(source: S, folder: PathBuf, kept: PathBuf, max_bytes: u64) -> Self {
-        Self { source, folder, kept, max_bytes, fetching: Mutex::new(()), wanted: Default::default() }
+        Self { source, folder, kept, max_bytes, fetching: Mutex::new(()), keeping: Mutex::new(()), under_way: Default::default(), wanted: Default::default() }
     }
 
     /// Which file to take from now on, for listening and for downloads. Songs already here are used as they are.
@@ -71,9 +99,29 @@ impl<S: AudioSource> AudioCache<S> {
         }
         let to = self.path(video_id);
         fs::create_dir_all(&self.folder).map_err(disk)?;
-        self.source.fetch(video_id, &to, self.wanted().0).await?;
+        let fetching = Fetching::start(&self.under_way, video_id);
+        self.source.fetch(video_id, &to, self.wanted().0, &fetching.1).await?;
+        fetching.1.finish();
+        drop(fetching);
         self.trim(&to);
         Ok(to)
+    }
+
+    /// A song that `get` is fetching, once enough of it is here to start playing: what there is so far, and how it is coming along.
+    /// Waits for ever when it is not being fetched, so ask alongside `get`.
+    pub async fn arriving(&self, video_id: &str) -> (PathBuf, Arc<Progress>) {
+        loop {
+            let here = self.under_way.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|(id, p)| id == video_id && p.written() >= HEAD_START).map(|(_, p)| p.clone());
+            if let Some(progress) = here {
+                return (part_of(&self.path(video_id)), progress);
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    /// Where `video_id` will be when it is whole.
+    pub fn will_be(&self, video_id: &str) -> PathBuf {
+        self.path(video_id)
     }
 
     /// Keeps the song for playing offline: fetched if needed, then copied out of the cache.
@@ -88,10 +136,12 @@ impl<S: AudioSource> AudioCache<S> {
         // what was heard is copied; fetched afresh when it isn't here, or downloads want a different file
         match self.find(video_id).filter(|_| stream == download) {
             Some(from) => fs::copy(from, &part).map(drop).map_err(disk)?,
-            None if stream == download => fs::copy(self.get(video_id).await?, &part).map(drop).map_err(disk)?,
             None => {
-                let _one = self.fetching.lock().await;
-                self.source.fetch(video_id, &part, download).await?;
+                let _one = self.keeping.lock().await;
+                if self.is_kept(video_id) {
+                    return Ok(()); // the download we waited for was of this very song
+                }
+                self.source.fetch(video_id, &part, download, &Progress::default()).await?;
             }
         }
         fs::rename(&part, &to).map_err(disk)
@@ -124,8 +174,9 @@ impl<S: AudioSource> AudioCache<S> {
     /// Empties the cache, sparing the song that is playing. Downloads stay.
     pub fn clear_streaming(&self, playing: Option<&str>) {
         let spare = playing.map(|id| self.path(id));
+        let coming = self.under_way.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|(id, _)| part_of(&self.path(id)));
         for file in fs::read_dir(&self.folder).into_iter().flatten().flatten() {
-            if Some(file.path()) != spare {
+            if ![&spare, &coming].contains(&&Some(file.path())) {
                 let _ = fs::remove_file(file.path()); // one in use stays; it goes another time
             }
         }
@@ -188,11 +239,51 @@ mod tests {
     }
 
     impl AudioSource for Fake {
-        async fn fetch(&self, _: &str, dest: &Path, _: Want) -> Result<(), FetchError> {
+        async fn fetch(&self, _: &str, dest: &Path, _: Want, _: &Progress) -> Result<(), FetchError> {
             self.fetches.fetch_add(1, SeqCst);
             tokio::time::sleep(Duration::from_millis(20)).await;
             if self.fails { Err(FetchError::Network) } else { fs::write(dest, vec![0; self.bytes]).map_err(disk) }
         }
+    }
+
+    /// Gives a song in two halves, the second only when told to go on.
+    struct Halves(Arc<tokio::sync::Notify>);
+
+    impl AudioSource for Halves {
+        async fn fetch(&self, _: &str, dest: &Path, _: Want, progress: &Progress) -> Result<(), FetchError> {
+            let half = vec![7; HEAD_START as usize];
+            progress.set_total(2 * HEAD_START);
+            fs::write(part_of(dest), &half).unwrap();
+            progress.wrote(HEAD_START);
+            self.0.notified().await;
+            fs::write(dest, [half.clone(), half].concat()).map_err(disk)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_song_can_be_read_while_the_rest_of_it_comes() {
+        let dir = tempfile::tempdir().unwrap();
+        let go_on = Arc::new(tokio::sync::Notify::new());
+        let c = AudioCache::new(Halves(go_on.clone()), dir.path().join("cache"), dir.path().join("kept"), 1 << 30);
+        let mut whole = std::pin::pin!(c.get("abc"));
+        let (part, progress) = tokio::select! { _ = &mut whole => panic!("it is not whole yet"), early = c.arriving("abc") => early };
+        assert_eq!(fs::metadata(part).unwrap().len(), HEAD_START);
+        assert!(!progress.is_done() && c.find("abc").is_none());
+        go_on.notify_one();
+        whole.await.unwrap();
+        assert!(progress.is_done() && !progress.has_failed());
+    }
+
+    #[tokio::test]
+    async fn whoever_reads_a_song_is_told_when_its_fetch_is_given_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = AudioCache::new(Halves(Default::default()), dir.path().join("cache"), dir.path().join("kept"), 1 << 30);
+        let progress = {
+            let mut whole = std::pin::pin!(c.get("abc"));
+            tokio::select! { _ = &mut whole => panic!("it is not whole yet"), (_, p) = c.arriving("abc") => p }
+        };
+        assert!(progress.has_failed());
+        assert!(tokio::time::timeout(Duration::from_millis(100), c.arriving("abc")).await.is_err(), "nothing is arriving now");
     }
 
     fn cache(dir: &TempDir, bytes: usize, max: u64) -> AudioCache<Fake> {
@@ -215,11 +306,27 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let c = cache(&dir, 100, 1 << 30);
         c.keep("abc").await.unwrap();
-        fs::remove_dir_all(dir.path().join("cache")).unwrap(); // the cache is only a cache
+        assert!(!dir.path().join("cache").exists(), "a download needs no second copy");
         assert!(c.get("abc").await.unwrap().starts_with(dir.path().join("kept")));
         assert_eq!(c.source.fetches.load(SeqCst), 1);
         c.let_go("abc");
         assert!(!c.is_kept("abc"));
+    }
+
+    #[tokio::test]
+    async fn a_song_asked_for_does_not_wait_for_a_download() {
+        let dir = tempfile::tempdir().unwrap();
+        let go_on = Arc::new(tokio::sync::Notify::new());
+        let c = AudioCache::new(Halves(go_on.clone()), dir.path().join("cache"), dir.path().join("kept"), 1 << 30);
+        let mut download = std::pin::pin!(c.keep("long"));
+        assert!(tokio::time::timeout(Duration::from_millis(50), &mut download).await.is_err(), "it is still coming");
+        let mut song = std::pin::pin!(c.get("asked"));
+        tokio::select! {
+            _ = &mut download => panic!("nothing has told it to go on"),
+            _ = &mut song => panic!("nor this"),
+            _ = c.arriving("asked") => {} // on its way, with the download still under way
+            () = tokio::time::sleep(Duration::from_secs(2)) => panic!("the song waits for the download"),
+        }
     }
 
     #[tokio::test]
@@ -240,7 +347,6 @@ mod tests {
             let path = c.get(id).await.unwrap();
             fs::File::options().write(true).open(path).unwrap().set_modified(SystemTime::now() - Duration::from_secs(hours * 3600)).unwrap();
         }
-        fs::remove_file(dir.path().join("cache/kept.m4a")).unwrap();
         c.get("a").await.unwrap(); // played again, so b is now the oldest
         c.get("c").await.unwrap(); // 1200 bytes > 1000
         assert!(c.find("a").is_some() && c.find("b").is_none() && c.find("c").is_some());
@@ -261,7 +367,7 @@ mod tests {
         c.keep("down").await.unwrap();
         c.get("now").await.unwrap();
         c.get("old").await.unwrap();
-        assert_eq!(c.sizes(), (300, 100));
+        assert_eq!(c.sizes(), (200, 100));
         c.clear_streaming(Some("now"));
         assert_eq!(c.sizes(), (100, 100));
         assert!(c.find("now").is_some() && c.is_kept("down") && c.find("old").is_none());

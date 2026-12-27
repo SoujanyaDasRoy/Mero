@@ -14,6 +14,7 @@ Serves <https://meroapp.pages.dev>: the short links Mero shares.
 | `POST /api/id/login`, `POST /api/id/pin` | Log in with username + PIN (counted before checked; 10 wrong tries lock for 1 h, doubling up to a week); set or change username and PIN with the proof |
 | `DELETE /api/id/sessions`, `DELETE /api/id/sessions/<id>` | Log out everywhere else; log out one device |
 | `GET /api/lib?since=`, `POST /api/lib` | The encrypted library: newest blob per slot, numbered so devices ask for everything after N. 1,000 items or 1 MB per request; 10,000 items per account and 30,000 site-wide per UTC day |
+| `GET /api/live` | A WebSocket each device holds open: the song on this Mero ID's other devices as it happens, "pause, the music goes on elsewhere", and "the library changed". Kept in memory only, by the `mero-live` Worker in `../live` (one Durable Object per account); the messages are described in `functions/api/live.js` |
 | `POST /api/login`, `GET /api/login/<code>`, `POST /api/login/<code>/approve`, `GET /api/login/<code>/result`, `/login/<code>` | Log in with your phone: a PC's request, the phone's view and approval, the PC collecting the sealed key; the page a camera opens |
 | `/admin`, `GET /api/admin` | The owner's read-only view: each Mero ID, its devices (first seen, last seen, country), library size, friends and last played. Needs `Authorization: Bearer <ADMIN_KEY>`; any other request gets 404 |
 | `/.well-known/assetlinks.json` | Tells Android that `com.mero` (with the signing certificate listed) may open these links |
@@ -21,6 +22,7 @@ Serves <https://meroapp.pages.dev>: the short links Mero shares.
 Deploy (needs `wrangler login`):
 
     cd docs/share-site/cloudflare
+    (cd ../live && wrangler deploy)            # first, and whenever ../live or functions/_friends.js changed
     wrangler pages deploy public --project-name meroapp --branch main
 
 The KV namespace `SHARES` and the D1 database `mero` are bound in `wrangler.toml`. A new D1 database needs
@@ -44,7 +46,9 @@ about two, and past the limit every database call fails until midnight UTC, grou
 Local checks: put `PEPPER=...` and `LIMIT_SALT=dev` in `.dev.vars` (gitignored), then
 
     wrangler d1 execute mero --local --file schema.sql
+    (cd ../live && wrangler dev --port 8787) & # what `/api/live` needs; the same --compatibility-date note
     wrangler pages dev public --port 8788      # add --compatibility-date 2026-08-27 if wrangler is older
+    node test-live.mjs                         # local only
     python test-id.py                          # H=https://meroapp.pages.dev python test-id.py for live
 
 `test-id.py` deletes the accounts it made. One live run uses most of an hour's login allowance for your address.

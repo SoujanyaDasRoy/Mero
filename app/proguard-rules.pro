@@ -15,3 +15,12 @@
 # window is 1024 samples. Without this R8 fails the release build outright.
 -dontwarn sun.misc.**
 -dontwarn pl.edu.icm.jlargearrays.**
+
+# Reached by name to change its connection settings (separateConnections in AskAgain.kt).
+-keepclassmembers class com.zionhuang.innertube.YouTube { com.zionhuang.innertube.InnerTube innerTube; }
+-keepclassmembers class com.zionhuang.innertube.InnerTube { io.ktor.client.HttpClient httpClient; }
+
+# yt-dlp, the way in for songs the fast path is refused. Its unzipper creates its field classes from Class objects
+# and Jackson fills the answer by name. Without these, every release up to 1.17.3 crashed on such a song.
+-keep class com.yausername.** { *; }
+-keep class org.apache.commons.compress.archivers.zip.** { *; }

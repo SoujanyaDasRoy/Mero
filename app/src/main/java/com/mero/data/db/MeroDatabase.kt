@@ -202,6 +202,9 @@ interface MeroDao {
     @Query("SELECT * FROM songs WHERE downloadedAt IS NOT NULL ORDER BY downloadedAt DESC")
     fun downloads(): Flow<List<SongEntity>>
 
+    @Query("SELECT id FROM songs WHERE downloadedAt IS NOT NULL")
+    suspend fun downloadedIds(): List<String>
+
     @Query("UPDATE songs SET downloadedAt = :at WHERE id = :id")
     suspend fun setDownloaded(id: String, at: Long?)
 

@@ -5,9 +5,8 @@ use std::time::Duration;
 
 use reqwest::{Client, Url};
 use serde_json::{Value, json};
-use tokio::time::sleep;
 
-use super::{models::*, parsers};
+use super::{fetch::ask_again, models::*, parsers};
 
 const KEY: &str = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30"; // the public key every browser sends, not a secret
 const VERSION: &str = "1.20220606.03.00";
@@ -42,7 +41,7 @@ pub struct InnerTube {
 
 impl InnerTube {
     pub fn new(region: String) -> Self {
-        Self { http: Client::builder().user_agent(USER_AGENT).timeout(Duration::from_secs(20)).build().expect("an HTTP client"), region }
+        Self { http: Client::builder().user_agent(USER_AGENT).timeout(Duration::from_secs(20)).http1_only().pool_max_idle_per_host(1).build().expect("an HTTP client"), region }
     }
 
     async fn ask(&self, url: &Url, body: &Value) -> Result<Value, YtError> {
@@ -59,16 +58,7 @@ impl InnerTube {
         body["context"] = json!({ "client": { "clientName": "WEB_REMIX", "clientVersion": VERSION, "gl": self.region, "hl": "en" } });
         let mut url = Url::parse(&format!("https://music.youtube.com/youtubei/v1/{endpoint}?key={KEY}&prettyPrint=false")).expect("a fixed address");
         url.query_pairs_mut().extend_pairs(query);
-        let mut first = std::pin::pin!(self.ask(&url, &body));
-        tokio::select! {
-            answer = &mut first => return answer,
-            () = sleep(ASK_AGAIN_AFTER) => {}
-        }
-        let mut second = std::pin::pin!(self.ask(&url, &body));
-        tokio::select! {
-            answer = &mut first => if answer.is_ok() { answer } else { second.await },
-            answer = &mut second => if answer.is_ok() { answer } else { first.await },
-        }
+        ask_again(ASK_AGAIN_AFTER, || self.ask(&url, &body)).await
     }
 
     pub async fn search(&self, query: &str, kind: ItemKind) -> Result<Vec<SearchItem>, YtError> {

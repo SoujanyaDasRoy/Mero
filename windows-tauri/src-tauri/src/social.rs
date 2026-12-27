@@ -53,7 +53,7 @@ impl Social {
     }
 }
 
-fn token(app: &AppHandle) -> Option<String> {
+pub fn token(app: &AppHandle) -> Option<String> {
     let mero = app.state::<Mero>();
     if !mero.sync.allowed {
         return None;
@@ -145,6 +145,14 @@ async fn leave(app: &AppHandle, host: i64) {
         let _ = app.emit("friends", &*o);
     }
     refresh(app).await;
+}
+
+/// Stops following whoever this PC follows, if anyone.
+pub async fn stop_following(app: AppHandle) {
+    let host = app.state::<Mero>().social.last.lock().await.as_ref().and_then(|o| o.following.as_ref()).map(|f| f.host.id);
+    if let Some(host) = host {
+        leave(&app, host).await;
+    }
 }
 
 /// Whether following this friend is over: Stop was pressed, or the person put on something else (which ends it).

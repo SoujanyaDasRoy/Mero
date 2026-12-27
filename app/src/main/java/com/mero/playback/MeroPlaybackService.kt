@@ -33,6 +33,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.future
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -91,7 +92,7 @@ class MeroPlaybackService : MediaLibraryService() {
                     // the middle. Estimating from the bitrate is what every
                     // podcast app does.
                     DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true),
-                ),
+                ).setLoadErrorHandlingPolicy(FreshAddressPolicy(container.streamRepository::invalidate)),
             )
             .setLoadControl(
                 // Defaults wait 2.5s of buffered audio before starting. For a
@@ -223,6 +224,25 @@ class MeroPlaybackService : MediaLibraryService() {
             }
         })
 
+        // The person's other devices see what plays here as it happens, and one of them can play on from here.
+        player.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.containsAny(
+                        Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED,
+                        Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_PLAYBACK_PARAMETERS_CHANGED,
+                    )
+                ) container.live.say(said(player))
+            }
+        })
+        serviceScope.launch { container.live.pause.collect { player.pause() } }
+        serviceScope.launch {
+            // The player says it plays before the sound moves, by up to a second. Sent on only when it is news (LiveLink).
+            while (true) {
+                delay(3_000)
+                if (player.isPlaying) container.live.say(said(player))
+            }
+        }
+
         val calls = PlayThroughCalls(this, player, music).also { playThroughCalls = it }
         mediaSession = MediaLibrarySession.Builder(this, SkipIgnoresRepeatOne(player, calls::beforePlay), LibraryCallback())
             // Without this the notification is not tappable: Media3 only makes
@@ -253,6 +273,7 @@ class MeroPlaybackService : MediaLibraryService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaSession
 
     override fun onDestroy() {
+        (application as MeroApplication).container.live.say(null)
         recovery?.stop()
         recovery = null
         resumeAfter?.release()
@@ -269,6 +290,16 @@ class MeroPlaybackService : MediaLibraryService() {
         mediaSession = null
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    /** This phone's song for the other devices; null for what they could not play. */
+    private fun said(player: Player): com.mero.data.live.Said? {
+        val song = player.currentMediaItem?.let(::songFrom)?.takeIf { it.isYouTube } ?: return null
+        val on = player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING
+        return com.mero.data.live.Said(
+            song.id, song.title, song.artist, song.thumbnailUrl, player.duration.coerceAtLeast(0), player.currentPosition.coerceAtLeast(0),
+            on && player.playWhenReady, player.playbackParameters.speed, System.currentTimeMillis(),
+        )
     }
 
     /** The player's current track as the listening log knows it. */

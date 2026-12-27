@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -63,6 +65,11 @@ class MeroIdStore(context: Context, private val box: SecretBox, name: String = "
         get() = runCatching { State.valueOf(prefs.getString("state", null) ?: "NEVER") }.getOrDefault(State.NEVER)
         set(v) = prefs.edit().putString("state", v.name).apply()
 
+    private val _token by lazy { MutableStateFlow(account()?.token) }
+
+    /** This phone's session token as it changes: another Mero ID, or none. */
+    val token: StateFlow<String?> get() = _token
+
     fun account(): Account? {
         val r = prefs.getString("recovery", null) ?: return null
         val t = prefs.getString("token", null) ?: return null
@@ -76,11 +83,15 @@ class MeroIdStore(context: Context, private val box: SecretBox, name: String = "
             .putString("username", account.username)
             .putString("state", State.ON.name)
             .apply()
+        _token.value = account.token
     }
 
     fun setUsername(name: String?) = prefs.edit().putString("username", name).apply()
 
-    fun forget() = prefs.edit().remove("recovery").remove("token").remove("username").putLong("since", 0).apply()
+    fun forget() {
+        prefs.edit().remove("recovery").remove("token").remove("username").putLong("since", 0).apply()
+        _token.value = null
+    }
 
     val deviceId: String
         get() = prefs.getString("device", null) ?: SyncCrypto.newDeviceId().also { prefs.edit().putString("device", it).apply() }

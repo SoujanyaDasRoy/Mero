@@ -1,8 +1,8 @@
 package com.mero.data
 
-import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -11,6 +11,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.UnknownHostException
 
 /**
  * Resolves streams straight from InnerTube's `/player`, anonymously, in about
@@ -45,24 +46,45 @@ import java.net.URL
  * [verifies] the URL is fully fetchable before returning, and anything short
  * of that throws, which drops the caller back to yt-dlp.
  */
-class VisionOsPlayerApi : PlayerApi {
+class VisionOsPlayerApi(
+    /** Posts a body to `/youtubei/v1/<path>` as a visitor and gives back the answer. */
+    private val ask: (path: String, body: String, visitor: String?) -> String = ::askOverHttp,
+    /** What the CDN answers when asked for the end of the file. */
+    private val tail: (url: String, contentLength: Long) -> Int = ::tailOverHttp,
+) : PlayerApi {
 
+    /** The visitor YouTube last served. One that works goes on working; a refused one stays refused, so it is never kept. */
     @Volatile
     private var visitorData: String? = null
 
+    /** YouTube will not give this song to anyone asking this way. */
+    private class NotThisWay(message: String) : IOException(message)
+
+    /**
+     * On a bad day YouTube refuses one new visitor in four, for no reason to do with the song. Each try costs about half a
+     * second and yt-dlp ten or more, so it is worth several. [PATIENCE_MS] keeps a bad connection from using up the time
+     * yt-dlp needs.
+     */
     override suspend fun formatsFor(videoId: String): List<AudioFormat> =
         withContext(Dispatchers.IO) {
-            val formats = runCatching { resolve(videoId, visitorData ?: freshVisitorData()) }
-                .getOrElse {
-                    // A stale visitor id looks exactly like a real refusal, so
-                    // spend one retry on a new one before giving up to yt-dlp.
-                    visitorData = null
-                    resolve(videoId, freshVisitorData())
+            var last: Throwable? = null
+            val formats = withTimeoutOrNull(PATIENCE_MS) {
+                repeat(TRIES) {
+                    runCatchingCancellable {
+                        val visitor = visitorData ?: freshVisitorData()
+                        visitorData = null
+                        resolve(videoId, visitor).also { visitorData = visitor }
+                    }.onSuccess { return@withTimeoutOrNull it }.onFailure {
+                        last = it
+                        if (it is NotThisWay || it is UnknownHostException) throw it
+                    }
                 }
-            formats
+                null
+            }
+            formats ?: throw IOException("no answer worth having for $videoId", last)
         }
 
-    private fun resolve(videoId: String, visitor: String): List<AudioFormat> {
+    private suspend fun resolve(videoId: String, visitor: String): List<AudioFormat> {
         val body = """
             {"context":{"client":{$CLIENT,"hl":"en","gl":"US","visitorData":"$visitor"}},
              "videoId":"$videoId","contentCheckOk":true,"racyCheckOk":true}
@@ -71,7 +93,11 @@ class VisionOsPlayerApi : PlayerApi {
 
         val status = response["playabilityStatus"]?.jsonObject
             ?.get("status")?.jsonPrimitive?.content
-        if (status != "OK") error("playabilityStatus=$status for $videoId")
+        when (status) {
+            "OK" -> Unit
+            "LOGIN_REQUIRED" -> throw IOException("this visitor was refused")
+            else -> throw NotThisWay("playabilityStatus=$status for $videoId")
+        }
 
         val formats = response["streamingData"]?.jsonObject
             ?.get("adaptiveFormats")?.jsonArray
@@ -92,7 +118,7 @@ class VisionOsPlayerApi : PlayerApi {
             }
             .orEmpty()
 
-        if (formats.isEmpty()) error("no direct audio urls for $videoId")
+        if (formats.isEmpty()) throw NotThisWay("no direct audio urls for $videoId")
 
         // Verify the one that will actually be played, not merely the first.
         val best = formats.maxByOrNull { it.first.bitrate }!!
@@ -107,53 +133,23 @@ class VisionOsPlayerApi : PlayerApi {
      * whole path exists to avoid, and the only thing standing between a
      * throttled URL and a track that stops halfway through.
      */
-    private fun verify(url: String, contentLength: Long) {
+    private suspend fun verify(url: String, contentLength: Long) {
         if (contentLength <= 0L) error("no contentLength to verify against")
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            setRequestProperty("User-Agent", USER_AGENT)
-            setRequestProperty("Range", "bytes=${contentLength - 2000}-${contentLength - 1}")
-            connectTimeout = VERIFY_TIMEOUT_MS
-            readTimeout = VERIFY_TIMEOUT_MS
-        }
-        try {
-            if (conn.responseCode != 206) {
-                error("throttled url: tail request returned ${conn.responseCode}")
-            }
-        } finally {
-            conn.disconnect()
-        }
+        val code = askAgain(ASK_AGAIN_MS) { tail(url, contentLength) }
+        if (code != 206) throw IOException("throttled url: tail request returned $code")
     }
 
     /** Anonymous per-session id. No account, no cookie. */
-    private fun freshVisitorData(): String {
+    private suspend fun freshVisitorData(): String {
         val body = """{"context":{"client":{$CLIENT,"hl":"en","gl":"US"}}}"""
         val id = post("visitor_id", body, null)["responseContext"]?.jsonObject
             ?.get("visitorData")?.jsonPrimitive?.content
             ?: error("no visitorData in visitor_id response")
-        visitorData = id
-        Log.i(TAG, "obtained a fresh visitorData")
         return id
     }
 
-    private fun post(path: String, body: String, visitor: String?): JsonObject {
-        val conn = (URL("$BASE/$path?prettyPrint=false").openConnection() as HttpURLConnection)
-        conn.requestMethod = "POST"
-        conn.doOutput = true
-        conn.connectTimeout = TIMEOUT_MS
-        conn.readTimeout = TIMEOUT_MS
-        conn.setRequestProperty("Content-Type", "application/json")
-        conn.setRequestProperty("User-Agent", USER_AGENT)
-        conn.setRequestProperty("X-Youtube-Client-Name", CLIENT_NAME_ID)
-        conn.setRequestProperty("X-Youtube-Client-Version", CLIENT_VERSION)
-        visitor?.let { conn.setRequestProperty("X-Goog-Visitor-Id", it) }
-        conn.outputStream.use { it.write(body.toByteArray()) }
-        if (conn.responseCode != 200) {
-            throw IOException("innertube $path returned ${conn.responseCode}")
-        }
-        val text = conn.inputStream.bufferedReader().use { it.readText() }
-        return json.parseToJsonElement(text).jsonObject
-    }
+    private suspend fun post(path: String, body: String, visitor: String?): JsonObject =
+        json.parseToJsonElement(askAgain(ASK_AGAIN_MS) { ask(path, body, visitor) }).jsonObject
 
     private companion object {
         const val BASE = "https://www.youtube.com/youtubei/v1"
@@ -167,10 +163,38 @@ class VisionOsPlayerApi : PlayerApi {
             "deviceModel":"RealityDevice17,1","osName":"visionOS","osVersion":"26.5.23O471",
             "userAgent":"$USER_AGENT"
         """.trimIndent().replace("\n", "")
-        const val TIMEOUT_MS = 12_000
-        const val VERIFY_TIMEOUT_MS = 8_000
+        const val TIMEOUT_MS = 8_000
+        /** Answers come within a second; after this long the same is asked again on another connection. */
+        const val ASK_AGAIN_MS = 2_000L
+        const val TRIES = 6
+        const val PATIENCE_MS = 14_000L
+
+        /** One request on a connection of its own while it lasts: `HttpURLConnection` speaks HTTP/1. */
+        fun askOverHttp(path: String, body: String, visitor: String?): String {
+            val conn = (URL("$BASE/$path?prettyPrint=false").openConnection() as HttpURLConnection)
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.connectTimeout = TIMEOUT_MS
+            conn.readTimeout = TIMEOUT_MS
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("User-Agent", USER_AGENT)
+            conn.setRequestProperty("X-Youtube-Client-Name", CLIENT_NAME_ID)
+            conn.setRequestProperty("X-Youtube-Client-Version", CLIENT_VERSION)
+            visitor?.let { conn.setRequestProperty("X-Goog-Visitor-Id", it) }
+            conn.outputStream.use { it.write(body.toByteArray()) }
+            if (conn.responseCode != 200) throw IOException("innertube $path returned ${conn.responseCode}")
+            return conn.inputStream.bufferedReader().use { it.readText() }
+        }
+
+        fun tailOverHttp(url: String, contentLength: Long): Int {
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                setRequestProperty("User-Agent", USER_AGENT)
+                setRequestProperty("Range", "bytes=${contentLength - 2000}-${contentLength - 1}")
+                connectTimeout = TIMEOUT_MS
+                readTimeout = TIMEOUT_MS
+            }
+            return try { conn.responseCode } finally { conn.disconnect() }
+        }
         val json = Json { ignoreUnknownKeys = true }
     }
 }
-
-private const val TAG = "MeroVisionOs"

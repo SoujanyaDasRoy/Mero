@@ -6,6 +6,7 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.media3.datasource.DataSource
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheKeyFactory
 import androidx.media3.datasource.cache.CacheWriter
@@ -39,11 +40,19 @@ object MediaCache {
     @Volatile
     private var downloads: SimpleCache? = null
 
+    @Volatile
+    private var database: StandaloneDatabaseProvider? = null
+
+    /** One for both caches: on a new install two of them making the same database at once left one cache unusable. */
+    private fun database(context: Context) = synchronized(this) {
+        database ?: StandaloneDatabaseProvider(context.applicationContext).also { database = it }
+    }
+
     fun get(context: Context): SimpleCache = instance ?: synchronized(this) {
         instance ?: SimpleCache(
             File(context.applicationContext.cacheDir, "media"),
             LeastRecentlyUsedCacheEvictor(MAX_BYTES),
-            StandaloneDatabaseProvider(context.applicationContext),
+            database(context),
         ).also { instance = it }
     }
 
@@ -57,12 +66,37 @@ object MediaCache {
         downloads ?: SimpleCache(
             File(context.applicationContext.filesDir, "downloads"),
             androidx.media3.datasource.cache.NoOpCacheEvictor(),
-            StandaloneDatabaseProvider(context.applicationContext),
+            database(context),
         ).also { downloads = it }
     }
 
     fun isDownloaded(videoId: String): Boolean =
         downloads?.getCachedSpans(videoId)?.isNotEmpty() == true
+
+    /** Playback: downloads first, so a downloaded track never touches the network, then the streaming cache over [upstream]. */
+    fun reading(downloads: Cache, streamed: Cache, upstream: DataSource.Factory): CacheDataSource.Factory {
+        val streaming = CacheDataSource.Factory()
+            .setCache(streamed)
+            .setUpstreamDataSourceFactory(upstream)
+            .setCacheKeyFactory(keyFactory)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        return CacheDataSource.Factory()
+            .setCache(downloads)
+            // Read only. Left out, whatever streams past is written into the downloads too, where nothing ever removes it:
+            // a piece of one version of a song stayed in front of every later one, and the song broke at the join each time.
+            .setCacheWriteDataSinkFactory(null)
+            .setUpstreamDataSourceFactory(streaming)
+            .setCacheKeyFactory(keyFactory)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    }
+
+    /**
+     * Removes what is in the download cache but was never downloaded, or only partly. Up to 1.17.3, every streamed song was
+     * also written there, for good.
+     */
+    fun clearStrays(downloads: Cache, keep: Set<String>) {
+        (downloads.keys.toSet() - keep).forEach { key -> runCatching { downloads.removeResource(key) } }
+    }
 
     fun removeDownload(videoId: String) {
         val cache = downloads ?: return
@@ -108,6 +142,7 @@ object MediaCache {
         sourceUri: String? = null,
         onProgress: (Float) -> Unit,
     ) {
+        factory.cache?.removeResource(videoId) // what a cut-off download left may be of another version of the song
         // Keyed by the song id whatever the address, so playback — which keys
         // the same way — finds it.
         val spec = DataSpec.Builder()

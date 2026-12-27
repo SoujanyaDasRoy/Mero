@@ -12,6 +12,9 @@ use std::{
 
 use symphonia::core::io::MediaSource;
 
+/// Enough of a file to start playing from: some twelve seconds.
+pub const HEAD_START: u64 = 192 << 10;
+
 /// What the downloader tells the reader.
 #[derive(Default)]
 pub struct Progress {
@@ -25,6 +28,11 @@ pub struct Progress {
 impl Progress {
     pub fn set_total(&self, bytes: u64) {
         self.total.store(bytes, Relaxed);
+    }
+
+    /// 0 while it is not known.
+    pub fn total(&self) -> u64 {
+        self.total.load(Relaxed)
     }
 
     pub fn wrote(&self, bytes: u64) {
