@@ -4,6 +4,7 @@ import { api } from "./api";
 import { Artist, Podcast, Search } from "./Browse";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { listen } from "@tauri-apps/api/event";
+import { DeviceBar, useOtherDevice } from "./DeviceBar";
 import { PlayerBar, TopBar, WindowButtons } from "./Frame";
 import { LeftPanel, RightPanel } from "./Panels";
 import { Home } from "./Home";
@@ -153,11 +154,12 @@ export function App() {
   const pageKey = `${JSON.stringify({ ...route, tab: undefined, kind: undefined })}-${reload}`;
   useRememberScroll(scroller, pageKey);
   const covered = nowPlaying && hasSong;
+  const elsewhereToo = useOtherDevice() !== undefined;
   return (
     <>
       <UpdateBar />
       <Ambient />
-      <div className="frame" data-left={left ? "open" : "rail"} data-right={right ? "open" : "closed"}>
+      <div className="frame" data-left={left ? "open" : "rail"} data-right={right ? "open" : "closed"} data-device={elsewhereToo || undefined}>
         {/* the top bar stays in reach over Now Playing; what is covered does not */}
         <TopBar />
         <LeftPanel inert={covered} />
@@ -179,6 +181,7 @@ export function App() {
           </motion.main>
         </AnimatePresence>
         <AnimatePresence initial={false}>{right && <RightPanel key="right" inert={covered} />}</AnimatePresence>
+        <DeviceBar inert={covered} />
         <PlayerBar inert={covered} />
       </div>
       <AnimatePresence initial={false}>{covered && <Guard key="now"><NowPlaying /></Guard>}</AnimatePresence>
@@ -187,7 +190,7 @@ export function App() {
       <QuestionDialog />
       <Onboarding />
       <SpotifyDialogs />
-      <Toaster position="bottom-center" offset={126} theme={dark ? "dark" : "light"} toastOptions={{ className: "toast" }} />
+      <Toaster position="bottom-center" offset={elsewhereToo ? 182 : 126} theme={dark ? "dark" : "light"} toastOptions={{ className: "toast" }} />
     </>
   );
 }

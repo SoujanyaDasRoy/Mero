@@ -200,13 +200,11 @@ use std::{collections::HashMap, path::{Path, PathBuf}, sync::{Arc, Mutex}, time:
 use reqwest::{Client, header::LOCATION, redirect::Policy};
 use tokio::io::AsyncWriteExt;
 
-use crate::playback::growing::Progress;
+use crate::playback::growing::{HEAD_START, Progress};
 
 const MAX_REDIRECTS: usize = 6;
 /// A feed is a few hundred kilobytes; this is for the one that is not what it says it is.
 const MAX_FEED: usize = 30 << 20;
-/// Enough to start playing from.
-const HEAD_START: u64 = 192 << 10;
 /// How many whole episodes stay on disk besides the ones kept.
 const KEEP_EPISODES: usize = 5;
 

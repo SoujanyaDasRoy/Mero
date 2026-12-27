@@ -116,6 +116,7 @@ dialog footer { display: flex; justify-content: end; gap: 8px; }
 .update-go:active:not(:disabled) { scale: 0.97; }
 .update-go:disabled { opacity: 0.5; }
 .frame[data-left="rail"] { --left-w: 72px; }
+.frame[data-device] { grid-template-rows: 68px minmax(0, 1fr) 44px 90px; }
 /* closed is a third column of no width (and no right padding to make up for its gap), so opening and closing animate like the left one */
 .frame[data-right="closed"] { --right-w: 0px; padding-right: 0; }
 .panel { min-height: 0; border: 1px solid var(--hairline); border-radius: var(--radius-group); background: var(--panel); box-shadow: var(--shadow-soft); }
@@ -249,7 +250,7 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .now-card-artist { color: var(--text-2); }
 .along { display: inline-flex; align-items: center; gap: 6px; justify-self: start; height: 28px; padding: 0 12px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--text); font-size: 12.5px; font-weight: 600; }
 .now-empty { display: grid; justify-items: center; gap: 10px; padding: 28px 12px; border-radius: 16px; border: 1px solid var(--hairline); background: color-mix(in srgb, var(--text) 4%, transparent); color: var(--text-2); text-align: center; }
-.now-empty svg { color: var(--accent); }
+.now-empty > svg { color: var(--accent); }
 .now-empty b { color: var(--text); }
 .side-section { margin-top: 18px; }
 .side-section > header { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 6px; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
@@ -269,6 +270,18 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 
 /* --- player bar --- */
 
+.device-bar { grid-column: 1 / -1; min-width: 0; container-type: inline-size; display: flex; align-items: center; gap: 10px; padding: 0 6px 0 16px; border: 1px solid var(--hairline); border-radius: 16px; background: color-mix(in srgb, var(--accent) 12%, var(--panel)); font-size: 13px; animation: arrive 200ms ease; }
+.device-icon { flex: none; color: var(--icon-2); }
+.device-icon[data-on] { color: var(--accent); }
+.device-where { flex: none; color: var(--text-2); }
+.device-bar .cover { width: 30px; border-radius: 6px; }
+.device-song { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.device-song b { font-weight: 600; }
+.device-song i, .device-time { color: var(--text-2); }
+.device-song i { margin-left: 4px; }
+.device-time { flex: none; font-variant-numeric: tabular-nums; }
+.device-bar .button { height: 32px; border-radius: 12px; }
+@container (width < 620px) { .device-time, .device-where { display: none; } }
 .player-bar { container-type: inline-size; grid-column: 1 / -1; min-width: 0; border: 1px solid var(--bar-edge); border-radius: 20px; background: var(--bar-glass); box-shadow: var(--shadow-soft); display: flex; align-items: center; gap: 24px; padding: 0 20px 0 10px; }
 .bar-song { flex: 1 1 0; min-width: 180px; display: flex; align-items: center; gap: 6px; }
 .bar-song > button:first-child { flex: none; border-radius: 16px; margin-right: 8px; }
@@ -622,6 +635,7 @@ kbd { font: 500 12px Inter, sans-serif; padding: 3px 8px; border-radius: 6px; ba
 .popups { position: fixed; z-index: 9; right: 24px; bottom: 126px; width: min(380px, calc(100vw - 48px)); display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
 /* beside the right panel, not on it: that is where the friend it speaks of is listed */
 body:has(.right-panel) .popups { right: 356px; }
+body:has(.device-bar) .popups { bottom: 182px; }
 .popup { pointer-events: auto; position: relative; display: flex; gap: 12px; padding: 14px 40px 14px 14px; border-radius: 18px; border: 1px solid var(--bar-edge); background: color-mix(in srgb, var(--surface-2) 82%, transparent); backdrop-filter: blur(28px) saturate(1.5); box-shadow: var(--shadow); }
 .popup-icon { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--accent) 24%, var(--surface-3)); color: var(--accent); font-weight: 700; }
 .popup > .cover { flex: none; align-self: start; border-radius: 12px; }
@@ -636,6 +650,7 @@ body:has(.right-panel) .popups { right: 356px; }
 @media (width < 1200px) {
   .frame[data-right="open"] { --right-w: 0px; padding-right: 0; }
   .right-panel { position: fixed; z-index: 6; top: 76px; right: 12px; bottom: 114px; width: 320px; background: var(--panel-solid); box-shadow: var(--shadow); }
+  .frame[data-device] .right-panel { bottom: 170px; }
 }
 @media (width < 920px) {
   .frame { --left-w: 72px !important; }

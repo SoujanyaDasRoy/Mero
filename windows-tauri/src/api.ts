@@ -77,6 +77,21 @@ export interface PlayerState {
   sleepAfterTrack: boolean;
 }
 
+/** What another device of this Mero ID plays: where the song was at `atMs`, like the player's own state. */
+export interface Device {
+  id: number;
+  name: string;
+  video: string;
+  title: string;
+  artist: string;
+  thumbnailUrl: string | null;
+  status: "playing" | "paused";
+  positionMs: number;
+  atMs: number;
+  durationMs: number;
+  speed: number;
+}
+
 export interface QueueState {
   songs: Song[];
   index: number | null;
@@ -226,6 +241,8 @@ export const api = {
   idRecoveryCode: () => call<string | null>("id_recovery_code"),
 
   friends: () => call<{ overview: import("./Friends").Overview | null; link: string | null; signedIn: boolean }>("friends"),
+  devices: () => call<Device[]>("devices"),
+  playHere: (id: number) => call<void>("play_here", { id }),
   friendAsk: (who: string) => call<boolean>("friend_ask", { who }),
   friendAccept: (id: number) => call<void>("friend_accept", { id }),
   friendRemove: (id: number) => call<void>("friend_remove", { id }),

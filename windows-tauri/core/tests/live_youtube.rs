@@ -10,7 +10,7 @@ async fn songs_are_fetched_whole_and_play() {
     let dir = tempfile::tempdir().unwrap();
     for id in ["fJ9rUzIMcZQ", "yKNxeF4KMsY", "oud5iUXMP_0", "kb_6Vz-k7Wc", "XA_uBJjutgc", "pyQHOWv2lpQ", "zAkfge4H3zo", "04854XqcfCY", "7pOr3dBFAeY", "34d2f8TYkaE"] {
         let (dest, t) = (dir.path().join(id).with_extension("m4a"), Instant::now());
-        yt.fetch(id, &dest, Want::default()).await.unwrap();
+        yt.fetch(id, &dest, Want::default(), &Default::default()).await.unwrap();
         let d = Decoder::open(&dest).unwrap();
         println!("{id}: {:.1}s to fetch, lasts {:?}", t.elapsed().as_secs_f64(), d.duration());
         assert!(d.duration() > Duration::from_secs(60));
@@ -41,7 +41,7 @@ async fn sixty_songs_of_every_kind_arrive() {
     for kind in kinds {
         for song in search.search(kind, ItemKind::Song).await.unwrap().into_iter().take(3) {
             let (dest, t) = (dir.path().join(&song.id).with_extension("m4a"), Instant::now());
-            match yt.fetch(&song.id, &dest, Want::default()).await {
+            match yt.fetch(&song.id, &dest, Want::default(), &Default::default()).await {
                 Ok(()) => {
                     took.push(t.elapsed().as_secs_f64());
                     Decoder::open(&dest).unwrap_or_else(|e| panic!("{} came but does not play: {e}", song.id));
@@ -65,7 +65,7 @@ async fn an_opus_song_is_fetched_decodes_and_seeks() {
     let dir = tempfile::tempdir().unwrap();
     let dest = dir.path().join("opus.m4a");
     let want = Want::from_words(Some("opus"), Some("high"));
-    YouTube::new(std::env::var("MERO_YTDLP").unwrap_or_default().into()).fetch("fJ9rUzIMcZQ", &dest, want).await.unwrap();
+    YouTube::new(std::env::var("MERO_YTDLP").unwrap_or_default().into()).fetch("fJ9rUzIMcZQ", &dest, want, &Default::default()).await.unwrap();
     assert_eq!(&std::fs::read(&dest).unwrap()[..4], [0x1a, 0x45, 0xdf, 0xa3], "not the WebM asked for");
     let mut d = Decoder::open(&dest).unwrap();
     assert!(d.duration() > Duration::from_secs(300), "{:?}", d.duration());
@@ -77,4 +77,34 @@ async fn an_opus_song_is_fetched_decodes_and_seeks() {
     let seconds = left as f64 / (d.sample_rate() as f64 * d.channels() as f64);
     let expected = d.duration().as_secs_f64() - 200.;
     assert!((seconds - expected).abs() < 2., "{seconds} left, {expected} expected");
+}
+
+/// Bad moments: the way to YouTube goes silent while Mero is open, then one connection in four does. Runs only when MERO_BAD names
+/// a proxy that can do that (it is told on its own address), with HTTPS_PROXY set to the same.
+#[tokio::test]
+async fn songs_still_come_quickly_when_connections_go_silent() {
+    let (Ok(bad), Ok(exe)) = (std::env::var("MERO_BAD"), std::env::var("MERO_YTDLP")) else { return };
+    let tell = async |what: &str| reqwest::Client::builder().no_proxy().build().unwrap().get(format!("{bad}{what}")).send().await.unwrap().text().await.unwrap();
+    let (yt, dir) = (YouTube::new(exe.into()), tempfile::tempdir().unwrap());
+    let fetch = async |id: &str| {
+        let (dest, t) = (dir.path().join(id).with_extension("m4a"), Instant::now());
+        let ended = yt.fetch(id, &dest, Want::default(), &Default::default()).await;
+        (t.elapsed().as_secs_f64(), ended)
+    };
+    println!("all well: {:?}", fetch("fJ9rUzIMcZQ").await);
+    // several at once, so that several connections are left open and all of them go silent
+    println!("at once: {:?}", tokio::join!(fetch("34d2f8TYkaE"), fetch("7pOr3dBFAeY"), fetch("04854XqcfCY"), fetch("zAkfge4H3zo")));
+    tell("/freeze").await;
+    let silent = fetch("yKNxeF4KMsY").await;
+    println!("after going silent: {silent:?}");
+    assert!(silent.0 < 10.);
+    tell("/p/25").await;
+    let mut took = Vec::new();
+    for id in ["oud5iUXMP_0", "kb_6Vz-k7Wc", "XA_uBJjutgc", "pyQHOWv2lpQ", "zAkfge4H3zo", "04854XqcfCY", "7pOr3dBFAeY", "34d2f8TYkaE"] {
+        let (t, ended) = fetch(id).await;
+        println!("one in four silent: {t:.1}s {ended:?}");
+        took.push(t);
+    }
+    print!("proxy: {}", tell("/ok").await);
+    assert!(took.iter().all(|t| *t < 10.), "{took:?}");
 }

@@ -1,5 +1,5 @@
-//! Mero ID as the window sees it, and when the library syncs: at start, every five minutes while open, and 45 seconds
-//! after a change. A test copy (MERO_DATA) never talks to the live site: only to the local one MERO_SITE names.
+//! Mero ID as the window sees it, and when the library syncs: at start, every five minutes while open, a few seconds after
+//! a change here, and at once when another device changed something (see live.rs). A test copy (MERO_DATA) never talks to the live site: only to the local one MERO_SITE names.
 
 use std::{sync::Arc, time::Duration};
 
@@ -23,6 +23,8 @@ pub struct Sync {
     pub allowed: bool,
     /// Rung by every change the person makes, so the change goes out shortly after.
     pub changed: Notify,
+    /// Rung when another device changed the library on the site.
+    pub fetch: Notify,
     running: std::sync::atomic::AtomicBool,
     phone: Mutex<Option<async_runtime::JoinHandle<()>>>,
 }
@@ -37,7 +39,7 @@ impl Sync {
         let allowed = !test_copy || std::env::var_os("MERO_SITE").is_some();
         let name = format!("{} (Windows)", std::env::var("COMPUTERNAME").unwrap_or_else(|_| "PC".into()));
         let id = MeroId::new(IdApi::new(), MeroIdStore::new(mero_id_file), state, name);
-        Self { id: Arc::new(id), allowed, changed: Notify::new(), running: false.into(), phone: Mutex::new(None) }
+        Self { id: Arc::new(id), allowed, changed: Notify::new(), fetch: Notify::new(), running: false.into(), phone: Mutex::new(None) }
     }
 
     fn check(&self) -> Answer<()> {
@@ -76,11 +78,24 @@ pub fn start(app: AppHandle) {
             tokio::time::sleep(Duration::from_secs(300)).await;
         }
     });
+    let told = app.clone();
+    async_runtime::spawn(async move {
+        loop {
+            let sync = &told.state::<Mero>().sync;
+            sync.fetch.notified().await;
+            // a big change comes in several parts; and one sync at a time, or this news would be missed
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            while sync.running.load(std::sync::atomic::Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+            run(&told).await;
+        }
+    });
     async_runtime::spawn(async move {
         loop {
             app.state::<Mero>().sync.changed.notified().await;
-            // more changes in the next 45 seconds go in the same sync
-            while tokio::time::timeout(Duration::from_secs(45), app.state::<Mero>().sync.changed.notified()).await.is_ok() {}
+            // more changes in the next few seconds go in the same sync
+            while tokio::time::timeout(Duration::from_secs(4), app.state::<Mero>().sync.changed.notified()).await.is_ok() {}
             run(&app).await;
         }
     });

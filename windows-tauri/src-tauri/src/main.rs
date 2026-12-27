@@ -4,6 +4,7 @@
 mod commands;
 mod home;
 mod library;
+mod live;
 mod media_keys;
 mod open;
 mod podcasts;
@@ -38,6 +39,7 @@ pub struct Mero {
     pub data: PathBuf,
     pub sync: sync::Sync,
     pub social: social::Social,
+    pub live: live::Live,
     /// Tells the media keys' overlay what is playing.
     media: Mutex<Option<std::sync::mpsc::Sender<mero_core::playback::engine::PlayerState>>>,
     /// The last song the queue was extended for, so it happens once for each.
@@ -244,6 +246,8 @@ fn main() {
             sync::id_log_out_device,
             sync::id_log_out_others,
             sync::id_recovery_code,
+            live::devices,
+            live::play_here,
             social::friends,
             social::friend_ask,
             social::friend_accept,
@@ -283,6 +287,7 @@ fn main() {
                     Change::Queue => handle.emit("queue", mero.player.queue()),
                 };
                 if change == Change::Player {
+                    mero.live.bell.player.notify_one();
                     extend_queue(&handle);
                 }
             });
@@ -297,7 +302,7 @@ fn main() {
             let state = mero_core::sync::state::LibraryState { library: library.clone(), covers: data.join("covers") };
             let sync = sync::Sync::new(mero_id_file(&data), state);
             let social = social::Social::new(sync.id.api.site.clone(), library.clone());
-            app.manage(Mero { player, library, sync, social, yt: InnerTube::new(region()), radio: Radio::default(), podcasts: Default::default(), lyrics: LyricsClient::default(), data, media: Mutex::new(None), extended_for: Mutex::new(None) });
+            app.manage(Mero { player, library, sync, social, live: Default::default(), yt: InnerTube::new(region()), radio: Radio::default(), podcasts: Default::default(), lyrics: LyricsClient::default(), data, media: Mutex::new(None), extended_for: Mutex::new(None) });
             if let Some(window) = app.get_webview_window("main") {
                 *app.state::<Mero>().media.lock().unwrap() = media_keys::start(app.handle(), &window);
             }
@@ -305,6 +310,7 @@ fn main() {
             sync::start(app.handle().clone());
             update::start(app.handle().clone());
             social::start(app.handle().clone());
+            live::start(app.handle().clone());
             watch::start(app.handle().clone());
             window::tray(app)?;
             quiet::start(app.handle().clone());

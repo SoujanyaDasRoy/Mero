@@ -29,7 +29,7 @@ pub enum OutputEvent {
     Ended,
     /// There is nothing to play through, or it stopped working and did not come back.
     Lost,
-    /// It moved to other speakers and carries on.
+    /// It carries on, but not from where the clock would have it: it moved to other speakers, or waited for more of the song to come.
     Moved,
 }
 
@@ -287,6 +287,8 @@ fn start_on(device: &cpal::Device, shared: &Arc<Shared>, commands: &mpsc::Sender
 
 fn run(mut decoder: Decoder, shared: Arc<Shared>, commands: mpsc::Sender<Command>, inbox: mpsc::Receiver<Command>, opened: mpsc::Sender<Result<(), cpal::Error>>, on_event: impl Fn(OutputEvent)) {
     const GIVE_UP_AFTER: Duration = Duration::from_secs(5);
+    /// Half a second of sound takes a few milliseconds to decode, so more than this was waiting for a download.
+    const STALLED: Duration = Duration::from_millis(300);
     let mut stream = match open(&shared, &commands) {
         Ok(s) => {
             let _ = opened.send(Ok(()));
@@ -335,6 +337,7 @@ fn run(mut decoder: Decoder, shared: Arc<Shared>, commands: mpsc::Sender<Command
             let mut l = shared.line();
             (l.seek.take(), l.speed)
         };
+        let asked = Instant::now();
         if let Some(to) = seek {
             stretch.set_speed(speed);
             silence.reset();
@@ -370,6 +373,9 @@ fn run(mut decoder: Decoder, shared: Arc<Shared>, commands: mpsc::Sender<Command
                     l.waiting.extend(kept.iter());
                 }
             }
+        }
+        if asked.elapsed() > STALLED {
+            on_event(OutputEvent::Moved);
         }
         let finished = at_end && shared.playing.load(Relaxed) && {
             let l = shared.line();

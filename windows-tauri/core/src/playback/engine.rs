@@ -1,4 +1,4 @@
-//! Plays the queue: fetches a song whole into the cache, decodes it, and sends it to the speakers. A song that cannot be fetched is a
+//! Plays the queue: fetches a song into the cache, decodes it (while the rest still comes), and sends it to the speakers. A song that cannot be fetched is a
 //! visible failure with a Retry (spec §9), never a silent hang.
 
 use std::{
@@ -11,7 +11,7 @@ use std::{
 use serde::Serialize;
 use tokio::{runtime::Handle, task::{JoinHandle, spawn_blocking}};
 
-use super::{decode::{DecodeError, Decoder}, equalizer::EqSettings, output::{Output, OutputEvent, Sound}, queue::{Queue, Repeat, Step}, recorder::{Origin, Recorder}, resume::Resume, sleep::SleepTimer, spectrum};
+use super::{decode::{DecodeError, Decoder}, equalizer::EqSettings, growing::Progress, output::{Output, OutputEvent, Sound}, queue::{Queue, Repeat, Step}, recorder::{Origin, Recorder}, resume::Resume, sleep::SleepTimer, spectrum};
 use crate::data::{library::Library, local_songs};
 use crate::music::{audio_cache::AudioCache, fetch::{AudioSource, FetchError, Want}, models::Song, podcast::{Audio, Episodes, is_episode}};
 
@@ -85,11 +85,16 @@ struct Inner {
     origins: HashMap<String, Origin>,
     /// A song brought back from last time and where it was, until play is pressed.
     resume: Option<(String, Duration)>,
+    /// Asked to pause while the song was still loading: it starts paused.
+    hold: bool,
     /// The speakers went away mid-song: it waits, at its place, for some to come back.
     lost_output: bool,
     /// Counts the songs asked for: work for an older one sees it is out of date and stops.
     turn: u64,
+    /// Fetching the current song: it lasts until the song is whole, though it plays before that.
     loading: Option<JoinHandle<()>>,
+    /// How the rest of the current song is coming along, when it started playing before it was whole.
+    arriving: Option<Arc<Progress>>,
     /// A head start on the next song, and which.
     warming: Option<(String, JoinHandle<()>)>,
     sleep: SleepTimer,
@@ -100,6 +105,11 @@ struct Inner {
 fn wall_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
 }
+
+/// A song ready to play, and how the rest of it is coming along if it is not all here.
+type Opened = (Decoder, Option<Arc<Progress>>);
+
+const STOPPED: &str = "The song stopped downloading. Check your connection.";
 
 /// Cheap to clone: every clone is the same player.
 pub struct Engine<S>(Arc<Shared<S>>);
@@ -145,7 +155,7 @@ impl<S> Clone for Engine<S> {
 impl<S: AudioSource + 'static> Engine<S> {
     /// `on_change` is called after every change, on whatever thread made it and never while the player is held.
     pub fn new(cache: AudioCache<S>, library: Arc<Library>, runtime: Handle, on_change: impl Fn(Change) + Send + Sync + 'static) -> Self {
-        let inner = Inner { queue: Queue::default(), status: Status::Idle, error: None, output: None, eq: EqSettings::default(), sound: Sound::default(), volume: 1., speed: 1., device: None, recorder: Recorder::new(library.clone()), origins: HashMap::new(), resume: None, lost_output: false, turn: 0, loading: None, warming: None, sleep: SleepTimer::default(), watching: None };
+        let inner = Inner { queue: Queue::default(), status: Status::Idle, error: None, output: None, eq: EqSettings::default(), sound: Sound::default(), volume: 1., speed: 1., device: None, recorder: Recorder::new(library.clone()), origins: HashMap::new(), resume: None, hold: false, lost_output: false, turn: 0, loading: None, arriving: None, warming: None, sleep: SleepTimer::default(), watching: None };
         let episodes = Episodes::new(cache.beside("episodes"));
         Self(Arc::new(Shared { inner: Mutex::new(inner), library, cache, episodes, runtime, on_change: Box::new(on_change) }))
     }
@@ -300,7 +310,7 @@ impl<S: AudioSource + 'static> Engine<S> {
         let mut i = self.lock();
         i.turn += 1;
         i.close_song();
-        i.error = None;
+        (i.error, i.arriving, i.hold) = (None, None, false);
         if let Some(old) = i.loading.take() {
             old.abort(); // stops its fetch too
         }
@@ -329,15 +339,15 @@ impl<S: AudioSource + 'static> Engine<S> {
     }
 
     /// An episode, which plays while it downloads.
-    async fn episode(&self, id: &str) -> Result<Decoder, String> {
+    async fn episode(&self, id: &str) -> Result<Opened, String> {
         let url = self.0.library.episode_url(id).ok_or("This episode's address is not known. Open the show again.")?;
         let audio = match self.0.cache.find(id) {
             Some(kept) => Audio::Whole(kept),
             None => self.0.episodes.open(id, &url).await?,
         };
         spawn_blocking(move || match audio {
-            Audio::Whole(path) => Decoder::open(&path),
-            Audio::Growing { part, path, progress } => Decoder::open_growing(&part, &path, progress, path.extension().and_then(|e| e.to_str())),
+            Audio::Whole(path) => Decoder::open(&path).map(|d| (d, None)),
+            Audio::Growing { part, path, progress } => Decoder::open_growing(&part, &path, progress.clone(), path.extension().and_then(|e| e.to_str())).map(|d| (d, Some(progress))),
         })
         .await
         .expect("decoding does not panic")
@@ -345,15 +355,38 @@ impl<S: AudioSource + 'static> Engine<S> {
     }
 
     async fn load(&self, song: Song, turn: u64) {
-        let opened = if is_episode(&song.id) { self.episode(&song.id).await } else { self.opened(&song.id).await };
+        if is_episode(&song.id) {
+            return self.start(self.episode(&song.id).await, turn).await;
+        }
+        let mut whole = std::pin::pin!(self.file(&song.id));
+        // Whichever is first: the whole song, or enough of a long one. The fetch goes on either way, for as long as this does.
+        let file = tokio::select! {
+            biased;
+            file = &mut whole => file,
+            Some(early) = self.early(&song.id) => {
+                let _ = tokio::join!(self.start(Ok(early), turn), whole); // if the rest fails to come, `finished` sees it
+                return;
+            }
+        };
+        self.start(self.opened(file).await, turn).await;
+    }
+
+    async fn start(&self, opened: Result<Opened, String>, turn: u64) {
         let this = self.clone();
         // opening the speakers waits on Windows, so not on a thread others share
         spawn_blocking(move || this.begin(opened, turn)).await.expect("opening the speakers does not panic");
     }
 
-    async fn opened(&self, id: &str) -> Result<Decoder, String> {
-        match self.file(id).await {
-            Ok(path) => spawn_blocking(move || Decoder::open(&path)).await.expect("decoding does not panic").map_err(|e| match e {
+    /// The song before it is whole, or None if its kind of file cannot be read that way.
+    async fn early(&self, id: &str) -> Option<Opened> {
+        let (part, progress) = self.0.cache.arriving(id).await;
+        let path = self.0.cache.will_be(id);
+        spawn_blocking(move || Decoder::open_growing(&part, &path, progress.clone(), Some("m4a")).map(|d| (d, Some(progress)))).await.expect("decoding does not panic").ok()
+    }
+
+    async fn opened(&self, file: Result<PathBuf, FetchError>) -> Result<Opened, String> {
+        match file {
+            Ok(path) => spawn_blocking(move || Decoder::open(&path)).await.expect("decoding does not panic").map(|d| (d, None)).map_err(|e| match e {
                 DecodeError::Missing => "That file isn't on this computer any more.".to_owned(),
                 DecodeError::Unsupported(_) => "This song couldn't be played.".to_owned(),
             }),
@@ -363,29 +396,47 @@ impl<S: AudioSource + 'static> Engine<S> {
         }
     }
 
-    fn begin(&self, opened: Result<Decoder, String>, turn: u64) {
+    fn begin(&self, opened: Result<Opened, String>, turn: u64) {
+        let from = {
+            let i = self.lock();
+            if i.turn != turn {
+                return; // another song was asked for meanwhile
+            }
+            i.position() // nothing is playing, so this is where it was left, or the beginning
+        };
+        // with the player let go: a place that has not come yet is waited for
+        let opened = opened.and_then(|(mut d, arriving)| {
+            let near_the_end = d.duration() > Duration::ZERO && from + Duration::from_secs(2) > d.duration();
+            let from = if near_the_end || from.is_zero() || d.seek(from).is_err() { Duration::ZERO } else { from };
+            if arriving.as_ref().is_some_and(|p| p.has_failed()) { Err(STOPPED.to_owned()) } else { Ok((d, arriving, from)) }
+        });
         let mut i = self.lock();
         if i.turn != turn {
-            return; // another song was asked for meanwhile
+            return;
         }
         i.lost_output = false;
         let this = self.clone();
         let Some(song) = i.queue.current().cloned() else { return };
-        let from = match i.resume.take() {
-            Some((id, at)) if id == song.id => at,
-            _ => Duration::ZERO,
-        };
-        let opened = opened.map(|mut d| {
-            let near_the_end = d.duration() > Duration::ZERO && from + Duration::from_secs(2) > d.duration();
-            let from = if near_the_end || from.is_zero() || d.seek(from).is_err() { Duration::ZERO } else { from };
+        if opened.is_ok() {
+            i.resume = None; // else it is still where Retry should start
+        }
+        let mut coming = None;
+        let started = opened.map(|(d, arriving, from)| {
+            coming = arriving;
             (d, from)
-        });
-        let started = opened.and_then(|(d, from)| Output::start(d, from, &i.eq, i.sound, i.volume, i.speed, i.device.clone(), move |e| this.finished(e, turn)).map_err(|_| "There is nothing to play through. Connect headphones or speakers.".to_owned()));
+        }).and_then(|(d, from)| Output::start(d, from, &i.eq, i.sound, i.volume, i.speed, i.device.clone(), move |e| this.finished(e, turn)).map_err(|_| "There is nothing to play through. Connect headphones or speakers.".to_owned()));
         match started {
             Ok(o) => {
                 let origin = i.origins.get(&song.id).copied().unwrap_or_default();
                 i.recorder.playing(&song, o.position().as_millis() as i64, origin);
-                (i.status, i.output) = (Status::Playing, Some(o));
+                i.status = if std::mem::take(&mut i.hold) {
+                    o.set_playing(false);
+                    i.recorder.paused(o.position().as_millis() as i64);
+                    Status::Paused
+                } else {
+                    Status::Playing
+                };
+                (i.output, i.arriving) = (Some(o), coming);
             }
             Err(e) => (i.status, i.error) = (Status::Failed, Some(e)),
         }
@@ -402,6 +453,15 @@ impl<S: AudioSource + 'static> Engine<S> {
         }
         match event {
             OutputEvent::Moved => {
+                drop(i);
+                self.tell(&[Change::Player]);
+            }
+            OutputEvent::Ended if i.arriving.as_ref().is_some_and(|p| p.has_failed()) => {
+                // not its end, only the end of what came: keep the place, for Retry
+                let (at, current) = (i.position(), i.queue.current().map(|s| s.id.clone()));
+                i.close_song();
+                i.resume = current.map(|id| (id, at));
+                (i.status, i.error) = (Status::Failed, Some(STOPPED.into()));
                 drop(i);
                 self.tell(&[Change::Player]);
             }
@@ -521,13 +581,22 @@ impl<S: AudioSource + 'static> Engine<S> {
     }
 
     pub fn pause(&self) {
-        if self.lock().status == Status::Playing {
-            self.toggle();
+        let mut i = self.lock();
+        match i.status {
+            Status::Playing => {
+                drop(i);
+                self.toggle();
+            }
+            Status::Loading => i.hold = true,
+            _ => {}
         }
     }
 
     pub fn resume(&self) {
-        if self.lock().status == Status::Paused {
+        let mut i = self.lock();
+        i.hold = false;
+        if i.status == Status::Paused {
+            drop(i);
             self.toggle();
         }
     }
@@ -540,8 +609,8 @@ impl<S: AudioSource + 'static> Engine<S> {
             let to = if o.duration().is_zero() { to } else { to.min(o.duration().saturating_sub(Duration::from_millis(200))) };
             o.seek(to);
             i.recorder.sought(from.as_millis() as i64, to.as_millis() as i64);
-        } else if i.status == Status::Idle {
-            i.resume = i.queue.current().map(|s| (s.id.clone(), to)); // moving a song from last time before it plays
+        } else if matches!(i.status, Status::Idle | Status::Loading) {
+            i.resume = i.queue.current().map(|s| (s.id.clone(), to)); // moving a song before it plays: it starts from there
         }
         drop(i);
         self.tell(&[Change::Player]);

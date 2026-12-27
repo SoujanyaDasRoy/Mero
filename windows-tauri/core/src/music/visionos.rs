@@ -4,15 +4,20 @@
 use super::fetch::{Quality, Want};
 use std::{future::IntoFuture, path::Path, sync::Mutex, time::Duration};
 
-use reqwest::{Client, StatusCode, header::RANGE};
+use reqwest::{Client, RequestBuilder, Response, StatusCode, header::RANGE};
 use serde_json::{Value, json};
-use tokio::{io::AsyncWriteExt, time::timeout};
+use tokio::{io::{AsyncSeekExt, AsyncWriteExt}, time::timeout};
 
-use super::fetch::FetchError;
+use super::fetch::{FetchError, ask_again};
+use crate::playback::growing::Progress;
 
 const USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
 /// Some connections go quiet for a minute or more. Nothing arriving for this long ends the try, and the next one is usually fine.
 const QUIET: Duration = Duration::from_secs(6);
+/// Answers begin within a second. After this long the same is asked again on another connection, without giving up on the first.
+const ASK_AGAIN_AFTER: Duration = Duration::from_secs(2);
+/// The same in the middle of a song, where carrying on elsewhere costs next to nothing.
+const STALLED: Duration = Duration::from_secs(3);
 /// YouTube slows down anyone asking for more than this at once.
 const PIECE: u64 = 10_000_000;
 
@@ -21,6 +26,10 @@ pub struct VisionOs {
     /// The anonymous visitor YouTube last served. Kept while it works and dropped when refused. Measured 2026-12-17: one that works
     /// goes on working (240 of 240), about one new one in four is refused, and a refused one stays refused (0 of 120).
     visitor: Mutex<Option<String>>,
+}
+
+fn disk(e: std::io::Error) -> FetchError {
+    FetchError::Extraction(format!("the song could not be saved: {e}"))
 }
 
 async fn within<T>(work: impl IntoFuture<Output = reqwest::Result<T>>) -> Result<T, FetchError> {
@@ -34,27 +43,38 @@ async fn within<T>(work: impl IntoFuture<Output = reqwest::Result<T>>) -> Result
 
 impl VisionOs {
     pub fn new() -> Self {
-        Self { http: Client::builder().user_agent(USER_AGENT).build().expect("an HTTP client"), visitor: Mutex::new(None) }
+        // HTTP/1, so that trying again means another connection. With HTTP/2 every try shared the one that had gone silent, and a
+        // song took a minute (measured 2026-12-26). One idle connection at most: a silence kills those too, and with four of them every try got a dead
+        // one (21 s).
+        Self { http: Client::builder().user_agent(USER_AGENT).http1_only().pool_max_idle_per_host(1).build().expect("an HTTP client"), visitor: Mutex::new(None) }
     }
 
-    /// One try.
-    pub async fn fetch(&self, video_id: &str, to: &Path, want: Want) -> Result<(), FetchError> {
+    async fn answer(&self, question: impl Fn() -> RequestBuilder) -> Result<Response, FetchError> {
+        ask_again(ASK_AGAIN_AFTER, || within(question().send())).await
+    }
+
+    /// The same for a short answer, read to its end: a connection can also go silent half-way through one.
+    async fn words(&self, question: impl Fn() -> RequestBuilder) -> Result<String, FetchError> {
+        ask_again(ASK_AGAIN_AFTER, || async { within(within(question().send()).await?.text()).await }).await
+    }
+
+    /// One try. It carries on from what an earlier one left at `to`, which `progress` counts.
+    pub async fn fetch(&self, video_id: &str, to: &Path, want: Want, progress: &Progress) -> Result<(), FetchError> {
         let known = self.visitor.lock().unwrap().take();
         let visitor = match known {
             Some(v) => v,
             None => self.new_visitor().await?,
         };
-        self.fetch_as(&visitor, video_id, to, want).await?;
+        self.fetch_as(&visitor, video_id, to, want, progress).await?;
         *self.visitor.lock().unwrap() = Some(visitor); // only now: a refused one is never used again
         Ok(())
     }
 
     async fn new_visitor(&self) -> Result<String, FetchError> {
-        let answer = within(self.http.get("https://www.youtube.com/sw.js_data").send()).await?;
-        visitor_in(&within(answer.text()).await?).ok_or_else(|| FetchError::Extraction("no visitor id".into()))
+        visitor_in(&self.words(|| self.http.get("https://www.youtube.com/sw.js_data")).await?).ok_or_else(|| FetchError::Extraction("no visitor id".into()))
     }
 
-    async fn fetch_as(&self, visitor: &str, video_id: &str, to: &Path, want: Want) -> Result<(), FetchError> {
+    async fn fetch_as(&self, visitor: &str, video_id: &str, to: &Path, want: Want, progress: &Progress) -> Result<(), FetchError> {
         let body = json!({
             "videoId": video_id, "contentCheckOk": true, "racyCheckOk": true,
             "context": { "client": {
@@ -62,33 +82,47 @@ impl VisionOs {
                 "osVersion": "26.5.23O471", "userAgent": USER_AGENT, "hl": "en", "timeZone": "UTC", "utcOffsetMinutes": 0, "visitorData": visitor,
             } },
         });
-        let answer = self.http.post("https://www.youtube.com/youtubei/v1/player?prettyPrint=false").json(&body)
+        let answer = self.words(|| self.http.post("https://www.youtube.com/youtubei/v1/player?prettyPrint=false").json(&body)
             .header("X-YouTube-Client-Name", "101").header("X-YouTube-Client-Version", "1.02")
-            .header("X-Goog-Visitor-Id", visitor).header("Origin", "https://www.youtube.com").send();
-        let (url, size) = best_audio(&within(within(answer).await?.json()).await?, want)?;
-        self.download(&url, size, to).await
+            .header("X-Goog-Visitor-Id", visitor).header("Origin", "https://www.youtube.com")).await?;
+        let (url, size) = best_audio(&serde_json::from_str(&answer).map_err(|e| FetchError::Extraction(e.to_string()))?, want)?;
+        self.download(&url, size, to, progress).await
     }
 
-    async fn download(&self, url: &str, size: u64, to: &Path) -> Result<(), FetchError> {
-        let disk = |e: std::io::Error| FetchError::Extraction(format!("the song could not be saved: {e}"));
-        let mut file = tokio::fs::File::create(to).await.map_err(disk)?;
-        let mut got = 0;
+    async fn download(&self, url: &str, size: u64, to: &Path, progress: &Progress) -> Result<(), FetchError> {
+        let got = progress.written();
+        let mut file = tokio::fs::OpenOptions::new().create(true).write(true).truncate(got == 0).open(to).await.map_err(disk)?;
+        if got == 0 {
+            progress.set_total(size);
+        } else if progress.total() != size || file.metadata().await.map_err(disk)?.len() != got {
+            return Err(FetchError::Extraction("the rest is of another file".into()));
+        }
+        file.seek(std::io::SeekFrom::Start(got)).await.map_err(disk)?;
+        let came = self.pieces(url, got, size, &mut file, progress).await;
+        file.flush().await.map_err(disk)?; // even when it broke off: the next try carries on from here
+        came
+    }
+
+    async fn pieces(&self, url: &str, mut got: u64, size: u64, file: &mut tokio::fs::File, progress: &Progress) -> Result<(), FetchError> {
         while got < size {
             let range = format!("bytes={got}-{}", (got + PIECE).min(size) - 1);
-            let mut piece = within(self.http.get(url).header(RANGE, range).send()).await?;
+            let mut piece = self.answer(|| self.http.get(url).header(RANGE, &range)).await?;
             if piece.status() != StatusCode::PARTIAL_CONTENT {
                 return Err(FetchError::Extraction(piece.status().to_string()));
             }
             let before = got;
-            while let Some(bytes) = within(piece.chunk()).await? {
+            // when it goes silent, the rest is asked for on another connection, as long as this one brought something
+            while let Ok(bytes) = timeout(STALLED, piece.chunk()).await {
+                let Some(bytes) = bytes.map_err(|e| FetchError::Extraction(e.without_url().to_string()))? else { break };
                 file.write_all(&bytes).await.map_err(disk)?;
                 got += bytes.len() as u64;
+                progress.wrote(bytes.len() as u64);
             }
             if got == before {
                 return Err(FetchError::Extraction("the song stopped short".into()));
             }
         }
-        file.flush().await.map_err(disk)
+        Ok(())
     }
 }
 
@@ -149,6 +183,66 @@ mod tests {
         assert_eq!(best_audio(&json!({ "playabilityStatus": { "status": "ERROR", "reason": "Video unavailable" } }), Want::default()), Err(FetchError::Unavailable("Video unavailable".into())));
         assert_eq!(best_audio(&json!({ "playabilityStatus": { "status": "LOGIN_REQUIRED", "reason": "Sign in" } }), Want::default()), Err(FetchError::Extraction("Sign in".into())));
         assert!(best_audio(&json!({ "streamingData": { "adaptiveFormats": [{ "mimeType": "audio/mp4", "bitrate": 1, "signatureCipher": "x" }] } }), Want::default()).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_download_that_breaks_off_carries_on_from_there() {
+        use std::io::{Read, Write};
+        let song: Vec<u8> = (0..200_000u32).map(|n| (n % 251) as u8).collect();
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", server.local_addr().unwrap());
+        let whole = song.clone();
+        // the first answer breaks off after 70,000 bytes; the second gives what was asked for
+        let asked = std::thread::spawn(move || {
+            [70_000, usize::MAX].map(|most| {
+                let (mut to, _) = server.accept().unwrap();
+                let mut buf = [0; 4096];
+                let n = to.read(&mut buf).unwrap();
+                let head = String::from_utf8_lossy(&buf[..n]).to_lowercase();
+                let from: usize = head.split("bytes=").nth(1).unwrap().split('-').next().unwrap().parse().unwrap();
+                let rest = &whole[from..];
+                write!(to, "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", rest.len()).unwrap();
+                to.write_all(&rest[..rest.len().min(most)]).unwrap();
+                from
+            })
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let (to, progress) = (dir.path().join("a.part"), Progress::default());
+        let v = VisionOs { http: Client::builder().no_proxy().build().unwrap(), visitor: Mutex::new(None) };
+        assert!(v.download(&url, 200_000, &to, &progress).await.is_err());
+        assert_eq!(progress.written(), std::fs::metadata(&to).unwrap().len());
+        v.download(&url, 200_000, &to, &progress).await.unwrap();
+        assert!(std::fs::read(&to).unwrap() == song, "the two halves do not make the song");
+        assert_eq!(asked.join().unwrap(), [0, 70_000]);
+        assert!(v.download(&url, 300_000, &to, &progress).await.is_err(), "another file must not be joined on to this one");
+    }
+
+    /// A server whose first connection never answers; later ones answer "hello".
+    fn silent_at_first() -> String {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("http://{}", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let mut silent = Vec::new();
+            for (n, to) in server.incoming().enumerate() {
+                let mut to = to.unwrap();
+                if n == 0 {
+                    silent.push(to); // held open, saying nothing
+                    continue;
+                }
+                let _ = to.read(&mut [0; 4096]);
+                let _ = to.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello");
+            }
+        });
+        at
+    }
+
+    #[tokio::test]
+    async fn a_connection_that_says_nothing_is_not_waited_out() {
+        let (at, v, t) = (silent_at_first(), VisionOs::new(), std::time::Instant::now());
+        let answer = v.answer(|| v.http.get(&at)).await.unwrap();
+        assert_eq!(answer.text().await.unwrap(), "hello");
+        assert!(t.elapsed() < Duration::from_secs(4), "{:?}", t.elapsed());
     }
 
     #[test]
