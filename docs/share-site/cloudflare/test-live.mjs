@@ -3,6 +3,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
 const H = process.env.H || "http://127.0.0.1:8788";
+if (!["127.0.0.1", "localhost"].includes(new URL(H).hostname)) throw new Error("only a local site: this makes accounts");
 const rand = () => randomBytes(32).toString("base64url");
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
