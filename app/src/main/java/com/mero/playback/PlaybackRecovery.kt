@@ -23,6 +23,15 @@ internal sealed interface Recovery {
     data object GiveUp : Recovery
 }
 
+/** How often a track failed without getting further, and where. */
+internal data class Failed(val times: Int, val atMs: Long)
+
+/** Starting to play is not getting further: a bad spot in the middle of a song lets it start every time, for ever. */
+internal fun failedAgain(before: Failed?, atMs: Long): Failed =
+    if (before == null || atMs > before.atMs + FURTHER_MS) Failed(1, atMs) else Failed(before.times + 1, atMs)
+
+private const val FURTHER_MS = 5_000L
+
 private val BACKOFF_MS = longArrayOf(1_000, 4_000, 10_000)
 
 /** [failures] counts only the attempts made while online. */
@@ -61,7 +70,7 @@ class PlaybackRecovery(
 
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
-    private val failures = HashMap<String, Int>()
+    private val failures = HashMap<String, Failed>()
     private var waitingForNetwork = false
     private val retry = Runnable {
         if (player.playerError != null && player.playWhenReady) player.prepare()
@@ -89,10 +98,9 @@ class PlaybackRecovery(
         handler.removeCallbacksAndMessages(null)
     }
 
-    override fun onPlaybackStateChanged(playbackState: Int) {
-        // Only the track that played is cleared. Clearing everything would let a
-        // broken *next* track reset its own count on every retry and loop forever.
-        if (playbackState == Player.STATE_READY) player.currentMediaItem?.let { failures.remove(it.mediaId) }
+    /** Only the track that played through is cleared, or a broken *next* track would reset its own count and loop forever. */
+    override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+        if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) old.mediaItem?.let { failures.remove(it.mediaId) }
     }
 
     override fun onPlayerError(error: PlaybackException) {
@@ -107,8 +115,8 @@ class PlaybackRecovery(
         // Offline says nothing about the URL, and the cached audio is exactly
         // what can still play — keep both until there is a network to blame.
         if (online) invalidate(id)
-        val count = if (online) (failures[id] ?: 0) + 1 else failures[id] ?: 0
-        failures[id] = count
+        if (online) failures[id] = failedAgain(failures[id], if (index == player.currentMediaItemIndex) player.currentPosition else 0)
+        val count = failures[id]?.times ?: 0
 
         when (val next = recoveryFor(count, online, player.mediaItemCount > 1)) {
             is Recovery.RetryIn -> handler.postDelayed(retry, next.ms)

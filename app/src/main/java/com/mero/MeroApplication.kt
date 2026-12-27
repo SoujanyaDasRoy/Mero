@@ -152,11 +152,17 @@ class AppContainer(private val context: Context) {
         )
     }
 
-    private val librarySyncDebouncer by lazy { com.mero.Debouncer(appScope, 45_000) { librarySync.sync() } }
+    private val librarySyncDebouncer by lazy { com.mero.Debouncer(appScope, 4_000) { librarySync.sync() } }
+
+    /** What plays here, told to the person's other devices as it happens, and their word that the library changed. */
+    val live: com.mero.data.live.LiveLink by lazy {
+        val fetch = com.mero.Debouncer(appScope, 1_000) { librarySync.sync() } // a big change comes in several parts
+        com.mero.data.live.LiveLink(appScope, com.mero.BuildConfig.MERO_SITE, meroIdStore.token) { fetch.request("library") }
+    }
 
     /**
      * Library sync after a quiet moment: any change to what is synced asks for one, so a like or a new
-     * playlist reaches the other devices within about a minute. Watching the tables means no screen has to
+     * playlist reaches the other devices within seconds (see [live]). Watching the tables means no screen has to
      * remember to ask. Does nothing until the Mero ID exists.
      */
     fun watchLibraryForSync() {
@@ -189,6 +195,9 @@ class AppContainer(private val context: Context) {
         StreamRepository(FallbackPlayerApi(VisionOsPlayerApi(), ytDlpApi))
     }
 
+    /** A connection that says nothing for five seconds is given up for a new one, which carries on from the same byte. */
+    private fun http() = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(5_000).setReadTimeoutMs(5_000)
+
     /**
      * HTTP -> resolve mero:// to a live CDN URL -> cache the bytes on disk.
      * Shared by the player and by the next-track warm-up so both fill and read
@@ -201,23 +210,11 @@ class AppContainer(private val context: Context) {
         val resolving = ResolvingDataSource.Factory(
             DefaultDataSource.Factory(
                 ctx.applicationContext,
-                DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true),
+                http(),
             ),
             StreamResolver(streamRepository),
         )
-        val streaming = CacheDataSource.Factory()
-            .setCache(MediaCache.get(ctx))
-            .setUpstreamDataSourceFactory(resolving)
-            .setCacheKeyFactory(MediaCache.keyFactory)
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-
-        // Downloads are checked first, so a downloaded track never touches the
-        // network — which is the entire point of having downloaded it.
-        return CacheDataSource.Factory()
-            .setCache(MediaCache.downloads(ctx))
-            .setUpstreamDataSourceFactory(streaming)
-            .setCacheKeyFactory(MediaCache.keyFactory)
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        return MediaCache.reading(MediaCache.downloads(ctx), MediaCache.get(ctx), resolving)
     }
 
     /**
@@ -244,7 +241,7 @@ class AppContainer(private val context: Context) {
         val resolving = ResolvingDataSource.Factory(
             DefaultDataSource.Factory(
                 ctx.applicationContext,
-                DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true),
+                http(),
             ),
             StreamResolver(streamRepository, codec),
         )
@@ -291,6 +288,9 @@ class MeroApplication : Application(), SingletonImageLoader.Factory {
         CoroutineScope(Dispatchers.IO).launch { container.ytDlpApi.prepare() }
         container.outputRoute.start()
         CoroutineScope(Dispatchers.IO).launch { container.libraryRepository.tidyPlayEvents() }
+        container.appScope.launch(Dispatchers.IO) {
+            com.mero.playback.MediaCache.clearStrays(com.mero.playback.MediaCache.downloads(this@MeroApplication), container.libraryRepository.downloadedIds())
+        }
         container.watchLibraryForSync()
         com.mero.data.SongReminderWorker.schedule(this)
         com.mero.data.GroupSyncWorker.schedule(this)
@@ -311,11 +311,12 @@ class MeroApplication : Application(), SingletonImageLoader.Factory {
      * that latency ever actually matters.
      */
     private fun initInnerTube() {
+        com.mero.data.separateConnections()
         val locale = Locale.getDefault()
         YouTube.locale = YouTubeLocale(gl = locale.country.ifBlank { "US" }, hl = locale.language.ifBlank { "en" })
         YouTube.visitorData = YouTube.DEFAULT_VISITOR_DATA
         CoroutineScope(Dispatchers.IO).launch {
-            YouTube.visitorData().getOrNull()?.let { YouTube.visitorData = it }
+            com.mero.data.askYouTube { YouTube.visitorData() }.getOrNull()?.let { YouTube.visitorData = it }
         }
     }
 }

@@ -15,3 +15,7 @@
 # window is 1024 samples. Without this R8 fails the release build outright.
 -dontwarn sun.misc.**
 -dontwarn pl.edu.icm.jlargearrays.**
+
+# Reached by name to change its connection settings (separateConnections in AskAgain.kt).
+-keepclassmembers class com.zionhuang.innertube.YouTube { com.zionhuang.innertube.InnerTube innerTube; }
+-keepclassmembers class com.zionhuang.innertube.InnerTube { io.ktor.client.HttpClient httpClient; }

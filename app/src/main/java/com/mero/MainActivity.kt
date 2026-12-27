@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
     /** Reminders wait until Mero has gone unopened for a while; this is the clock. */
     override fun onStart() {
         super.onStart()
+        (application as MeroApplication).container.live.onScreen.value = true
         val container = (application as MeroApplication).container
         container.settings.putLong(com.mero.data.SettingsStore.LAST_OPENED, System.currentTimeMillis())
         // Pick up what friends changed in group playlists while Mero was in the background.
@@ -114,6 +115,7 @@ class MainActivity : ComponentActivity() {
      * close the task, which on the Settings screen looks exactly like a crash.
      */
     override fun onStop() {
+        (application as MeroApplication).container.live.onScreen.value = false
         super.onStop()
         if (isChangingConfigurations) return
         com.mero.ui.settings.AppIcon.applyPending(this)

@@ -27,8 +27,8 @@ android {
         applicationId = "com.mero"
         minSdk = 28
         targetSdk = 36
-        versionCode = 27
-        versionName = "1.17.3"
+        versionCode = 28
+        versionName = "1.17.4"
         // Mero's share site. A debug build can be pointed at a local copy for testing
         // (./gradlew -PmeroSite=http://10.0.2.2:8788 ...); a release build always uses the live one.
         buildConfigField("String", "MERO_SITE", "\"${(project.findProperty("meroSite") as String?) ?: "https://meroapp.pages.dev"}\"")
@@ -133,6 +133,7 @@ ksp {
 
 dependencies {
     implementation(project(":innertube"))
+    implementation(libs.ktor.client.okhttp) // already innertube's; named here to reach its settings (AskAgain.kt)
 
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.session)

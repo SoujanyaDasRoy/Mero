@@ -11,7 +11,7 @@ import com.zionhuang.innertube.pages.ArtistItemsPage
 
 class ArtistRepository {
     suspend fun artist(browseId: String): Result<ArtistPageData> = runCatchingCancellable {
-        val page = YouTube.artist(browseId).getOrThrow()
+        val page = askYouTube { YouTube.artist(browseId) }.getOrThrow()
 
         // Each section is expanded once and then partitioned. Expanding per
         // result type instead meant every "show more" endpoint was crawled
@@ -44,7 +44,7 @@ class ArtistRepository {
     }
 
     suspend fun albumSongs(browseId: String): Result<List<Song>> = runCatchingCancellable {
-        YouTube.album(browseId).getOrThrow().songs.map { it.toDomain() }
+        askYouTube { YouTube.album(browseId) }.getOrThrow().songs.map { it.toDomain() }
     }
 
     /**
@@ -55,13 +55,13 @@ class ArtistRepository {
      * is a better answer to their name than any single track.
      */
     suspend fun playlistSongs(playlistId: String): Result<List<Song>> = runCatchingCancellable {
-        val page = YouTube.playlist(playlistId).getOrThrow()
+        val page = askYouTube { YouTube.playlist(playlistId) }.getOrThrow()
         val songs = LinkedHashMap<String, Song>()
         page.songs.forEach { songs.putIfAbsent(it.id, it.toDomain()) }
         var next = page.songsContinuation
         var fetched = 1
         while (next != null && fetched < MAX_PLAYLIST_PAGES) {
-            val more = YouTube.playlistContinuation(next).getOrNull() ?: break
+            val more = next.let { token -> askYouTube { YouTube.playlistContinuation(token) } }.getOrNull() ?: break
             more.songs.forEach { songs.putIfAbsent(it.id, it.toDomain()) }
             next = more.continuation
             fetched++
@@ -71,14 +71,14 @@ class ArtistRepository {
 
     private suspend fun loadAll(endpoint: com.zionhuang.innertube.models.BrowseEndpoint): List<com.zionhuang.innertube.models.YTItem> {
         val items = mutableListOf<com.zionhuang.innertube.models.YTItem>()
-        var page: ArtistItemsPage? = YouTube.artistItems(endpoint).getOrNull()
+        var page: ArtistItemsPage? = askYouTube { YouTube.artistItems(endpoint) }.getOrNull()
         var count = 0
         // A few pages, not twenty: an artist with hundreds of singles made the
         // page crawl for ten seconds before showing anything, for lists that
         // are collapsed to their first few rows anyway.
         while (page != null && count++ < MAX_SECTION_PAGES) {
             items += page.items
-            page = page.continuation?.let { YouTube.artistItemsContinuation(it).getOrNull() }?.let {
+            page = page.continuation?.let { askYouTube { YouTube.artistItemsContinuation(it) }.getOrNull() }?.let {
                 ArtistItemsPage(page.title, it.items, it.continuation)
             }
         }

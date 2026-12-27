@@ -118,8 +118,8 @@ class LyricsRepository {
     }
 
     private suspend fun youtubeMusic(videoId: String): Lyrics {
-        val endpoint = YouTube.next(WatchEndpoint(videoId = videoId)).getOrNull()?.lyricsEndpoint ?: return Lyrics.None
-        val text = YouTube.lyrics(endpoint).getOrNull()?.takeIf { it.isNotBlank() } ?: return Lyrics.None
+        val endpoint = askYouTube { YouTube.next(WatchEndpoint(videoId = videoId)) }.getOrNull()?.lyricsEndpoint ?: return Lyrics.None
+        val text = askYouTube { YouTube.lyrics(endpoint) }.getOrNull()?.takeIf { it.isNotBlank() } ?: return Lyrics.None
         return Lyrics(plainLines(text), synced = false, source = "YouTube Music")
     }
 

@@ -148,6 +148,23 @@ class LibrarySyncTest {
         assertTrue(site.accounts[0].items.size >= 3) // a like, the playlist and its song
     }
 
+    @Test fun `the live connection hears of another Mero ID and of none`() = runBlocking {
+        val a = phone("a")
+        assertNull(a.store.token.value)
+        a.id.turnOn().getOrThrow()
+        val first = a.store.token.value
+        assertEquals(a.store.account()!!.token, first)
+
+        val b = phone("b")
+        b.id.turnOn().getOrThrow()
+        a.id.logInWithRecoveryCode(b.store.account()!!.recoveryCode).getOrThrow()
+        assertEquals(a.store.account()!!.token, a.store.token.value)
+        assertTrue(a.store.token.value != first)
+
+        a.id.turnOff().getOrThrow()
+        assertNull(a.store.token.value)
+    }
+
     @Test fun `at start a phone with no Mero ID makes none and waits to be asked`() = runBlocking {
         val a = phone("a")
         a.library.saveSongs(listOf(song("x")))

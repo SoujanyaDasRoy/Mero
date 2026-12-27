@@ -27,7 +27,7 @@ class RadioRepository(private val useV2: () -> Boolean = { true }) {
     private suspend fun raw(videoId: String): List<Song> {
         val now = System.currentTimeMillis()
         cache[videoId]?.takeIf { now - it.first < CACHE_MS }?.let { return it.second }
-        val songs = YouTube.next(WatchEndpoint(videoId = videoId)).getOrThrow()
+        val songs = askYouTube { YouTube.next(WatchEndpoint(videoId = videoId)) }.getOrThrow()
             .items
             .filter { it.id.isNotBlank() && it.id != videoId }
             .map { it.toDomain() }
@@ -68,9 +68,9 @@ class RadioRepository(private val useV2: () -> Boolean = { true }) {
 
     /** An artist's top songs, found by name; null on any failure. */
     private suspend fun topSongs(name: String): List<Song>? = runCatchingCancellable {
-        val hit = YouTube.search(name, YouTube.SearchFilter.FILTER_ARTIST).getOrThrow().items
+        val hit = askYouTube { YouTube.search(name, YouTube.SearchFilter.FILTER_ARTIST) }.getOrThrow().items
             .firstNotNullOfOrNull { it as? com.zionhuang.innertube.models.ArtistItem } ?: return@runCatchingCancellable null
-        YouTube.artist(hit.id).getOrThrow().sections
+        askYouTube { YouTube.artist(hit.id) }.getOrThrow().sections
             .flatMap { it.items }
             .mapNotNull { (it as? com.zionhuang.innertube.models.SongItem)?.toDomain() }
             .distinctBy { it.id }

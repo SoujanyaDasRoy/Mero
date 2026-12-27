@@ -1217,6 +1217,10 @@ private fun MeroContent(
     LaunchedEffect(following?.host?.id, following?.accepted, connection.controller != null) {
         if (following != null && connection.controller != null) friends.follow(following.host, followPlayer)
     }
+    // The music goes on at the computer: following a friend would start it here again.
+    LaunchedEffect(Unit) {
+        container.live.pause.collect { friends.overview.value?.following?.let { friends.stopListening(it.host.id) } }
+    }
     // Saying so when a friend lets this phone listen along, and when it ends.
     var wasFollowing by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(friendsOverview?.following?.accepted, friendsOverview?.following?.host?.id) {

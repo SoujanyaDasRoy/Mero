@@ -13,8 +13,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -63,11 +61,13 @@ class StreamRepository(private val api: PlayerApi) {
      */
     private val cache = ConcurrentHashMap<String, Cached>()
 
-    /** Extractions currently running, so concurrent callers share one. */
-    private val inFlight = ConcurrentHashMap<String, Deferred<ResolvedStream>>()
+    /** One song being looked up: how many are waiting for it, and whether it is only a guess at what comes next. */
+    private class Work(val stream: Deferred<ResolvedStream>, var guess: Boolean) {
+        var waiting = 0
+    }
 
-    /** One extraction at a time. See [inFlight] for why. */
-    private val extractionSlot = Semaphore(1)
+    /** Lookups under way, by key, so concurrent callers share one. Guarded by itself. */
+    private val running = HashMap<String, Work>()
 
     /** Outlives any single caller, so one giving up doesn't cancel the rest. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -89,61 +89,74 @@ class StreamRepository(private val api: PlayerApi) {
             return it
         }
 
-        val stream = inFlight(key, videoId, quality, codec).await()
+        val stream = share(key, videoId, quality, codec, guess = !forUi)
         if (forUi) _lastResolved.value = stream
         return stream
     }
 
     /**
-     * One extraction per key, however many callers ask for it.
+     * One lookup per key, however many callers ask for it.
      *
      * Without this, N concurrent requests for the same track each miss the
      * cache (which is only written on completion) and each spawn their own
      * yt-dlp subprocess. Observed on device: the same videoId extracted three
      * times concurrently, 39s / 41s / 43s, where one alone takes about eight.
      *
-     * The async runs in the repository's own scope, not the caller's, so a
-     * caller giving up does not cancel the extraction everyone else is
-     * awaiting.
+     * The work runs in the repository's own scope, so one caller giving up does
+     * not end it for the others. When the last one gives up it is stopped, and
+     * a guess is stopped as soon as another song is really asked for: only one
+     * yt-dlp runs at a time, and a song someone tapped used to wait up to 45 s
+     * behind one they had skipped, or one nobody had asked for.
      */
-    private fun inFlight(
+    private suspend fun share(
         key: String,
         videoId: String,
         quality: Quality,
         codec: CodecPreference,
-    ): Deferred<ResolvedStream> = inFlight.computeIfAbsent(key) {
-        scope.async {
-            try {
-                // yt-dlp is a Python subprocess, not a socket. Running several
-                // at once does not overlap latency, it multiplies it: the
-                // speculative prefetches turned a ~8s extraction into ~42s and
-                // starved the track the user had actually tapped.
-                extractionSlot.withPermit {
-                    cached(key) ?: run {
-                        val formats = withTimeout(EXTRACT_TIMEOUT_MS) { api.formatsFor(videoId) }
-                        val chosen = selectAudioFormat(formats, quality, codec)
-                            ?: error("No playable audio format for $videoId")
-                        ResolvedStream(
-                            url = chosen.url,
-                            headers = chosen.headers,
-                            bitrateKbps = chosen.bitrate / 1000,
-                            codec = chosen.codecLabel(),
-                            videoId = videoId,
-                        ).also { cache[key] = Cached(it, System.currentTimeMillis()) }
-                    }
+        guess: Boolean,
+    ): ResolvedStream {
+        val work = synchronized(running) {
+            if (!guess) running.filter { it.key != key && it.value.guess }.forEach { (other, it) ->
+                it.stream.cancel()
+                running.remove(other)
+            }
+            val work = running[key]?.takeIf { it.stream.isActive }
+                ?: Work(scope.async { lookUp(key, videoId, quality, codec) }, guess).also { running[key] = it }
+            if (!guess) work.guess = false
+            work.waiting++
+            work
+        }
+        try {
+            return work.stream.await()
+        } finally {
+            synchronized(running) {
+                if (--work.waiting == 0) {
+                    work.stream.cancel()
+                    running.remove(key, work)
                 }
-            } finally {
-                inFlight.remove(key)
             }
         }
+    }
+
+    private suspend fun lookUp(key: String, videoId: String, quality: Quality, codec: CodecPreference): ResolvedStream {
+        val formats = withTimeout(EXTRACT_TIMEOUT_MS) { api.formatsFor(videoId) }
+        val chosen = selectAudioFormat(formats, quality, codec) ?: error("No playable audio format for $videoId")
+        return ResolvedStream(
+            url = chosen.url,
+            headers = chosen.headers,
+            bitrateKbps = chosen.bitrate / 1000,
+            codec = chosen.codecLabel(),
+            videoId = videoId,
+        ).also { cache[key] = Cached(it, System.currentTimeMillis()) }
     }
 
     /**
      * Warms a track's URL so a later tap plays from memory.
      *
-     * Speculative, and treated as such: if an extraction is already running it
-     * gives up rather than queueing. A guess about what might be played next
-     * must never delay the track someone actually pressed.
+     * Speculative, and treated as such: if a lookup is already running it gives
+     * up rather than adding to it, and it is dropped when a song is really asked
+     * for (see [share]). A guess about what might be played next must never
+     * delay the track someone actually pressed.
      */
     suspend fun prefetch(videoId: String, quality: Quality = Quality.HIGH) {
         // Podcast episodes and phone files have nothing to extract. Guarded
@@ -151,7 +164,7 @@ class StreamRepository(private val api: PlayerApi) {
         if (!com.mero.domain.isYouTubeId(videoId)) return
         val key = "$videoId:${quality.name}:${codecPreference.name}"
         if (cached(key) != null) return
-        if (extractionSlot.availablePermits == 0) return
+        if (synchronized(running) { running.isNotEmpty() }) return
         runCatchingCancellable {
             resolve(videoId, quality, codec = codecPreference, forUi = false)
         }.onFailure { Log.w(TAG, "prefetch of $videoId skipped: ${it.message}") }

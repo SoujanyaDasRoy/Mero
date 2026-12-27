@@ -58,10 +58,10 @@ class SearchRepository(
     suspend fun resolveLink(link: YouTubeLink): Result<List<Song>> = runCatchingCancellable {
         val id = link.videoId
         if (id == null) {
-            return@runCatchingCancellable YouTube.queue(playlistId = link.playlistId).getOrThrow().map { it.toDomain() }
+            return@runCatchingCancellable askYouTube { YouTube.queue(playlistId = link.playlistId) }.getOrThrow().map { it.toDomain() }
         }
-        YouTube.queue(listOf(id)).getOrNull()?.firstOrNull()?.let { return@runCatchingCancellable listOf(it.toDomain()) }
-        val details = YouTube.player(id).getOrThrow().videoDetails ?: error("That video can't be played")
+        askYouTube { YouTube.queue(listOf(id)) }.getOrNull()?.firstOrNull()?.let { return@runCatchingCancellable listOf(it.toDomain()) }
+        val details = askYouTube { YouTube.player(id) }.getOrThrow().videoDetails ?: error("That video can't be played")
         listOf(
             Song(
                 id = details.videoId,
@@ -80,7 +80,7 @@ class SearchRepository(
     suspend fun resolveIds(ids: List<String>): Result<List<Song>> = runCatchingCancellable {
         val found = HashMap<String, Song>()
         ids.chunked(50).forEach { chunk ->
-            YouTube.queue(chunk).getOrNull()?.forEach { found[it.id] = it.toDomain() }
+            askYouTube { YouTube.queue(chunk) }.getOrNull()?.forEach { found[it.id] = it.toDomain() }
         }
         ids.mapNotNull { found[it] }
     }
@@ -96,9 +96,9 @@ class SearchRepository(
                 return@runCatchingCancellable firstPlaylistPage(query.trim())
             }
             val page = if (continuation.isNullOrBlank()) {
-                YouTube.search(query.trim(), type.filter()).getOrThrow()
+                askYouTube { YouTube.search(query.trim(), type.filter()) }.getOrThrow()
             } else {
-                YouTube.searchContinuation(continuation).getOrThrow()
+                askYouTube { YouTube.searchContinuation(continuation) }.getOrThrow()
             }
             var items = page.items.mapNotNull { it.toSearchItem() }
             // Few catalogue songs usually means what was typed is a video's
@@ -106,7 +106,7 @@ class SearchRepository(
             // the video results are added behind them.
             if (type == SearchResultType.Song && continuation.isNullOrBlank() && items.size < MIN_SONGS_BEFORE_VIDEOS) {
                 val videos = runCatchingCancellable {
-                    YouTube.search(query.trim(), YouTube.SearchFilter.FILTER_VIDEO).getOrThrow()
+                    askYouTube { YouTube.search(query.trim(), YouTube.SearchFilter.FILTER_VIDEO) }.getOrThrow()
                 }.getOrNull()?.items?.mapNotNull { it.toSearchItem() }.orEmpty()
                 val have = items.mapTo(HashSet()) { it.id }
                 items = items + videos.filter { it.type == SearchResultType.Song && it.id !in have }
@@ -132,10 +132,10 @@ class SearchRepository(
      */
     private suspend fun firstPlaylistPage(query: String): SearchResultPage {
         val featured = runCatchingCancellable {
-            YouTube.search(query, YouTube.SearchFilter.FILTER_FEATURED_PLAYLIST).getOrThrow()
+            askYouTube { YouTube.search(query, YouTube.SearchFilter.FILTER_FEATURED_PLAYLIST) }.getOrThrow()
         }.getOrNull()
         val community = runCatchingCancellable {
-            YouTube.search(query, YouTube.SearchFilter.FILTER_COMMUNITY_PLAYLIST).getOrThrow()
+            askYouTube { YouTube.search(query, YouTube.SearchFilter.FILTER_COMMUNITY_PLAYLIST) }.getOrThrow()
         }.getOrNull()
 
         val merged = LinkedHashMap<String, SearchItem>()
@@ -236,7 +236,7 @@ object InnerTubeSearchApi : SearchApi {
     private const val MAX_PAGES = 5
 
     override suspend fun searchSongs(query: String): List<Song> {
-        var page = YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrThrow()
+        var page = askYouTube { YouTube.search(query, YouTube.SearchFilter.FILTER_SONG) }.getOrThrow()
         val songs = LinkedHashMap<String, Song>()
         var fetched = 1
 
@@ -249,7 +249,7 @@ object InnerTubeSearchApi : SearchApi {
             val next = page.continuation
             if (next == null || songs.size >= TARGET_RESULTS || fetched >= MAX_PAGES) break
             // A failed continuation just means fewer results, never no results.
-            page = YouTube.searchContinuation(next).getOrNull() ?: break
+            page = askYouTube { YouTube.searchContinuation(next) }.getOrNull() ?: break
             fetched++
         }
         return songs.values.toList()
@@ -259,7 +259,7 @@ object InnerTubeSearchApi : SearchApi {
 /** Autocomplete as you type, also anonymous. */
 object InnerTubeSuggestApi : SuggestApi {
     override suspend fun suggest(query: String): Suggestions {
-        val result = YouTube.searchSuggestions(query).getOrThrow()
+        val result = askYouTube { YouTube.searchSuggestions(query) }.getOrThrow()
         return Suggestions(
             queries = result.queries,
             songs = result.recommendedItems
