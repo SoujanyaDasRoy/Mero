@@ -290,6 +290,20 @@ decides, so no CRDT is needed). If the site is unreachable, playlists keep worki
 *Revisit trigger:* D1 or KV storage past half of the free tier, more than about 50 people using it, or a leaked
 group link being abused (then: per-group owner tokens and a "reset link").
 
+### Why a person's devices hold a connection open (2026-12-27)
+
+The PC shows what the phone plays at once and can carry on from the same spot ("Play here"), and a change on one device
+reaches the others in seconds. Each device holds one WebSocket to the share site; a Durable Object per Mero ID (Worker
+`mero-live`, `docs/share-site/live`) passes what is said between them and stores nothing.
+
+*Alternatives:* asking every few seconds (rejected: about 17,000 requests a day per open device against 100,000 free, and
+still late); a push service (rejected: Firebase means a Google account for the project and does not reach the PC).
+
+The connection sleeps between messages, so an idle one costs nothing. The phone holds it only while music plays, while Mero
+is on screen, and for ten minutes after. Losing it costs only the liveness: the library still syncs every few minutes.
+
+*Revisit trigger:* the free tier's 100,000 Durable Object requests a day running out, or friends' songs wanting the same.
+
 ### Why the Windows app is Tauri, Rust and React (2026-12-17)
 
 The first Windows app was C# and WinUI 3. It worked, but WinUI built in code made each screen slow to change, and its

@@ -121,7 +121,7 @@ export async function authed(env, request) {
   if (!token) return { error: unauthorised() };
   const hash = await sha256hex(token);
   const s = await env.DB.prepare(
-    `SELECT s.id, s.account, s.seen, s.country, a.username, a.day, a.day_items
+    `SELECT s.id, s.account, s.name, s.seen, s.country, a.username, a.day, a.day_items
      FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.hash = ?1`,
   ).bind(hash).first();
   if (!s) return { error: unauthorised() };

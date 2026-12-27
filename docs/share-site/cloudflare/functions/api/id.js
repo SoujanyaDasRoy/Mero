@@ -1,6 +1,7 @@
 import { json } from "../_lib.js";
 import { LIMITS, busy, overLimit, readJson } from "../_groups.js";
 import { HASH, KEY, MAX_ID_BODY, authed, deviceName, sha256hex } from "../_id.js";
+import { cutOff } from "../_live.js";
 
 // POST /api/id  { proof, session, name, existing? }  ->  201 { username }   404 { error: "unknown" } when `existing` is set and no such account
 // Proof of the recovery code is the credential. Makes the account if it's new (an updated phone does this by
@@ -41,7 +42,8 @@ export async function onRequestGet({ request, env }) {
 }
 
 // DELETE /api/id  ->  204. The account, its library, sessions, login requests, friends and presence, at once.
-export async function onRequestDelete({ request, env }) {
+export async function onRequestDelete(context) {
+  const { request, env } = context;
   const a = await authed(env, request);
   if (a.error) return a.error;
   const id = a.s.account;
@@ -54,5 +56,6 @@ export async function onRequestDelete({ request, env }) {
     env.DB.prepare("DELETE FROM presence WHERE account = ?1").bind(id),
     env.DB.prepare("DELETE FROM accounts WHERE id = ?1").bind(id),
   ]);
+  cutOff(context, id);
   return new Response(null, { status: 204 });
 }

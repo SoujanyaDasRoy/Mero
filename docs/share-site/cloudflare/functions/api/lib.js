@@ -1,6 +1,7 @@
 import { json } from "../_lib.js";
 import { readBody } from "../_groups.js";
 import { B64URL, DAY_ITEMS, DAY_MS, MAX_BLOB, MAX_ITEMS, MAX_LIB_BODY, OP, PAGE_CHARS, SITE_DAY_ITEMS, SLOT, authed } from "../_id.js";
+import { libraryChanged } from "../_live.js";
 
 // The synced library: the newest encrypted value of each slot. Writing a slot replaces it and gives it the
 // account's next seq, so a device asks for everything after the last seq it saw and gets each changed thing
@@ -26,7 +27,8 @@ export async function onRequestGet({ request, env }) {
 }
 
 // POST /api/lib  { items: [{ slot, op, blob }] } (1..1,000, body ≤ 1 MB)  ->  { head }
-export async function onRequestPost({ request, env }) {
+export async function onRequestPost(context) {
+  const { request, env } = context;
   const a = await authed(env, request);
   if (a.error) return a.error;
   const bytes = await readBody(request, MAX_LIB_BODY);
@@ -66,6 +68,7 @@ export async function onRequestPost({ request, env }) {
     env.DB.prepare("INSERT INTO budget (day, items) VALUES (?1, ?2) ON CONFLICT(day) DO UPDATE SET items = items + ?2").bind(day, items.length),
     env.DB.prepare("SELECT COALESCE(MAX(seq), 0) AS head FROM lib_items WHERE account = ?1").bind(a.s.account),
   ]);
+  libraryChanged(context, a.s);
   return json({ head: head.results[0].head });
 }
 

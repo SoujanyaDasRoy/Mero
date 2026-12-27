@@ -1,0 +1,15 @@
+# What plays on a Mero ID's own devices, live. The Pages project (../cloudflare) can't hold a Durable Object itself, so it is
+# this Worker's, and reached only through that project: it has no address of its own.
+name = "mero-live"
+main = "index.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+preview_urls = false
+
+[[durable_objects.bindings]]
+name = "LIVE"
+class_name = "Live"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Live"]
