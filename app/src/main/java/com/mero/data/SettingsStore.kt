@@ -141,7 +141,6 @@ class SettingsStore(context: Context, name: String = "settings") {
          * installed, is still waiting, or has gone from disk.
          */
         const val UPDATE_FILE_VERSION = "update_file_version"
-        const val UPDATE_FILE_NAME = "update_file_name"
         const val UPDATE_FILE_SIZE = "update_file_size"
         const val UPDATE_DOWNLOAD_ID = "update_download_id"
 

@@ -340,18 +340,21 @@ private fun FriendsListening(
                         .width(260.dp)
                         .height(72.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(scheme.secondaryContainer)
+                        .background(scheme.surfaceContainerHigh)
                         .clickableScaled(onClick = onOpen),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Artwork(p.thumb, size = 72, radius = 16)
                     Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
-                        Text(f.name, fontSize = 12.sp, color = scheme.onSecondaryContainer.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(p.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(p.artist, fontSize = 12.sp, color = scheme.onSecondaryContainer.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            com.mero.ui.friends.Avatar(f.name, f.id, 18)
+                            Text(f.name, fontSize = 12.sp, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(p.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(p.artist, fontSize = 12.sp, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (following?.host?.id == f.id) {
-                        Text(if (following.accepted) "Together" else "Asked", Modifier.padding(end = 14.dp), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSecondaryContainer)
+                        Text(if (following.accepted) "Together" else "Asked", Modifier.padding(end = 14.dp), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = scheme.primary)
                     } else {
                         androidx.compose.material3.FilledIconButton(onClick = { onListen(f) }, Modifier.padding(end = 10.dp)) {
                             Icon(Icons.Rounded.Headphones, "Listen along with ${f.name}")

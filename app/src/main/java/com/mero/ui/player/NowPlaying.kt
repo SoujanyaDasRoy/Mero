@@ -8,6 +8,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -202,8 +204,11 @@ private fun StandardPlayer(
     // Fades in from the page colour and back out, so it meets the system bars without a seam.
     val page = scheme.background
 
+    BoxWithConstraints(modifier) {
+    // On a short screen the cover gives way, not the buttons under it, which need this much.
+    val coverMax = (maxHeight - 420.dp).coerceAtLeast(120.dp)
     Column(
-        modifier
+        Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
@@ -226,8 +231,10 @@ private fun StandardPlayer(
         CoverGestures(
             ui.liked, actions.onLike, actions.onPrev, actions.onNext,
             Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 28.dp),
+                .align(Alignment.CenterHorizontally)
+                .padding(horizontal = 28.dp)
+                .widthIn(max = coverMax)
+                .fillMaxWidth(),
         ) {
             Artwork(
                 ui.song.thumbnailUrl,
@@ -287,6 +294,7 @@ private fun StandardPlayer(
         }
         PlayerToolsRow(actions, ui.output)
         Spacer(Modifier.height(8.dp))
+    }
     }
 }
 

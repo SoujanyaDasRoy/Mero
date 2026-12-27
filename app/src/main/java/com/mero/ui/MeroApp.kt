@@ -77,7 +77,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import com.mero.ui.components.barRelease
+import com.mero.data.friends.together
+import com.mero.data.release
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Column
@@ -455,8 +456,24 @@ private fun MeroContent(
             updates.fetchInBackground()
         }
     }
-    // The bar across the top is put off per version: a newer one brings it back.
+    // The pill across the top is put off per version: a newer one brings it back.
     var putOff by rememberSaveable { mutableStateOf<String?>(null) }
+    var updateSheet by rememberSaveable { mutableStateOf(false) }
+    var whatsNew by remember { mutableStateOf<com.mero.data.Release?>(null) }
+    // In the app's own scope: a download must outlive the button that began it.
+    fun downloadUpdate() { updateState.release()?.let { updateScope.launch { updates.download(it) } } }
+    fun installUpdate() { (updateState as? UpdateState.Downloaded)?.let { updates.install(it.uri) } }
+    if (updateSheet) {
+        com.mero.ui.components.UpdateSheet(
+            state = updateState,
+            onDownload = ::downloadUpdate,
+            onInstall = ::installUpdate,
+            onStartOver = { updateState.release()?.let { updateScope.launch { updates.startOver(it) } } },
+            onLater = { putOff = updateState.release()?.versionName },
+            onClosed = { updateSheet = false },
+        )
+    }
+    whatsNew?.let { com.mero.ui.components.WhatsNewSheet(it) { whatsNew = null } }
 
     DisposableEffect(Unit) { onDispose { connection.release() } }
 
@@ -475,7 +492,6 @@ private fun MeroContent(
     // Friends and Listen Along (docs/superpowers/plans/2026-12-12-friends-and-listen-along.md).
     val friends = remember { com.mero.data.friends.FriendsController(com.mero.data.friends.FriendsApi()) { container.meroIdStore.account()?.token } }
     val friendsOverview by friends.overview.collectAsStateWithLifecycle()
-    var friendsError by remember { mutableStateOf<String?>(null) }
     var pendingFriendCode by remember { mutableStateOf<String?>(null) }
     var liked by remember { mutableStateOf(false) }
     var shuffle by remember { mutableStateOf(false) }
@@ -501,7 +517,9 @@ private fun MeroContent(
     // The one update moment worth interrupting for: one that actually landed.
     // Consumed, so it is said once and not on every recomposition.
     LaunchedEffect(Unit) {
-        container.updateRepository.consumeJustInstalled()?.let { say("Updated to Mero $it") }
+        val version = updates.consumeJustInstalled() ?: return@LaunchedEffect
+        whatsNew = updates.installedRelease()
+        if (whatsNew == null) say("Updated to Mero $version")
     }
     // MediaItem only carries ids and display metadata, so the domain objects
     // the UI needs are looked up by the id the player reports back.
@@ -1142,7 +1160,7 @@ private fun MeroContent(
     }
 
     fun friendAct(action: suspend com.mero.data.friends.FriendsApi.(String) -> Unit) {
-        scope.launch { friendsError = friends.act(action) }
+        scope.launch { friends.act(action)?.let(::say) }
     }
 
     fun playWithSimilar(song: Song, source: String) {
@@ -1169,11 +1187,14 @@ private fun MeroContent(
 
     fun listenAlongWith(friend: com.mero.data.friends.Friend) {
         scope.launch {
-            // Said in passing: this is asked for from Home and from the card, where the Friends screen's own line is not in sight.
             val problem = friends.listenAlong(friend.id)
             if (problem != null) say(problem)
             else if (friends.overview.value?.following?.accepted != true) say("Asked ${friend.name}. You'll start when they say yes.")
         }
+    }
+
+    fun stopListening(id: Long) {
+        scope.launch { friends.stopListening(id)?.let(::say) }
     }
 
     // Friends while the app is open: look every 20 s (requests and listen asks show up), tell the site what plays here.
@@ -1202,12 +1223,13 @@ private fun MeroContent(
     }
     // Listening along: this player keeps to where the friend is (a new song there starts here within a couple of seconds).
     val following = friendsOverview?.following
+    val together = friendsOverview?.together()
     val followPlayer = remember {
         object : com.mero.data.friends.FollowPlayer {
             override val now get() = com.mero.data.friends.MyPlayback(current?.id, connection.controller?.currentPosition ?: 0, connection.controller?.playWhenReady == true)
             override fun play(host: com.mero.data.friends.Presence, hostName: String) {
                 val song = Song(id = host.video, title = host.title, artist = host.artist, durationSec = (host.durationMs / 1000).toInt(), thumbnailUrl = host.thumb)
-                playFrom(song, listOf(song), "Listening along with $hostName")
+                playFrom(song, listOf(song), "$hostName's music")
             }
             override fun seekTo(ms: Long) { connection.controller?.seekTo(ms) }
             override fun pause() { connection.controller?.pause() }
@@ -1225,8 +1247,8 @@ private fun MeroContent(
     var wasFollowing by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(friendsOverview?.following?.accepted, friendsOverview?.following?.host?.id) {
         val f = friendsOverview?.following?.takeIf { it.accepted }
-        if (f != null && wasFollowing != f.host.name) say("Listening along with ${f.host.name}")
-        if (f == null && wasFollowing != null) say("Listening along ended")
+        if (f != null && wasFollowing != f.host.name) say("You're listening with ${f.host.name}")
+        if (f == null && wasFollowing != null) say("You're listening on your own again")
         wasFollowing = f?.host?.name
     }
     // A song picked by hand while listening along ends it. In the app's own scope: the next song must not cut this short.
@@ -1297,12 +1319,13 @@ private fun MeroContent(
     // A friend asking to listen along or to be friends: a floating card over whatever screen is open.
     com.mero.ui.friends.FriendPopup(
         overview = friendsOverview,
+        quiet = destination?.hasRoute(FriendsRoute::class) == true && !expanded,
         onListen = ::listenAlongWith,
         onOpenFriends = { openFrom(FriendsRoute) },
-        onAllowListen = { id -> scope.launch { friendsError = friends.act { allowListen(it, id) } } },
-        onDeclineListen = { id -> scope.launch { friendsError = friends.act { endListen(it, id) } } },
-        onAcceptFriend = { id -> scope.launch { friendsError = friends.act { accept(it, id) } } },
-        onDeclineFriend = { id -> scope.launch { friendsError = friends.act { remove(it, id) } } },
+        onAllowListen = { id -> friendAct { allowListen(it, id) } },
+        onDeclineListen = { id -> friendAct { endListen(it, id) } },
+        onAcceptFriend = { id -> friendAct { accept(it, id) } },
+        onDeclineFriend = { id -> friendAct { remove(it, id) } },
     )
     incomingGroup?.let { (code, group) ->
         val n = group.songIds.size
@@ -1524,13 +1547,13 @@ private fun MeroContent(
         onOpenedHandled()
     }
 
-    // The update notification: straight to Settings, where the update card
-    // sits at the top. Cleared last, for the same reason as openedAudio.
+    // The update notification: straight to the update's sheet. Cleared last, for the same reason as openedAudio.
     val wantsUpdate = openUpdate?.collectAsStateWithLifecycle()?.value == true
     LaunchedEffect(wantsUpdate) {
         if (!wantsUpdate) return@LaunchedEffect
         expanded = false
-        openTab(SettingsRoute)
+        if (updates.state.value.release() == null) updates.check(manual = true)
+        updateSheet = updates.state.value.release() != null
         onOpenUpdateHandled()
     }
 
@@ -1715,21 +1738,14 @@ private fun MeroContent(
         ) { _ ->
 
             Box(Modifier.fillMaxSize()) {
-                val barRelease = updateState.barRelease()?.takeIf { it.versionName != putOff }
+                val offered = updateState.release()?.takeIf { it.versionName != putOff }
                 androidx.compose.animation.AnimatedVisibility(
-                    barRelease != null,
+                    offered != null,
                     Modifier.align(Alignment.TopCenter),
                     enter = androidx.compose.animation.expandVertically(),
                     exit = androidx.compose.animation.shrinkVertically(),
                 ) {
-                    com.mero.ui.components.UpdateBar(
-                        state = updateState,
-                        onDownload = {
-                            (updateState as? UpdateState.Available)?.let { scope.launch { updates.download(it.release) } }
-                        },
-                        onInstall = { (updateState as? UpdateState.Downloaded)?.let { updates.install(it.uri) } },
-                        onDismiss = { putOff = barRelease?.versionName },
-                    )
+                    com.mero.ui.components.UpdatePill(updateState, onOpen = { updateSheet = true }, onDownload = ::downloadUpdate, onInstall = ::installUpdate)
                 }
                 NavHost(
                     navController = navController,
@@ -1737,7 +1753,7 @@ private fun MeroContent(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(top = androidx.compose.animation.core.animateDpAsState(
-                            if (barRelease != null) com.mero.ui.components.UPDATE_BAR_HEIGHT else 0.dp,
+                            if (offered != null) com.mero.ui.components.UPDATE_PILL_HEIGHT else 0.dp,
                             label = "update-bar",
                         ).value),
                     // Between tabs, a plain fade: neither is further in than the other. Into a page, it comes from
@@ -1815,11 +1831,7 @@ private fun MeroContent(
                             onPull = {
                                 scope.launch {
                                     updates.check(manual = true)
-                                    when (val u = updates.state.value) {
-                                        is UpdateState.Available -> say("Mero " + u.release.versionName + " is out")
-                                        is UpdateState.Downloaded -> say("Mero " + u.release.versionName + " is ready to install")
-                                        else -> Unit
-                                    }
+                                    if (updates.state.value.release() != null) putOff = null
                                     updates.fetchInBackground()
                                 }
                             },
@@ -2650,22 +2662,21 @@ private fun MeroContent(
                         com.mero.ui.friends.FriendsScreen(
                             overview = friendsOverview,
                             signedIn = friends.signedIn,
-                            error = friendsError,
                             actions = com.mero.ui.friends.FriendsActions(
                                 onBack = { navController.popBackStack() },
                                 onTurnOnMeroId = {
                                     scope.launch {
-                                        // Said on the screen: a button that does nothing reads as broken.
-                                        friendsError = container.meroId.turnOn().exceptionOrNull()?.let { com.mero.ui.settings.meroIdProblem(it) }
+                                        // Said out loud: a button that does nothing reads as broken.
+                                        container.meroId.turnOn().exceptionOrNull()?.let { say(com.mero.ui.settings.meroIdProblem(it)) }
                                         friends.refresh()
                                     }
                                 },
-                                onAsk = { who -> friendAct { ask(it, who) } },
+                                onAsk = { who -> friends.act { ask(it, who) } },
                                 onAccept = { id -> friendAct { accept(it, id) } },
                                 onRemove = { id -> friendAct { remove(it, id) } },
-                                onListenAlong = { id -> scope.launch { friendsError = friends.listenAlong(id) } },
+                                onListenAlong = ::listenAlongWith,
                                 onAllowListen = { id -> friendAct { allowListen(it, id) } },
-                                onEndListen = { id -> scope.launch { friendsError = friends.stopListening(id) } },
+                                onEndListen = ::stopListening,
                                 onPlaySong = { f ->
                                     f.presence?.let { p ->
                                         val song = Song(id = p.video, title = p.title, artist = p.artist, durationSec = (p.durationMs / 1000).toInt(), thumbnailUrl = p.thumb)
@@ -2776,16 +2787,12 @@ private fun MeroContent(
                                     )
                                 }
                             },
-                            onCheckUpdates = { scope.launch { updates.check(manual = true) } },
-                            onDownloadUpdate = {
-                                (updateState as? UpdateState.Available)?.let { available ->
-                                    scope.launch { updates.download(available.release) }
+                            onUpdates = {
+                                scope.launch {
+                                    if (updates.state.value.release() == null) updates.check(manual = true)
+                                    updateSheet = updates.state.value.release() != null
                                 }
                             },
-                            onInstallUpdate = {
-                                (updateState as? UpdateState.Downloaded)?.let { updates.install(it.uri) }
-                            },
-                            onDiscardDownload = { updates.discardDownload() },
                         )
                     }
                 }
@@ -2836,6 +2843,7 @@ private fun MeroContent(
                             onNext = { playNext() },
                             onQueue = { overlay = "queue" },
                             covered = expanded,
+                            together = together,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         )
                     }
@@ -3012,13 +3020,17 @@ private fun MeroContent(
                         // Not the queue-forward one: its list scrolls vertically, and a swipe meant for the list would
                         // close the player instead.
                         .pullDownToClose(playerVariant != PlayerVariant.QueueForward) { expanded = false },
+                    // What each layout is painted on, for the strip behind the "listening together" pill.
+                    color = if (playerVariant == PlayerVariant.Standard) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.surfaceContainer,
                 ) {
+                    Column {
+                    together?.let { com.mero.ui.friends.TogetherBar(it, ::stopListening) { expanded = false; openFrom(FriendsRoute) } }
                     CompositionLocalProvider(com.mero.ui.player.LocalSpectrum provides audioEffects.spectrum) {
                     NowPlayingScreen(
                         variant = playerVariant,
                         ui = PlayerUi(
                             song = song,
-                            source = playSource,
+                            source = together?.takeIf { it.following }?.let { it.person.name + "'s music" } ?: playSource,
                             playing = playing,
                             liked = liked,
                             shuffle = shuffle,
@@ -3103,7 +3115,9 @@ private fun MeroContent(
                             onAddToPlaylist = { addingToPlaylist = song },
                             onOutput = { com.mero.playback.openOutputSwitcher(context) },
                         ),
+                        modifier = Modifier.weight(1f),
                     )
+                    }
                     }
                 }
             }

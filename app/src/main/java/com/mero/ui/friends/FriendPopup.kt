@@ -7,11 +7,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Headphones
@@ -35,10 +32,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +68,8 @@ private const val STARTED_MS = 8_000L
 @Composable
 fun FriendPopup(
     overview: FriendsOverview?,
+    /** The Friends screen is in sight: everything the card would say is on it. */
+    quiet: Boolean,
     onListen: (Friend) -> Unit,
     onOpenFriends: () -> Unit,
     onAllowListen: (Long) -> Unit,
@@ -78,7 +77,7 @@ fun FriendPopup(
     onAcceptFriend: (Long) -> Unit,
     onDeclineFriend: (Long) -> Unit,
 ) {
-    var hidden by remember { mutableStateOf(emptySet<String>()) }
+    var hidden by rememberSaveable { mutableStateOf(emptySet<String>()) }
     val starts = remember { FriendStarts() }
     var started by remember { mutableStateOf<Started?>(null) }
     LaunchedEffect(overview) { overview?.let { o -> starts.look(o).firstOrNull()?.let { started = Started(it) } } }
@@ -89,10 +88,10 @@ fun FriendPopup(
         }
     }
     val asks = buildList {
-        overview?.listenAsks?.forEach { add(Ask("l${it.id}", it, "${it.name} wants to listen along", "They'll hear what you play, from right where you are.", "Let them", "Not now")) }
+        overview?.listenAsks?.forEach { add(Ask("l${it.id}", it, "${it.name} wants to listen along", "They'll hear what you play", "Let them", "Not now")) }
         overview?.incoming?.forEach { add(Ask("f${it.id}", it, "${it.name} wants to be friends", it.username?.let { u -> "@$u on Mero" } ?: "On Mero", "Accept", "Decline")) }
     }.filter { it.key !in hidden }
-    val card: Card? = asks.firstOrNull() ?: started
+    val card: Card? = if (quiet) null else asks.firstOrNull() ?: started
 
     // The last card stays drawn while it leaves.
     val last = remember { arrayOfNulls<Card>(1) }
@@ -110,7 +109,7 @@ fun FriendPopup(
             Surface(
                 modifier = Modifier.statusBarsPadding().padding(12.dp).fillMaxWidth(),
                 shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = if (last[0] is Ask) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                 tonalElevation = 6.dp,
                 shadowElevation = 12.dp,
             ) {
@@ -149,7 +148,10 @@ private fun StartedCard(friend: Friend, onListen: () -> Unit, onOpen: () -> Unit
     ) {
         Artwork(p.thumb, 52, radius = 14)
         Column(Modifier.weight(1f)) {
-            Text("${friend.name} is playing", fontSize = 12.sp, color = scheme.primary, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Avatar(friend.name, friend.id, 18)
+                Text("${friend.name} is playing", fontSize = 12.sp, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             Text(p.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(p.artist, fontSize = 12.sp, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -165,16 +167,11 @@ private fun StartedCard(friend: Friend, onListen: () -> Unit, onOpen: () -> Unit
 private fun AskCard(ask: Ask, onYes: () -> Unit, onNo: () -> Unit, onLater: (() -> Unit)?) {
     val scheme = MaterialTheme.colorScheme
     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
-        Box(
-            Modifier.size(40.dp).clip(CircleShape).background(scheme.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(ask.person.name.trim().take(1).uppercase(), color = scheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
-        }
+        Avatar(ask.person.name, ask.person.id, 42)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(ask.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(ask.body, fontSize = 13.sp, color = scheme.onSurfaceVariant)
+            Text(ask.body, fontSize = 13.sp, color = scheme.onPrimaryContainer.copy(alpha = 0.8f))
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onYes) { Text(ask.yes) }
                 TextButton(onClick = onNo) { Text(ask.no) }

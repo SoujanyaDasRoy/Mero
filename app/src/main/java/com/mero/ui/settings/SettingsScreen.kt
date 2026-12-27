@@ -1,6 +1,5 @@
 package com.mero.ui.settings
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,13 +55,10 @@ import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -148,10 +144,8 @@ fun SettingsScreen(
     appVersion: String,
     updateState: UpdateState,
     onSourceClick: () -> Unit,
-    onCheckUpdates: () -> Unit,
-    onDownloadUpdate: () -> Unit,
-    onInstallUpdate: () -> Unit,
-    onDiscardDownload: () -> Unit,
+    /** Looks for an update, or opens the one there is. */
+    onUpdates: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -163,17 +157,6 @@ fun SettingsScreen(
     var section by rememberSaveable { mutableStateOf<String?>(null) }
     BackHandler(enabled = section != null) { section = null }
 
-    // Arriving from the home banner lands on whatever row was last scrolled to,
-    // which is rarely the card the banner promised. Go to it.
-    val showingUpdate = updateState is UpdateState.Available ||
-        updateState is UpdateState.Downloading ||
-        updateState is UpdateState.Downloaded
-    LaunchedEffect(showingUpdate) {
-        if (showingUpdate) {
-            section = null
-            listState.animateScrollToItem(0)
-        }
-    }
     LaunchedEffect(section) { listState.scrollToItem(0) }
 
     if (confirmClearDownloads) {
@@ -220,24 +203,6 @@ fun SettingsScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            // An available update goes above everything. It is the one thing on
-            // this screen that is time-sensitive, and burying it under twenty
-            // switches is how nobody updates.
-            item {
-                AnimatedVisibility(
-                    updateState is UpdateState.Available ||
-                        updateState is UpdateState.Downloading ||
-                        updateState is UpdateState.Downloaded,
-                ) {
-                    UpdateCard(
-                        state = updateState,
-                        onDownload = onDownloadUpdate,
-                        onInstall = onInstallUpdate,
-                        onDiscard = onDiscardDownload,
-                    )
-                }
-            }
-
             if (section == null) {
                 item(key = "profile") {
                     ProfileCard(displayName) { section = SettingsTopic.You.id }
@@ -604,7 +569,7 @@ fun SettingsScreen(
                         Icons.Rounded.SystemUpdate,
                         "Check for updates",
                         updateSummary(updateState, appVersion),
-                        onClick = onCheckUpdates,
+                        onClick = onUpdates,
                     ) {
                         when (updateState) {
                             is UpdateState.Checking -> CircularProgressIndicator(
@@ -633,7 +598,7 @@ fun SettingsScreen(
                     PreferenceRow(
                         Icons.Rounded.HelpOutline,
                         "How updating works",
-                        "Mero checks on its own. Tap Download, then Install.",
+                        "New versions download by themselves on Wi-Fi. You tap Install.",
                         onClick = if (com.mero.BuildConfig.DEBUG) {
                             { if (++debugTaps >= 7) { debugTaps = 0; showEvents = true } }
                         } else null,
@@ -846,126 +811,16 @@ private fun AccentSwatches(
     }
 }
 
-/**
- * The update, once there is one: what it is, how big, and one button.
- *
- * Deliberately not a dialog. A dialog interrupts whatever someone opened
- * Settings to do and gets dismissed reflexively; a card waits.
- */
-@Composable
-private fun UpdateCard(
-    state: UpdateState,
-    onDownload: () -> Unit,
-    onInstall: () -> Unit,
-    onDiscard: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val release = when (state) {
-        is UpdateState.Available -> state.release
-        is UpdateState.Downloading -> state.release
-        is UpdateState.Downloaded -> state.release
-        else -> null
-    } ?: return
-
-    Column(
-        Modifier
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
-            .background(scheme.primaryContainer)
-            .padding(18.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Rounded.SystemUpdate,
-                null,
-                tint = scheme.onPrimaryContainer,
-                modifier = Modifier.size(20.dp),
-            )
-            Text(
-                "Mero " + release.versionName + " is out",
-                Modifier.padding(start = 10.dp),
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = scheme.onPrimaryContainer,
-            )
-        }
-        if (release.notes.isNotBlank()) {
-            Text(
-                release.notes.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
-                    .removePrefix("**").removeSuffix("**"),
-                Modifier.padding(top = 8.dp),
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                color = scheme.onPrimaryContainer.copy(alpha = 0.85f),
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.height(14.dp))
-        if (state is UpdateState.Downloading) {
-            LinearProgressIndicator(
-                progress = { state.fraction },
-                modifier = Modifier.fillMaxWidth(),
-                color = scheme.onPrimaryContainer,
-                trackColor = scheme.onPrimaryContainer.copy(alpha = 0.2f),
-            )
-            Text(
-                (state.fraction * 100).toInt().toString() + "% of " + megabytes(release.sizeBytes),
-                Modifier.padding(top = 8.dp),
-                fontSize = 12.sp,
-                color = scheme.onPrimaryContainer.copy(alpha = 0.85f),
-            )
-        } else {
-            val ready = state as? UpdateState.Downloaded
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = if (ready != null) onInstall else onDownload,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(
-                        if (ready != null) "Install" else "Download · " + megabytes(release.sizeBytes),
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
-                if (ready != null) {
-                    // A download that will not install is worse than no
-                    // download: without this the card offers the same broken
-                    // file forever.
-                    OutlinedButton(onClick = onDiscard) { Text("Discard") }
-                }
-            }
-            Text(
-                when {
-                    ready != null && ready.resumed ->
-                        "Downloaded already, but not installed — the last attempt " +
-                            "did not finish. Install it again, or discard it and " +
-                            "start over."
-                    ready != null -> "Also saved as Downloads/" + ready.fileName
-                    else -> "Installs over this version. Nothing is lost."
-                },
-                Modifier.padding(top = 10.dp),
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
-                color = scheme.onPrimaryContainer.copy(alpha = 0.85f),
-            )
-        }
-    }
-}
-
 /** The line under "Check for updates", which is where every state ends up. */
 private fun updateSummary(state: UpdateState, appVersion: String): String = when (state) {
     is UpdateState.Checking -> "Asking GitHub…"
     is UpdateState.UpToDate -> appVersion + " is the latest version"
     is UpdateState.Available -> state.release.versionName + " is available"
-    is UpdateState.Downloading -> "Downloading… " + (state.fraction * 100).toInt() + "%"
+    is UpdateState.Downloading -> "Downloading " + state.release.versionName
     is UpdateState.Downloaded -> "Ready to install"
     is UpdateState.Failed -> state.message
     is UpdateState.Idle -> "Version " + appVersion
 }
-
-private fun megabytes(bytes: Long): String =
-    if (bytes <= 0) "download" else (bytes / 1_000_000).toString() + " MB"
 
 /**
  * A row of mutually exclusive options that looks like one control: a track with

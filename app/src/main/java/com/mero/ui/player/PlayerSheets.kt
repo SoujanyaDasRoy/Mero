@@ -80,6 +80,8 @@ fun MiniPlayer(
     onQueue: () -> Unit,
     /** The full player is over it: its text stops sliding, since nobody can see it. */
     covered: Boolean = false,
+    /** Music shared with a friend: they show on the cover, and in place of the artist. */
+    together: com.mero.data.friends.Together? = null,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -124,7 +126,12 @@ fun MiniPlayer(
                 .padding(start = 8.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Artwork(song.thumbnailUrl, 48, radius = 8)
+            Box {
+                Artwork(song.thumbnailUrl, 48, radius = 8)
+                if (together != null) {
+                    com.mero.ui.friends.Avatar(together.person.name, together.person.id, 20, Modifier.align(Alignment.BottomEnd))
+                }
+            }
             Column(
                 Modifier
                     .weight(1f)
@@ -138,10 +145,10 @@ fun MiniPlayer(
                     maxLines = 1,
                 )
                 Text(
-                    song.artist,
+                    together?.line ?: song.artist,
                     Modifier.basicMarquee(iterations = if (covered) 0 else Int.MAX_VALUE),
                     fontSize = 12.sp,
-                    color = scheme.onSurfaceVariant,
+                    color = if (together != null) scheme.primary else scheme.onSurfaceVariant,
                     maxLines = 1,
                 )
             }
