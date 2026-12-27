@@ -1,6 +1,7 @@
 package com.mero.ui.friends
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,18 +11,27 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,12 +44,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,16 +65,22 @@ import com.mero.data.friends.Friend
 import com.mero.data.friends.FriendLink
 import com.mero.data.friends.FriendsOverview
 import com.mero.data.friends.Person
+import com.mero.data.friends.ago
+import com.mero.data.friends.listeningWithYou
 import com.mero.ui.components.Artwork
+import com.mero.ui.components.BigButton
+import com.mero.ui.components.MeroSheet
+import kotlinx.coroutines.launch
 
-/** What the Friends screen can ask for; MeroApp runs each against the site (FriendsController.act). */
+/** What the Friends screen can ask for; MeroApp runs each against the site and says so when one fails. */
 data class FriendsActions(
     val onBack: () -> Unit,
     val onTurnOnMeroId: () -> Unit,
-    val onAsk: (String) -> Unit,
+    /** Sends a request; what to tell the person when it fails, or null. */
+    val onAsk: suspend (String) -> String?,
     val onAccept: (Long) -> Unit,
     val onRemove: (Long) -> Unit,
-    val onListenAlong: (Long) -> Unit,
+    val onListenAlong: (Friend) -> Unit,
     val onAllowListen: (Long) -> Unit,
     val onEndListen: (Long) -> Unit,
     val onPlaySong: (Friend) -> Unit,
@@ -66,214 +90,322 @@ data class FriendsActions(
 )
 
 /**
- * Friends: listen requests on top, who is playing what (live first), Listen along; then adding a friend, your friend
- * link (shared through the phone's share sheet), requests, and whether friends see what you play.
+ * Friends: whoever wants something first, then a card for each friend playing now, then a row for everyone else.
+ * Adding a friend, one friend's details, and your own name and privacy each open in a sheet.
  */
 @Composable
-fun FriendsScreen(
-    overview: FriendsOverview?,
-    signedIn: Boolean,
-    error: String?,
-    actions: FriendsActions,
-    contentPadding: PaddingValues,
-) {
+fun FriendsScreen(overview: FriendsOverview?, signedIn: Boolean, actions: FriendsActions, contentPadding: PaddingValues) {
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var you by rememberSaveable { mutableStateOf(false) }
+    var opened by rememberSaveable { mutableStateOf<Long?>(null) }
     val scheme = MaterialTheme.colorScheme
+    val ready = overview?.takeIf { signedIn }
+
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item {
+        item(key = "top") {
             Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = actions.onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-                Text("Friends", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text("Friends", Modifier.weight(1f), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                if (ready != null) {
+                    IconButton(onClick = { adding = true }) { Icon(Icons.Rounded.PersonAdd, "Add a friend") }
+                    IconButton(onClick = { you = true }) { Avatar(ready.me.name ?: ready.me.username ?: "You", null, 32) }
+                }
             }
         }
         if (!signedIn) {
-            item {
-                Text(
-                    "Friends use your Mero ID: it keeps your library in step across your devices and lets friends find you. No email, no Google account.",
-                    color = scheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
-                Button(onClick = actions.onTurnOnMeroId) { Text("Turn on Mero ID") }
-                if (error != null) Text(error, Modifier.padding(top = 12.dp), color = scheme.error)
+            item(key = "off") {
+                Empty(
+                    "Listen with friends",
+                    "See what friends are playing and listen along. This uses a Mero ID, which also keeps your library safe. No email, no Google account.",
+                ) { BigButton("Turn on Mero ID", actions.onTurnOnMeroId) }
             }
             return@LazyColumn
         }
         if (overview == null) {
-            item { Text("Looking for your friends…", color = scheme.onSurfaceVariant) }
+            item(key = "wait") { Text("Looking for your friends…", Modifier.padding(8.dp), color = scheme.onSurfaceVariant) }
             return@LazyColumn
         }
-        items(overview.listenAsks, key = { "ask" + it.id }) { p ->
-            Banner("${p.name} wants to listen along with you", "They'll hear what you play, at the same spot.") {
-                TextButton(onClick = { actions.onEndListen(p.id) }) { Text("Not now") }
-                Button(onClick = { actions.onAllowListen(p.id) }) { Text("Let them") }
-            }
-        }
-        items(overview.listeners, key = { "listener" + it.id }) { p ->
-            Banner("${p.name} is listening along with you", null) {
-                TextButton(onClick = { actions.onEndListen(p.id) }) { Text("Stop") }
-            }
-        }
-        overview.following?.let { f ->
-            item(key = "following") {
-                Banner(
-                    if (f.accepted) "You're listening along with ${f.host.name}" else "Waiting for ${f.host.name} to let you listen",
-                    if (f.accepted) "Play something yourself and you'll stop following." else null,
-                ) { TextButton(onClick = { actions.onEndListen(f.host.id) }) { Text(if (f.accepted) "Stop" else "Cancel") } }
-            }
-        }
-        if (error != null) item(key = "error") { Text(error, color = scheme.error) }
 
-        val live = overview.friends.filter(overview::isLive)
-        val rest = overview.friends - live.toSet()
+        items(overview.listenAsks, key = { "ask" + it.id }) { p ->
+            Box(Modifier.animateItem()) {
+                AskRow(p, "${p.name} wants to listen along", "They'll hear what you play", "Let them", "Not now", { actions.onAllowListen(p.id) }) { actions.onEndListen(p.id) }
+            }
+        }
+        items(overview.incoming, key = { "in" + it.id }) { p ->
+            Box(Modifier.animateItem()) {
+                AskRow(p, "${p.name} wants to be friends", p.username?.let { "@$it" }, "Accept", "Decline", { actions.onAccept(p.id) }) { actions.onRemove(p.id) }
+            }
+        }
+        if (overview.listeners.isNotEmpty()) {
+            item(key = "listeners") {
+                Column(Modifier.animateItem().padding(bottom = 12.dp).fillMaxWidth().clip(CARD).background(scheme.surfaceContainerHigh).padding(vertical = 8.dp)) {
+                    val line = listeningWithYou(overview.listeners).orEmpty()
+                    val one = overview.listeners.size == 1
+                    if (!one) Text(line, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), fontWeight = FontWeight.SemiBold)
+                    overview.listeners.forEach { p ->
+                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Avatar(p.name, p.id, 32)
+                            Text(if (one) line else p.name, Modifier.weight(1f), fontWeight = if (one) FontWeight.SemiBold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            TextButton(onClick = { actions.onEndListen(p.id) }) { Text("Stop") }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Whoever you listen with stays on top, their music paused or not.
+        val with = overview.following?.host?.id
+        val live = overview.friends.filter { it.id == with || overview.isLive(it) }.sortedByDescending { it.id == with }
+        val rest = (overview.friends - live.toSet()).sortedByDescending { it.presence?.at ?: 0 }
         if (overview.friends.isEmpty()) {
             item(key = "none") {
-                Text("No friends on Mero yet. Share your friend link below, or add someone by their username.", color = scheme.onSurfaceVariant)
+                Empty("No friends here yet", "Send your link to someone who uses Mero. When they open it, they can add you.") {
+                    BigButton("Share my link") { actions.onShareLink(FriendLink.forCode(overview.me.code)) }
+                    TextButton(onClick = { adding = true }, Modifier.fillMaxWidth()) { Text("Find them by username") }
+                }
             }
         }
-        if (live.isNotEmpty()) item(key = "live-head") { SectionTitle("Listening now") }
-        items(live, key = { "f" + it.id }) { Box(Modifier.animateItem()) { FriendRow(it, overview, true, actions) } }
-        if (rest.isNotEmpty()) item(key = "rest-head") { SectionTitle(if (live.isEmpty()) "Your friends" else "Everyone else") }
-        items(rest, key = { "f" + it.id }) { Box(Modifier.animateItem()) { FriendRow(it, overview, false, actions) } }
+        if (live.isNotEmpty()) item(key = "live-head") { Heading("Listening now") }
+        items(live, key = { "f" + it.id }) { Box(Modifier.animateItem()) { LiveCard(it, overview, actions) { opened = it.id } } }
+        if (rest.isNotEmpty()) item(key = "rest-head") { Heading(if (live.isEmpty()) "Your friends" else "Earlier") }
+        items(rest, key = { "f" + it.id }) { Box(Modifier.animateItem()) { FriendRow(it, overview, actions) { opened = it.id } } }
+    }
 
-        item(key = "add") { AddFriend(overview, actions) }
-        if (overview.incoming.isNotEmpty() || overview.outgoing.isNotEmpty()) {
-            item(key = "req-head") { SectionTitle("Requests") }
-            items(overview.incoming, key = { "in" + it.id }) { Box(Modifier.animateItem()) { RequestRow(it, true, actions) } }
-            items(overview.outgoing, key = { "out" + it.id }) { Box(Modifier.animateItem()) { RequestRow(it, false, actions) } }
-        }
-        item(key = "you") { YouCard(overview, actions) }
+    if (ready == null) return
+    if (adding) AddFriendSheet(ready, actions) { adding = false }
+    if (you) YouSheet(ready, actions) { you = false }
+    ready.friends.find { it.id == opened }?.let { f -> FriendSheet(f, ready, actions) { opened = null } }
+}
+
+private val CARD = RoundedCornerShape(22.dp)
+
+@Composable
+private fun Heading(text: String) = Text(text, Modifier.padding(top = 10.dp, bottom = 8.dp), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+
+@Composable
+private fun Empty(title: String, line: String, buttons: @Composable () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(top = 56.dp, start = 12.dp, end = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(Icons.Rounded.Group, null, Modifier.size(56.dp), tint = scheme.primary)
+        Text(title, Modifier.padding(top = 16.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(line, Modifier.padding(top = 6.dp, bottom = 22.dp), color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        buttons()
     }
 }
 
+/** Someone waiting for an answer. */
 @Composable
-private fun SectionTitle(text: String) =
-    Text(text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp, bottom = 2.dp))
-
-@Composable
-private fun Banner(title: String, line: String?, buttons: @Composable () -> Unit) {
+private fun AskRow(p: Person, title: String, line: String?, yes: String, no: String, onYes: () -> Unit, onNo: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(scheme.secondaryContainer).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = scheme.onSecondaryContainer)
-        if (line != null) Text(line, fontSize = 13.sp, color = scheme.onSecondaryContainer.copy(alpha = 0.8f))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) { buttons() }
-    }
-}
-
-/** A friend's initial in a soft circle: there are no profile pictures. */
-@Composable
-private fun Avatar(name: String, size: Int, live: Boolean = false) {
-    val scheme = MaterialTheme.colorScheme
-    Box {
-        Box(
-            Modifier.size(size.dp).clip(CircleShape).background(scheme.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) { Text(name.take(1).uppercase(), fontWeight = FontWeight.Bold, fontSize = (size * 0.42).sp, color = scheme.onPrimaryContainer) }
-        if (live) {
-            Box(
-                Modifier.align(Alignment.BottomEnd).size(14.dp).clip(CircleShape).background(scheme.surface).padding(3.dp)
-                    .clip(CircleShape).background(Color(0xFF7FD8CA)),
-            )
-        }
-    }
-}
-
-private fun ago(ms: Long) = when {
-    ms < 60_000 -> "just now"
-    ms < 3_600_000 -> "${ms / 60_000} min ago"
-    ms < 86_400_000 -> "${ms / 3_600_000} h ago"
-    else -> "${ms / 86_400_000} d ago"
-}
-
-@Composable
-private fun FriendRow(f: Friend, o: FriendsOverview, live: Boolean, actions: FriendsActions) {
-    val scheme = MaterialTheme.colorScheme
-    var menu by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(scheme.surfaceContainerHigh).padding(12.dp),
+        Modifier.padding(bottom = 10.dp).fillMaxWidth().clip(CARD).background(scheme.primaryContainer).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(p.name, p.id, 42)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 19.sp, color = scheme.onPrimaryContainer, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            if (line != null) Text(line, fontSize = 13.sp, color = scheme.onPrimaryContainer.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(onClick = onNo) { Icon(Icons.Rounded.Close, no, tint = scheme.onPrimaryContainer) }
+        Button(onClick = onYes, contentPadding = PaddingValues(horizontal = 16.dp)) { Text(yes) }
+    }
+}
+
+/** A friend playing now, or the one you listen with: their song, and Listen along (or the way out). */
+@Composable
+private fun LiveCard(f: Friend, o: FriendsOverview, actions: FriendsActions, onOpen: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val p = f.presence
+    val with = o.following?.takeIf { it.host.id == f.id }
+    Column(Modifier.padding(bottom = 10.dp).fillMaxWidth().clip(CARD).background(scheme.surfaceContainerHigh).clickable(onClick = onOpen).padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Artwork(p?.thumb, 76, radius = 16)
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Avatar(f.name, f.id, 20)
+                    Text(f.name, fontSize = 13.sp, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(p?.title ?: "Nothing playing", Modifier.padding(top = 3.dp), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (p != null) Text(p.artist, fontSize = 13.sp, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (o.isLive(f)) Icon(Icons.Rounded.GraphicEq, "Playing", Modifier.size(22.dp), tint = scheme.primary)
+        }
+        Spacer(Modifier.height(12.dp))
+        if (with == null) {
+            Button(onClick = { actions.onListenAlong(f) }, Modifier.fillMaxWidth()) { IconAndText(Icons.Rounded.Headphones, "Listen along") }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (with.accepted) "You're listening together" else "Asked. Waiting for a yes", Modifier.weight(1f), fontSize = 14.sp, color = scheme.onSurfaceVariant)
+                FilledTonalButton(onClick = { actions.onEndListen(f.id) }) { Text(if (with.accepted) "Leave" else "Cancel") }
+            }
+        }
+    }
+}
+
+private fun lastPlayed(f: Friend, o: FriendsOverview) = when {
+    !f.sharing -> "Listens privately"
+    f.presence == null -> "Hasn't played anything yet"
+    else -> f.presence.title + ", " + ago(o.now - f.presence.at)
+}
+
+/** Everyone else: what they played last, and a cover that plays it. */
+@Composable
+private fun FriendRow(f: Friend, o: FriendsOverview, actions: FriendsActions, onOpen: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onOpen).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Avatar(f.name, 44, live)
-        val p = f.presence
+        Avatar(f.name, f.id, 44)
         Column(Modifier.weight(1f)) {
-            Text(f.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                when {
-                    !f.sharing -> "Keeps what they play private"
-                    p == null -> "Hasn't played anything yet"
-                    live -> "▶ ${p.title} · ${p.artist}"
-                    else -> "${p.title} · ${p.artist} · ${ago(o.now - p.at)}"
-                },
-                fontSize = 13.sp, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            Text(f.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(lastPlayed(f, o), fontSize = 13.sp, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (p != null && f.sharing) Artwork(p.thumb, 40, radius = 8)
-        when {
-            o.following?.host?.id == f.id -> FilledTonalButton(onClick = { actions.onEndListen(f.id) }) { Text(if (o.following.accepted) "Stop" else "Cancel") }
-            live && f.sharing -> Button(onClick = { actions.onListenAlong(f.id) }, contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Listen") }
-            p != null && f.sharing -> FilledTonalButton(onClick = { actions.onPlaySong(f) }, contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Play") }
+        if (f.sharing && f.presence != null) CoverPlay(f, 48, actions)
+    }
+}
+
+/** The cover of a friend's last song, with a play sign on it. */
+@Composable
+private fun CoverPlay(f: Friend, size: Int, actions: FriendsActions) = Box(
+    Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Play ${f.presence?.title}") { actions.onPlaySong(f) },
+    contentAlignment = Alignment.Center,
+) {
+    Artwork(f.presence?.thumb, size, radius = 12)
+    Box(Modifier.size(size.dp).background(Color.Black.copy(alpha = 0.35f)))
+    Icon(Icons.Rounded.PlayArrow, "Play", Modifier.size(24.dp), tint = Color.White)
+}
+
+@Composable
+private fun IconAndText(icon: ImageVector, text: String) {
+    Icon(icon, null, Modifier.size(20.dp))
+    Spacer(Modifier.width(8.dp))
+    Text(text, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+private fun SheetTitle(title: String, line: String? = null) {
+    Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    if (line != null) Text(line, Modifier.padding(top = 4.dp), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun AddFriendSheet(o: FriendsOverview, actions: FriendsActions, onClosed: () -> Unit) = MeroSheet(onClosed) {
+    val scheme = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    val link = FriendLink.forCode(o.me.code)
+    var copied by remember { mutableStateOf(false) }
+    var who by rememberSaveable { mutableStateOf("") }
+    var asking by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    fun ask() {
+        if (who.isBlank() || asking) return
+        asking = true
+        scope.launch {
+            problem = actions.onAsk(who)
+            if (problem == null) who = ""
+            asking = false
         }
-        Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
-            DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Remove ${f.name}") }, onClick = { menu = false; actions.onRemove(f.id) })
+    }
+    SheetTitle("Add a friend", "Send your link. When they open it, they can add you.")
+    Spacer(Modifier.height(18.dp))
+    Button(onClick = { actions.onShareLink(link) }, Modifier.fillMaxWidth().height(52.dp)) { IconAndText(Icons.Rounded.Share, "Share my link") }
+    Spacer(Modifier.height(8.dp))
+    FilledTonalButton(onClick = { clipboard.setText(AnnotatedString(link)); copied = true }, Modifier.fillMaxWidth().height(52.dp)) {
+        IconAndText(Icons.Rounded.ContentCopy, if (copied) "Copied" else "Copy link")
+    }
+    Text("Or find them", Modifier.padding(top = 24.dp, bottom = 8.dp), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    OutlinedTextField(
+        who, { who = it; problem = null },
+        Modifier.fillMaxWidth(),
+        singleLine = true,
+        placeholder = { Text("Username or link") },
+        shape = RoundedCornerShape(26.dp),
+        isError = problem != null,
+        supportingText = problem?.let { { Text(it) } },
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Send),
+        keyboardActions = KeyboardActions(onSend = { ask() }),
+        trailingIcon = {
+            Button(onClick = ::ask, Modifier.padding(end = 6.dp), enabled = who.isNotBlank() && !asking, contentPadding = PaddingValues(horizontal = 18.dp)) { Text("Add") }
+        },
+    )
+    if (o.outgoing.isNotEmpty()) {
+        Text("Waiting for", Modifier.padding(top = 20.dp, bottom = 4.dp), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        o.outgoing.forEach { p ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Avatar(p.name, p.id, 40)
+                Text(p.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TextButton(onClick = { actions.onRemove(p.id) }) { Text("Cancel", color = scheme.onSurfaceVariant) }
             }
         }
     }
 }
 
 @Composable
-private fun AddFriend(o: FriendsOverview, actions: FriendsActions) {
+private fun FriendSheet(f: Friend, o: FriendsOverview, actions: FriendsActions, onClosed: () -> Unit) = MeroSheet(onClosed) { close ->
     val scheme = MaterialTheme.colorScheme
-    var who by remember { mutableStateOf("") }
-    Column(
-        Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(22.dp)).background(scheme.surfaceContainerHigh).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text("Add a friend", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        OutlinedTextField(who, { who = it }, singleLine = true, placeholder = { Text("Their username or friend link") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
-        Button(onClick = { if (who.isNotBlank()) { actions.onAsk(who); who = "" } }, modifier = Modifier.fillMaxWidth()) { Text("Send request") }
-        Text("Your friend link", fontSize = 13.sp, color = scheme.onSurfaceVariant)
-        val link = FriendLink.forCode(o.me.code)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(link.removePrefix("https://"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(scheme.surface).padding(12.dp))
-            FilledTonalButton(onClick = { actions.onShareLink(link) }) { Text("Share") }
+    var sure by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Avatar(f.name, f.id, 56)
+        Column(Modifier.weight(1f)) {
+            Text(f.name, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (f.username != null) Text("@" + f.username, fontSize = 14.sp, color = scheme.onSurfaceVariant)
+        }
+    }
+    Spacer(Modifier.height(18.dp))
+    val p = f.presence
+    if (p != null && f.sharing) {
+        Row(
+            Modifier.fillMaxWidth().clip(CARD).background(scheme.surfaceContainerHigh).clickable { actions.onPlaySong(f); close() }.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(if (o.isLive(f)) "Playing now" else "Played " + ago(o.now - p.at), fontSize = 13.sp, color = scheme.onSurfaceVariant)
+                Text(p.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(p.artist, fontSize = 13.sp, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            CoverPlay(f, 56, actions)
+        }
+    } else {
+        Text(lastPlayed(f, o), color = scheme.onSurfaceVariant)
+    }
+    Spacer(Modifier.height(14.dp))
+    if (!sure) {
+        TextButton(onClick = { sure = true }, Modifier.fillMaxWidth()) { Text("Remove ${f.name}", color = scheme.error, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    } else {
+        Text("Remove ${f.name}? You'll stop seeing what each other plays.", Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = { sure = false }, Modifier.weight(1f).height(52.dp)) { Text("Keep") }
+            Button(
+                onClick = { actions.onRemove(f.id); close() },
+                Modifier.weight(1f).height(52.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = scheme.error, contentColor = scheme.onError),
+            ) { Text("Remove") }
         }
     }
 }
 
 @Composable
-private fun RequestRow(p: Person, incoming: Boolean, actions: FriendsActions) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Avatar(p.name, 36)
-        Text(if (incoming) p.name else "${p.name} · waiting", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        TextButton(onClick = { actions.onRemove(p.id) }) { Text(if (incoming) "Decline" else "Cancel") }
-        if (incoming) Button(onClick = { actions.onAccept(p.id) }) { Text("Accept") }
+private fun YouSheet(o: FriendsOverview, actions: FriendsActions, onClosed: () -> Unit) = MeroSheet(onClosed) { close ->
+    var name by rememberSaveable { mutableStateOf(o.me.name.orEmpty()) }
+    SheetTitle("You", o.me.username?.let { "Friends find you as @$it" })
+    Spacer(Modifier.height(16.dp))
+    OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Your name for friends") }, shape = RoundedCornerShape(18.dp))
+    Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text("Friends can see what I'm playing", fontWeight = FontWeight.SemiBold)
+            Text("Off, nobody can listen along with you", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = o.me.share, onCheckedChange = actions.onSetShare)
     }
-}
-
-@Composable
-private fun YouCard(o: FriendsOverview, actions: FriendsActions) {
-    val scheme = MaterialTheme.colorScheme
-    var name by remember(o.me.name) { mutableStateOf(o.me.name.orEmpty()) }
-    Column(
-        Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(22.dp)).background(scheme.surfaceContainerHigh).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text("You", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(name, { name = it.take(40) }, singleLine = true, label = { Text("Your name for friends") }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp))
-            if (name.trim() != o.me.name.orEmpty()) FilledTonalButton(onClick = { actions.onSetName(name.trim()) }) { Text("Save") }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Friends can see what I'm playing", modifier = Modifier.weight(1f))
-            Switch(checked = o.me.share, onCheckedChange = actions.onSetShare)
-        }
+    BigButton("Done") {
+        if (name.isNotBlank() && name.trim() != o.me.name.orEmpty()) actions.onSetName(name.trim())
+        close()
     }
 }

@@ -62,6 +62,11 @@ class UpdateRepository(
 
     fun consumeJustInstalled(): String? = justInstalled.also { justInstalled = null }
 
+    /** What is new in the version now running; null when GitHub can't say (no connection, or a newer one is out). */
+    suspend fun installedRelease(): Release? = withContext(Dispatchers.IO) {
+        runCatchingCancellable { fetchLatest() }.getOrNull()?.takeIf { it.versionName == installedVersion }
+    }
+
     init {
         settleLastDownload()
     }
@@ -82,7 +87,6 @@ class UpdateRepository(
         val version = settings.string(SettingsStore.UPDATE_FILE_VERSION, "")
         if (version.isBlank()) return
         val id = settings.long(SettingsStore.UPDATE_DOWNLOAD_ID, -1L)
-        val name = settings.string(SettingsStore.UPDATE_FILE_NAME, "")
 
         if (!isNewer(version, installedVersion)) {
             // It is running. Nothing left to install, and no reason to keep a
@@ -105,8 +109,6 @@ class UpdateRepository(
         _state.value = UpdateState.Downloaded(
             release = Release(version, "", "", settings.long(SettingsStore.UPDATE_FILE_SIZE, 0L)),
             uri = uri,
-            fileName = name,
-            resumed = true,
         )
     }
 
@@ -121,16 +123,20 @@ class UpdateRepository(
 
     private fun forgetDownload() {
         settings.putString(SettingsStore.UPDATE_FILE_VERSION, "")
-        settings.putString(SettingsStore.UPDATE_FILE_NAME, "")
         settings.putLong(SettingsStore.UPDATE_DOWNLOAD_ID, -1L)
         settings.putLong(SettingsStore.UPDATE_FILE_SIZE, 0L)
     }
 
-    /** Throws away a half-finished or unusable download so it can be fetched again. */
-    fun discardDownload() {
+    /** Throws away a half-finished or unusable download. */
+    private fun discardDownload() {
         removeDownload(settings.long(SettingsStore.UPDATE_DOWNLOAD_ID, -1L))
         forgetDownload()
-        _state.value = UpdateState.Idle
+    }
+
+    /** For a file that will not install: throws it away and fetches the version again. */
+    suspend fun startOver(release: Release) {
+        discardDownload()
+        download(release)
     }
 
     /**
@@ -144,8 +150,10 @@ class UpdateRepository(
         if (!manual && System.currentTimeMillis() - lastCheckAt < CHECK_EVERY_MS) return
         val before = _state.value
         lastCheckAt = System.currentTimeMillis()
-        _state.value = UpdateState.Checking
+        // An update already on offer stays on screen while GitHub is asked again, and if it can't be reached.
+        if (before.release() == null) _state.value = UpdateState.Checking
         val result = withContext(Dispatchers.IO) { runCatchingCancellable { fetchLatest() } }
+        if (_state.value is UpdateState.Downloading) return // begun meanwhile
         _state.value = result.fold(
             onSuccess = { release ->
                 if (release != null && isNewer(release.versionName, installedVersion)) {
@@ -157,7 +165,7 @@ class UpdateRepository(
                     isNewer(release.versionName, installedVersion) -> {
                         // Already on disk from a previous run? Offer that
                         // rather than fetching the same hundred megabytes.
-                        val held = before as? UpdateState.Downloaded
+                        val held = _state.value as? UpdateState.Downloaded
                         if (held != null && held.release.versionName == release.versionName) {
                             held.copy(release = release)
                         } else {
@@ -169,7 +177,11 @@ class UpdateRepository(
                 }
             },
             onFailure = { error ->
-                if (manual) UpdateState.Failed(error.message ?: "Couldn't reach GitHub") else UpdateState.Idle
+                when {
+                    before.release() != null -> _state.value
+                    manual -> UpdateState.Failed(error.message ?: "Couldn't reach GitHub")
+                    else -> UpdateState.Idle
+                }
             },
         )
     }
@@ -191,13 +203,21 @@ class UpdateRepository(
     }
 
     /** Hands the APK to Android's downloader, then polls it for progress. */
-    suspend fun download(release: Release, wifiOnly: Boolean = false) {
+    suspend fun download(wanted: Release, wifiOnly: Boolean = false) {
+        if (_state.value is UpdateState.Downloading) return
         val manager = context.getSystemService(DownloadManager::class.java)
         if (manager == null) {
-            _state.value = UpdateState.Failed("No download manager on this device")
+            _state.value = UpdateState.Failed("This phone has no download manager.", wanted)
             return
         }
-        _state.value = UpdateState.Downloading(release, 0f)
+        _state.value = UpdateState.Downloading(wanted, 0f)
+        // One found on disk at startup knows its version but not where it came from.
+        val release = if (wanted.apkUrl.isNotBlank()) wanted else {
+            withContext(Dispatchers.IO) { runCatchingCancellable { fetchLatest() } }.getOrNull() ?: run {
+                _state.value = UpdateState.Failed("Couldn't reach GitHub.", wanted)
+                return
+            }
+        }
 
         // Into the phone's own Downloads folder, not Mero's private one.
         // Installing straight from the card is the intended path, but if
@@ -219,13 +239,12 @@ class UpdateRepository(
             settings.string(SettingsStore.UPDATE_FILE_VERSION, "") == release.versionName &&
             withContext(Dispatchers.IO) { poll(manager, earlier) } is Progress.Running
         val id = if (resumable) earlier else runCatching { manager.enqueue(request) }.getOrElse {
-            _state.value = UpdateState.Failed(it.message ?: "Couldn't start the download")
+            _state.value = UpdateState.Failed(it.message ?: "Couldn't start the download.", release)
             return
         }
         // Written before the download finishes, so a process death mid-way
         // still leaves something to clean up rather than an orphan file.
         settings.putString(SettingsStore.UPDATE_FILE_VERSION, release.versionName)
-        settings.putString(SettingsStore.UPDATE_FILE_NAME, fileName)
         settings.putLong(SettingsStore.UPDATE_DOWNLOAD_ID, id)
         settings.putLong(SettingsStore.UPDATE_FILE_SIZE, release.sizeBytes)
 
@@ -233,19 +252,20 @@ class UpdateRepository(
             val progress = withContext(Dispatchers.IO) { poll(manager, id) }
             when (progress) {
                 null -> {
-                    _state.value = UpdateState.Failed("The download disappeared")
+                    forgetDownload()
+                    _state.value = UpdateState.Failed("The download was cancelled.", release)
                     return
                 }
                 is Progress.Running -> _state.value = UpdateState.Downloading(release, progress.fraction)
                 is Progress.Done -> {
-                    _state.value = UpdateState.Downloaded(release, progress.uri, fileName)
+                    _state.value = UpdateState.Downloaded(release, progress.uri)
                     return
                 }
                 is Progress.Failed -> {
                     // A failed download leaves a partial file that will never
                     // install; forget it so the next attempt starts clean.
                     discardDownload()
-                    _state.value = UpdateState.Failed(progress.reason)
+                    _state.value = UpdateState.Failed(progress.reason, release)
                     return
                 }
             }
@@ -273,11 +293,7 @@ class UpdateRepository(
             .setDataAndType(uri, APK_MIME)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { context.startActivity(installer) }
-            .onFailure { _state.value = UpdateState.Failed("Couldn't open the installer") }
-    }
-
-    fun dismiss() {
-        _state.value = UpdateState.Idle
+            .onFailure { _state.value = UpdateState.Failed("Couldn't open the installer.", _state.value.release()) }
     }
 
     /**
@@ -305,8 +321,7 @@ class UpdateRepository(
                     NotificationManager.IMPORTANCE_DEFAULT,
                 ).apply { description = "Tells you when a new version of Mero is out" },
             )
-            // Straight to the update card in Settings, not the front of the app
-            // with a banner to find.
+            // Straight to the update's sheet, not the front of the app with something to find.
             val open = PendingIntent.getActivity(
                 context,
                 0,
@@ -375,13 +390,14 @@ class UpdateRepository(
                 DownloadManager.STATUS_SUCCESSFUL -> {
                     val uri = manager.getUriForDownloadedFile(id)
                     if (uri == null) {
-                        Progress.Failed("The download finished but the file is missing")
+                        Progress.Failed("The download finished but the file is missing.")
                     } else {
                         Progress.Done(uri)
                     }
                 }
 
-                DownloadManager.STATUS_FAILED -> Progress.Failed("The download failed")
+                DownloadManager.STATUS_FAILED ->
+                    Progress.Failed(downloadProblem(it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))))
 
                 else -> {
                     val soFar =
@@ -429,15 +445,18 @@ sealed interface UpdateState {
     data class Downloaded(
         val release: Release,
         val uri: Uri,
-        /** Where it landed, so the card can say so if installing goes wrong. */
-        val fileName: String,
-        /**
-         * True when this file was found on disk at startup rather than fetched
-         * just now — which means an install was started and did not finish.
-         */
-        val resumed: Boolean = false,
     ) : UpdateState
-    data class Failed(val message: String) : UpdateState
+    /** [release] when it was that version's download that failed: it is still on offer, to try again. */
+    data class Failed(val message: String, val release: Release? = null) : UpdateState
+}
+
+/** The update on offer, whatever state it is in; null when there is none. */
+fun UpdateState.release(): Release? = when (this) {
+    is UpdateState.Available -> release
+    is UpdateState.Downloading -> release
+    is UpdateState.Downloaded -> release
+    is UpdateState.Failed -> release
+    else -> null
 }
 
 /* ---- The parts worth testing, kept free of Android ---- */
@@ -550,13 +569,42 @@ internal fun updateHeadline(notes: String): String? {
         .map { it.trim() }
         .firstOrNull { it.isNotEmpty() && !it.startsWith("#") && !it.startsWith("---") }
         ?: return null
-    val plain = line
-        .replace(Regex("""\[([^\]]+)]\([^)]*\)"""), "$1")
-        .replace("**", "")
-        .replace("`", "")
-        .trim()
+    val plain = plainWords(line)
     if (plain.isEmpty()) return null
     return if (plain.length <= 140) plain else plain.take(137).trimEnd() + "…"
+}
+
+private fun plainWords(markdown: String): String = markdown
+    .replace(Regex("""\[([^\]]+)]\([^)]*\)"""), "$1")
+    .replace("**", "")
+    .replace("`", "")
+    .trim()
+
+/**
+ * The release notes as a short list: each bullet's bold lead (or the whole bullet, without one), in plain words.
+ * Notes with no list give their headline.
+ */
+fun releaseHighlights(notes: String): List<String> {
+    val bullets = mutableListOf<String>()
+    var inBullet = false
+    for (line in notes.lineSequence().map(String::trim)) {
+        when {
+            line.startsWith("- ") || line.startsWith("* ") -> { bullets += line.drop(2); inBullet = true }
+            line.isEmpty() || line.startsWith("#") -> inBullet = false
+            inBullet -> bullets[bullets.lastIndex] += " $line"
+        }
+    }
+    val lead = Regex("""^\*\*(.+?)\*\*""")
+    return bullets.map { b -> lead.find(b)?.let { plainWords(it.groupValues[1]).trimEnd('.') } ?: plainWords(b) }
+        .filter(String::isNotEmpty)
+        .ifEmpty { listOfNotNull(updateHeadline(notes)) }
+}
+
+/** Why Android's downloader gave up, in words. [reason] is DownloadManager's, or an HTTP status. */
+internal fun downloadProblem(reason: Int): String = when (reason) {
+    DownloadManager.ERROR_INSUFFICIENT_SPACE -> "There isn't enough space on this phone."
+    DownloadManager.ERROR_HTTP_DATA_ERROR, DownloadManager.ERROR_CANNOT_RESUME -> "The connection dropped."
+    else -> "The download didn't finish."
 }
 
 /**
@@ -596,5 +644,5 @@ class UpdateCheckWorker(context: Context, params: androidx.work.WorkerParameters
 
 private const val CHECK_EVERY_MS = 30 * 60 * 1000L
 
-/** Set on the update notification's intent: open Settings at the update card. */
+/** Set on the update notification's intent: open the update's sheet. */
 const val EXTRA_OPEN_UPDATE = "com.mero.OPEN_UPDATE"
