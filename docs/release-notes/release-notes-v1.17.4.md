@@ -4,6 +4,8 @@
 
 - **Fixed: songs that failed to load, or stopped at the same spot every time.** Mero now throws away the damaged piece and
   carries on.
+- **Fixed: some songs closed the app.** These are songs YouTube doesn't hand over the usual way. They now play, though the first
+  start can take up to half a minute.
 - **Songs start faster on a bad connection.** When a connection goes quiet, Mero asks again on a new one instead of waiting.
 - **Mero takes up less space.** Streamed songs were also being kept as downloads, for good. Those leftovers are removed the
   first time you open this version. Songs you downloaded yourself stay.
