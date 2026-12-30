@@ -57,7 +57,7 @@ fun UpdatePill(state: UpdateState, onOpen: () -> Unit, onDownload: () -> Unit, o
     val name = "Mero " + release.versionName
     Row(
         modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().height(UPDATE_PILL_HEIGHT - 8.dp)
-            .clip(RoundedCornerShape(26.dp)).background(scheme.primaryContainer)
+            .clip(RoundedCornerShape(26.dp)).background(scheme.primaryContainer).prismEdge(RoundedCornerShape(26.dp))
             .clickable(onClickLabel = "What's new", onClick = onOpen).padding(start = 16.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

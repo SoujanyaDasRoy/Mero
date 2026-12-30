@@ -4,6 +4,8 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import java.nio.ByteBuffer
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.max
 import kotlin.math.pow
 
@@ -50,6 +52,12 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
     /** `[channel][band]`, allocated once per configuration. */
     private var filters: Array<Array<Biquad>> = emptyArray()
     private var gain = 1f
+    /** The equalized block and each frame's peak, then its gain: the limiter has to see ahead before anything is written. */
+    private var wet = FloatArray(0)
+    private var peaks = FloatArray(0)
+
+    /** Turns a peak down only when a boost actually pushes one past full scale. */
+    private var limiter: Limiter? = null
 
     fun setEnabled(value: Boolean) {
         desired = desired.copy(enabled = value)
@@ -68,6 +76,8 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
             throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         }
         filters = Array(inputAudioFormat.channelCount) { Array(EqBands.count) { Biquad() } }
+        wet = FloatArray(0)
+        limiter = Limiter(inputAudioFormat.sampleRate)
         applied = null
         return inputAudioFormat
     }
@@ -107,32 +117,40 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
         }
 
         val channels = filters.size
-        repeat(frames) {
+        val limiter = limiter ?: return
+        if (wet.size < frames * channels) {
+            wet = FloatArray(frames * channels)
+            peaks = FloatArray(frames)
+        }
+        repeat(frames) { at ->
+            var peak = 0f
             for (channel in 0 until channels) {
                 var sample = inputBuffer.short / SHORT_SCALE
-                val chain = filters[channel]
-                for (band in chain) sample = band.process(sample)
+                for (band in filters[channel]) sample = band.process(sample)
                 sample *= gain
-                output.putShort(
-                    (sample.coerceIn(-1f, 1f) * SHORT_SCALE)
-                        .toInt()
-                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-                        .toShort(),
-                )
+                wet[at * channels + channel] = sample
+                peak = max(peak, abs(sample))
             }
+            peaks[at] = peak
+        }
+        limiter.gainsFor(peaks, frames)
+        for (i in 0 until frames * channels) {
+            output.putShort(
+                (wet[i] * peaks[i / channels] * SHORT_SCALE)
+                    .roundToInt()
+                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                    .toShort(),
+            )
         }
         inputBuffer.position(inputBuffer.limit())
         output.flip()
     }
 
     /**
-     * Recomputes coefficients, and the headroom that keeps a boost from
-     * clipping.
-     *
-     * Raising a band raises the summed signal, and anything past full scale
-     * clips — audible as crackle, and a real bug in the previous equalizer.
-     * The signal is pulled down by however much the curve actually adds, so a
-     * boosted setting changes tone without pushing the mix into the ceiling.
+     * The level is the curve plus the preamp, as on the computer. It used to be turned down by the curve's
+     * highest point as well, so every preset came out several decibels quieter than flat and sounded weaker
+     * rather than different. The preamp is what matches loudness ([EqDesign.autoPreampDb]); peaks that still
+     * go over are the limiter's job.
      */
     private fun adopt(settings: Settings) {
         val rate = outputAudioFormat.sampleRate
@@ -140,12 +158,7 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
             val db = if (settings.enabled) band.gainDb else 0f
             peakingEq(band.frequencyHz, db, band.q, rate)
         }
-
-        // The reserved headroom is the cascade's real peak, not the biggest
-        // single band. Neighbouring one-octave bands overlap and sum, so two
-        // adjacent boosts exceed either of them on their own.
-        val peakDb = max(0f, cascadePeakDb(coefficients, rate))
-        gain = 10.0.pow(((settings.preampDb - peakDb) / 20.0)).toFloat()
+        gain = if (settings.enabled) 10.0.pow(settings.preampDb / 20.0).toFloat() else 1f
 
         for (channel in filters) {
             coefficients.forEachIndexed { index, c -> channel.getOrNull(index)?.set(c) }
@@ -154,6 +167,7 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
 
     override fun onFlush() {
         for (channel in filters) for (band in channel) band.reset()
+        limiter?.reset()
     }
 
     override fun onReset() {

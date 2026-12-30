@@ -90,35 +90,24 @@ class EqualizerAudioProcessorTest {
         while (out.remaining() >= 2) assertEquals(expected.short, out.short)
     }
 
-    @Test
-    fun `boosting a band lifts a tone sitting in it`() {
-        // Band 5 is 1 kHz. +6 dB there, everything else flat.
-        val bands = MutableList(EqBands.count) { 0 }.also { it[5] = 6 }
+    private fun gainsWith(index: Int, db: Int) = MutableList(EqBands.count) { 0 }.also { it[index] = db }
+
+    private fun levelChangeDb(gains: List<Int>, hz: Double): Double {
         val frames = sampleRate / 2
+        val flat = peakOfTail(run(processor(), sine(hz, frames, amplitude = 0.1)), frames)
+        val out = run(processor { setBands(applyGains(defaultBands(), gains)) }, sine(hz, frames, amplitude = 0.1))
+        return 20 * log10(peakOfTail(out, frames) / flat)
+    }
 
-        val flatPeak = peakOfTail(run(processor(), sine(1_000.0, frames)), frames)
-        val boostedPeak = peakOfTail(
-            run(processor { setBands(applyGains(defaultBands(), bands)) }, sine(1_000.0, frames)),
-            frames,
-        )
-
-        val liftDb = 20 * log10(boostedPeak / flatPeak)
-        // Headroom pulls the whole signal down by the largest boost, so the
-        // band returns to roughly where it started rather than gaining 6 dB —
-        // that is the point of it, and it is what stops a boost clipping.
-        assertEquals(0.0, liftDb, 1.0)
-        assertTrue("boosted output should not clip", boostedPeak <= 1.0)
+    /** As on the computer: the level is the curve plus the preamp, with nothing taken off for safety. */
+    @Test
+    fun `a boost is heard as a boost`() {
+        assertEquals(6.0, levelChangeDb(gainsWith(5, 6), 1_000.0), 0.5)
     }
 
     @Test
-    fun `boosting one band leaves a distant tone quieter, by the headroom`() {
-        val bands = MutableList(EqBands.count) { 0 }.also { it[0] = 12 } // 31 Hz
-        val frames = sampleRate / 2
-        val flat = peakOfTail(run(processor(), sine(4_000.0, frames)), frames)
-        val boosted = peakOfTail(run(processor { setBands(applyGains(defaultBands(), bands)) }, sine(4_000.0, frames)), frames)
-        // 4 kHz is untouched by a 31 Hz band, so it only sees the -12 dB of
-        // headroom the boost reserved.
-        assertEquals(-12.0, 20 * log10(boosted / flat), 1.0)
+    fun `a boost in one place leaves the rest as loud as it was`() {
+        assertEquals(0.0, levelChangeDb(gainsWith(0, 12), 4_000.0), 0.3)
     }
 
     @Test

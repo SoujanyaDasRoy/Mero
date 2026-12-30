@@ -181,6 +181,9 @@ data class SmartPlaylistSummary(
     val trackCount: Int,
 )
 
+/** How often a song was played, for sorting a list by it. */
+data class PlayCount(val id: String, val playCount: Int)
+
 @Dao
 interface MeroDao {
 
@@ -214,6 +217,9 @@ interface MeroDao {
     /** Everything the listener has shown a feeling about, for building taste. */
     @Query("SELECT * FROM songs WHERE liked = 1 OR playCount > 0")
     suspend fun tasteSongs(): List<SongEntity>
+
+    @Query("SELECT id, playCount FROM songs WHERE playCount > 0")
+    fun playCounts(): Flow<List<PlayCount>>
 
     @Query("SELECT * FROM songs WHERE playCount > 0 ORDER BY playCount DESC LIMIT 50")
     fun mostPlayed(): Flow<List<SongEntity>>

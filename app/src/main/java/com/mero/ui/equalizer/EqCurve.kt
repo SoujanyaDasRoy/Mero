@@ -185,7 +185,15 @@ private fun DrawScope.drawCurve(bands: List<EqBand>, color: Color) {
         val y = mid - (db / EqBand.MAX_GAIN_DB).coerceIn(-1f, 1f) * (mid - HANDLE_INSET_PX)
         if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
     }
-    drawPath(path, color = color, style = Stroke(width = 3f))
+    // Shaded between the curve and 0 dB: what is lifted and what is held back read at a glance.
+    val area = Path().apply {
+        addPath(path)
+        lineTo(size.width, mid)
+        lineTo(0f, mid)
+        close()
+    }
+    drawPath(area, color.copy(alpha = 0.14f))
+    drawPath(path, color = color, style = Stroke(width = 2.5.dp.toPx()))
 }
 
 /** Keeps a handle at maximum gain from being clipped by the panel edge. */

@@ -1,5 +1,6 @@
 package com.mero.playback
 
+import com.mero.data.EqPresets
 import com.mero.data.SettingsStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,9 +37,9 @@ class AudioEffectsRestoreTest {
         assertEquals(bands, effects.bands)
         assertEquals(0.25f, effects.preamp)
 
-        // Another output has its own curve.
+        // Another output has its own curve, and one with nothing saved starts on the default preset.
         effects.loadRoute(settings, "headphones")
-        assertEquals(defaultBands(), effects.bands)
-        assertEquals(0.5f, effects.preamp)
+        assertEquals(EqPresets.bands(EqPresets.DEFAULT), effects.bands)
+        assertEquals(EqPresets.startingPreamp(), effects.preamp)
     }
 }

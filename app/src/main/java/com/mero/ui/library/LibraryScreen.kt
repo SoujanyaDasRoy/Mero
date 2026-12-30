@@ -85,6 +85,9 @@ fun LibraryScreen(
     onBrowse: () -> Unit,
     /** Play a whole collection from the top, or shuffled. */
     onPlayAll: (List<Song>, Boolean) -> Unit = { _, _ -> },
+    /** The chosen order of a collection, or null where there is nothing to choose. */
+    orderOf: (tab: String) -> com.mero.data.SongOrder? = { null },
+    onOrder: (tab: String, com.mero.data.SongOrder) -> Unit = { _, _ -> },
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -201,6 +204,8 @@ fun LibraryScreen(
                     onPlayAll = onPlayAll,
                     onAddFromPhone = onAddFromPhone,
                     onBrowse = onBrowse,
+                    order = orderOf(tile.tab),
+                    onOrder = { onOrder(tile.tab, it) },
                     contentPadding = contentPadding,
                 )
             }
@@ -219,6 +224,8 @@ private fun CollectionPage(
     onPlayAll: (List<Song>, Boolean) -> Unit,
     onAddFromPhone: () -> Unit,
     onBrowse: () -> Unit,
+    order: com.mero.data.SongOrder?,
+    onOrder: (com.mero.data.SongOrder) -> Unit,
     contentPadding: PaddingValues,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -258,6 +265,13 @@ private fun CollectionPage(
                 }
                 if (tile.tab == "On this phone") {
                     TextButton(onClick = onAddFromPhone) { Text("Add more from this phone") }
+                }
+            }
+        }
+        if (order != null && songs.size > 1) {
+            item(key = "sort") {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+                    com.mero.ui.components.SortButton(order, onOrder)
                 }
             }
         }

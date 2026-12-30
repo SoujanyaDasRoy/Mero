@@ -1,7 +1,7 @@
 package com.mero.ui.player
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
+import com.mero.ui.components.fadingMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -667,7 +667,7 @@ private fun TitleBlock(
             // the way other music players handle it.
             Text(
                 song.title,
-                Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+                Modifier.fadingMarquee(),
                 fontSize = titleSize.sp,
                 lineHeight = titleLineHeight.sp,
                 letterSpacing = titleLetterSpacing.sp,
@@ -680,7 +680,7 @@ private fun TitleBlock(
             Text(
                 song.artist,
                 Modifier
-                    .basicMarquee(iterations = Int.MAX_VALUE)
+                    .fadingMarquee()
                     .clickable(enabled = song.artist.isNotBlank()) { onArtist(song.artist) },
                 fontSize = artistSize.sp,
                 lineHeight = 24.sp,

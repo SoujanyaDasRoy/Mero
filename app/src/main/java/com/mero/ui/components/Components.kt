@@ -421,7 +421,7 @@ fun Tile(
         modifier
             .heightIn(min = 104.dp)
             .clip(RoundedCornerShape(22.dp))
-            .background(if (lit) scheme.primaryContainer else scheme.surfaceContainerHigh)
+            .background(if (lit) scheme.primaryContainer else scheme.surfaceContainerHigh.pane())
             .clickableScaled(onClick = onClick)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),

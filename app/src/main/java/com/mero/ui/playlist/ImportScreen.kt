@@ -44,6 +44,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mero.ui.components.pane
 import com.mero.data.ImportSource
 import com.mero.data.importSourceOf
 
@@ -186,7 +187,7 @@ private fun DoneCard(done: ImportState.Done, onOpen: () -> Unit, onAnother: () -
             .padding(16.dp)
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(scheme.surfaceContainerHigh)
+            .background(scheme.surfaceContainerHigh.pane())
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -233,7 +234,7 @@ private fun LinkField(value: String, onChange: (String) -> Unit, enabled: Boolea
             .fillMaxWidth()
             .height(56.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(scheme.surfaceContainerHigh)
+            .background(scheme.surfaceContainerHigh.pane())
             .padding(start = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

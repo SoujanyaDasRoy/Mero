@@ -6,7 +6,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
+import com.mero.ui.components.fadingMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +57,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mero.ui.components.LocalGlass
+import com.mero.ui.components.glass
 import com.mero.domain.LyricLine
 import com.mero.domain.Song
 import com.mero.domain.asClock
@@ -82,6 +84,8 @@ fun MiniPlayer(
     covered: Boolean = false,
     /** Music shared with a friend: they show on the cover, and in place of the artist. */
     together: com.mero.data.friends.Together? = null,
+    /** The screen under the bar, which its glass bends. */
+    behind: com.mero.ui.components.Backdrop? = null,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -89,8 +93,7 @@ fun MiniPlayer(
         modifier
             .fillMaxWidth()
             .height(64.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(scheme.surfaceContainerHigh)
+            .glass(listOfNotNull(behind), if (LocalGlass.current) 20.dp else 16.dp, scheme.surfaceContainerHigh.copy(alpha = 0.5f))
             // Swipe up to open it, sideways to change track. A bar this size
             // is mostly thumb-sized targets with gaps between them; the whole
             // strip responding to a flick is a bigger target than any of them.
@@ -139,14 +142,14 @@ fun MiniPlayer(
             ) {
                 Text(
                     song.title,
-                    Modifier.basicMarquee(iterations = if (covered) 0 else Int.MAX_VALUE),
+                    Modifier.fadingMarquee(iterations = if (covered) 0 else Int.MAX_VALUE),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                 )
                 Text(
                     together?.line ?: song.artist,
-                    Modifier.basicMarquee(iterations = if (covered) 0 else Int.MAX_VALUE),
+                    Modifier.fadingMarquee(iterations = if (covered) 0 else Int.MAX_VALUE),
                     fontSize = 12.sp,
                     color = if (together != null) scheme.primary else scheme.onSurfaceVariant,
                     maxLines = 1,
@@ -183,7 +186,7 @@ fun MiniPlayer(
             progress = progress,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 12.dp)
+                .padding(horizontal = if (LocalGlass.current) 20.dp else 12.dp)
                 .fillMaxWidth()
                 .height(2.dp),
             color = scheme.primary,
