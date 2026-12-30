@@ -26,6 +26,8 @@ import com.mero.MainActivity
 import com.mero.MeroApplication
 import com.mero.data.LibraryRepository
 import com.mero.data.SettingsStore
+import com.mero.data.SongOrder
+import com.mero.data.inOrder
 import com.mero.domain.Song
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -522,15 +524,20 @@ class MeroPlaybackService : MediaLibraryService() {
         return when (val node = CarBrowseTree.nodeOf(parentId)) {
             is CarBrowseTree.Node.SectionNode -> when (node.key) {
                 "recent" -> library.recentlyPlayed.first()
-                "liked" -> library.liked.first()
+                "liked" -> sorted("liked", library.liked.first(), SongOrder.NewestFirst)
                 "phone" -> library.onDevice.first()
-                "downloads" -> library.downloads.first()
+                "downloads" -> sorted("downloads", library.downloads.first(), SongOrder.NewestFirst)
                 else -> emptyList()
             }
-            is CarBrowseTree.Node.PlaylistNode -> library.playlistSongs(node.playlistId).first()
+            is CarBrowseTree.Node.PlaylistNode ->
+                sorted(node.playlistId, library.playlistSongs(node.playlistId).first(), SongOrder.OldestFirst)
             else -> emptyList()
         }
     }
+
+    /** The order the person chose for this list in the app. */
+    private suspend fun sorted(list: String, songs: List<Song>, storedAs: SongOrder): List<Song> =
+        songs.inOrder(SongOrder.of(settings.string("sort_" + list, ""), storedAs), storedAs, library.playCounts.first())
 
     private fun folder(id: String, title: String): MediaItem = MediaItem.Builder()
         .setMediaId(id)

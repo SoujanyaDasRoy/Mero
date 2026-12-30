@@ -1,6 +1,7 @@
 package com.mero.ui.home
 
 import androidx.compose.animation.AnimatedVisibility
+import com.mero.ui.components.pane
 import com.mero.ui.components.clickableScaled
 import com.mero.ui.components.reveal
 import androidx.compose.foundation.Image
@@ -340,7 +341,7 @@ private fun FriendsListening(
                         .width(260.dp)
                         .height(72.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(scheme.surfaceContainerHigh)
+                        .background(scheme.surfaceContainerHigh.pane())
                         .clickableScaled(onClick = onOpen),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -384,7 +385,7 @@ private fun QuickPicks(songs: List<Song>, onSongClick: (Song) -> Unit) {
                             .weight(1f)
                             .height(56.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(scheme.surfaceContainerHigh)
+                            .background(scheme.surfaceContainerHigh.pane())
                             .clickableScaled { onSongClick(song) },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -426,7 +427,7 @@ private fun MoodPills(onMood: (com.mero.data.Mood) -> Unit) {
                 mood.label,
                 Modifier
                     .clip(androidx.compose.foundation.shape.CircleShape)
-                    .background(scheme.surfaceContainerHigh)
+                    .background(scheme.surfaceContainerHigh.pane())
                     .clickableScaled { onMood(mood) }
                     .padding(horizontal = 20.dp, vertical = 14.dp),
                 fontSize = 14.sp,

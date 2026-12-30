@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mero.ui.components.pane
 import com.mero.domain.Song
 import com.mero.ui.components.Artwork
 
@@ -95,7 +96,7 @@ fun AddSongsScreen(
                 .fillMaxWidth()
                 .height(48.dp)
                 .clip(RoundedCornerShape(percent = 50))
-                .background(scheme.surfaceContainerHigh)
+                .background(scheme.surfaceContainerHigh.pane())
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

@@ -1,6 +1,7 @@
 package com.mero.ui.search
 
 import androidx.compose.foundation.background
+import com.mero.ui.components.pane
 import com.mero.ui.components.clickableScaled
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -135,7 +136,7 @@ fun SearchScreen(
                     .fillMaxWidth()
                     .height(56.dp)
                     .clip(RoundedCornerShape(28.dp))
-                    .background(scheme.surfaceContainerHigh)
+                    .background(scheme.surfaceContainerHigh.pane())
                     .padding(start = 16.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -556,7 +557,7 @@ private fun SuggestionPill(label: String, leading: ImageVector = Icons.Rounded.S
         Modifier
             .height(36.dp)
             .clip(RoundedCornerShape(percent = 50))
-            .background(scheme.surfaceContainerHigh)
+            .background(scheme.surfaceContainerHigh.pane())
             .clickableScaled(onClick = onClick)
             .padding(start = 12.dp, end = 14.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -1,5 +1,6 @@
 package com.mero.playback
 
+import com.mero.data.EqPresets
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.ln
@@ -64,8 +65,12 @@ object EqDesign {
     /**
      * The preamp (dB) that makes these bands about as loud as flat: minus their loudness-weighted average, never more
      * than +6 dB, and keeping the loudest point at or under +6 dB.
+     *
+     * The default preset is the exception and is never turned down: turning on Mero's own sound must not cost
+     * volume. Its peaks are the limiter's job.
      */
     fun autoPreampDb(bands: List<EqBand>): Double {
+        if (bands == EqPresets.bands(EqPresets.DEFAULT)) return 0.0
         val filters = filtersOf(bands)
         val resp = grid.map { responseDb(filters, it) }
         val mean = grid.indices.sumOf { weight(grid[it]) * resp[it] } / grid.sumOf(::weight)

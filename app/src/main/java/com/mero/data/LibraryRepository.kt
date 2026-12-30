@@ -14,6 +14,7 @@ import com.mero.domain.Origin
 import com.mero.domain.Song
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 private fun SongEntity.toDomain() = Song(
@@ -59,6 +60,9 @@ class LibraryRepository(
         }
 
     val liked: Flow<List<Song>> = dao.likedSongs().map { rows -> rows.map { it.toDomain() } }
+    /** Song id to times played. */
+    val playCounts: Flow<Map<String, Int>> =
+        dao.playCounts().map { rows -> rows.associate { it.id to it.playCount } }.distinctUntilChanged()
     val downloads: Flow<List<Song>> = dao.downloads().map { rows -> rows.map { it.toDomain() } }
     val recentlyPlayed: Flow<List<Song>> = dao.recentlyPlayed().map { rows -> rows.map { it.toDomain() } }
     val mostPlayed: Flow<List<Song>> = dao.mostPlayed().map { rows -> rows.map { it.toDomain() } }

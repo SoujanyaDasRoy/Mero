@@ -41,6 +41,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import com.mero.ui.components.BottomScrim
+import com.mero.ui.components.backdropSource
+import com.mero.ui.components.drawSongGlow
+import com.mero.ui.components.glass
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.luminance
@@ -77,6 +80,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.mero.data.SongOrder
+import com.mero.data.inOrder
 import com.mero.data.friends.together
 import com.mero.data.release
 import androidx.compose.runtime.setValue
@@ -222,6 +227,7 @@ fun MeroApp(
         amoled = toggles["amoled"] == true,
         darkMode = darkMode,
     ) {
+        androidx.compose.runtime.CompositionLocalProvider(com.mero.ui.components.LocalGlass provides (toggles["glass"] == true)) {
         var splashDone by remember { mutableStateOf(false) }
 
         // The background is painted edge to edge and the inset padding applied
@@ -320,6 +326,7 @@ fun MeroApp(
                 },
             )
             }
+        }
         }
     }
 }
@@ -700,12 +707,24 @@ private fun MeroContent(
     var playSource by remember { mutableStateOf("Mero") }
 
     // Same slice LibraryScreen shows, so tapping a row queues its siblings.
+    val playCounts by library.playCounts.collectAsStateWithLifecycle(emptyMap())
+    // Each collection and playlist remembers its own order. Playing it follows what is shown.
+    var likedOrder by remember {
+        mutableStateOf(SongOrder.of(container.settings.string("sort_liked", ""), SongOrder.NewestFirst))
+    }
+    var downloadOrder by remember {
+        mutableStateOf(SongOrder.of(container.settings.string("sort_downloads", ""), SongOrder.NewestFirst))
+    }
+    val likedShown = remember(likedSongs, likedOrder, playCounts) { likedSongs.inOrder(likedOrder, SongOrder.NewestFirst, playCounts) }
+    val downloadsShown = remember(downloadedSongs, downloadOrder, playCounts) {
+        downloadedSongs.inOrder(downloadOrder, SongOrder.NewestFirst, playCounts)
+    }
     val librarySongs = when (libraryTab) {
         "Recent" -> recentlyPlayed
         "Most played" -> mostPlayed
-        "Downloads" -> downloadedSongs
+        "Downloads" -> downloadsShown
         "On this phone" -> onDeviceSongs
-        else -> likedSongs
+        else -> likedShown
     }
     var homeError by remember { mutableStateOf<String?>(null) }
     var hapticIntensity by remember {
@@ -732,20 +751,18 @@ private fun MeroContent(
         )
     }
     LaunchedEffect(routeOverride) { container.outputRoute.setOverride(routeOverride) }
-    var preset by remember { mutableStateOf("Flat") }
-    var bands by remember { mutableStateOf(com.mero.playback.defaultBands()) }
+    var preset by remember { mutableStateOf(EqPresets.DEFAULT) }
+    var bands by remember { mutableStateOf(audioEffects.bands) }
     var selectedBand by remember { mutableIntStateOf(5) }
     var preamp by remember { mutableStateOf(audioEffects.preamp) }
 
     LaunchedEffect(outputRoute) {
         val store = container.settings
         val key = outputRoute.key
-        preset = store.string(SettingsStore.presetKey(key), "Flat")
-        bands = com.mero.playback.decodeBands(store.string(SettingsStore.bandsKey(key), ""))
-            ?: com.mero.playback.defaultBands()
-        preamp = store.float(SettingsStore.preampKey(key), 0.5f)
-        audioEffects.setBands(bands)
-        audioEffects.setPreamp(preamp)
+        preset = store.string(SettingsStore.presetKey(key), EqPresets.DEFAULT)
+        audioEffects.loadRoute(store, key)
+        bands = audioEffects.bands
+        preamp = audioEffects.preamp
     }
 
     /** With Match loudness on, the preamp follows the curve (EqDesign.autoPreampDb). */
@@ -1703,9 +1720,24 @@ private fun MeroContent(
     var overlayHeight by remember { mutableStateOf(0.dp) }
     val contentPadding = PaddingValues(bottom = overlayHeight)
 
+    // The Glass look: the playing song's colour behind every screen. Pure black stays black.
+    val glassLook = com.mero.ui.components.LocalGlass.current
+    val glow by com.mero.ui.components.rememberSongGlow(
+        current?.thumbnailUrl,
+        on = glassLook && !(darkInEffect && toggles["amoled"] == true),
+        dark = darkInEffect,
+    )
+    // The full player stops at the phone's bars, so the page goes plain behind it rather than leave a coloured strip there.
+    val glowShown by androidx.compose.animation.core.animateFloatAsState(if (expanded) 0f else 1f, label = "glowShown")
+    val systemBars = WindowInsets.systemBars
+    val behindScreens: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = {
+        drawSongGlow(glow.copy(alpha = glow.alpha * glowShown), systemBars.getTop(this).toFloat(), systemBars.getBottom(this).toFloat())
+    }
+
     Box(
         Modifier
             .fillMaxSize()
+            .drawBehind(behindScreens)
             // Initial pass and no consumption: this observes touches, it does
             // not take them from whatever is underneath.
             .pointerInput(Unit) {
@@ -1735,9 +1767,13 @@ private fun MeroContent(
         ) {
 
         Scaffold(
+            containerColor = if (glassLook) Color.Transparent else MaterialTheme.colorScheme.background,
         ) { _ ->
 
             Box(Modifier.fillMaxSize()) {
+                // The screens, kept as drawn, for the glass bars and pop-ups floating over them to bend.
+                val backdrop = com.mero.ui.components.rememberBackdrop()
+                val page = MaterialTheme.colorScheme.background
                 val offered = updateState.release()?.takeIf { it.versionName != putOff }
                 androidx.compose.animation.AnimatedVisibility(
                     offered != null,
@@ -1752,6 +1788,7 @@ private fun MeroContent(
                     startDestination = Home,
                     modifier = Modifier
                         .fillMaxSize()
+                        .backdropSource(backdrop) { drawRect(page); behindScreens() }
                         .padding(top = androidx.compose.animation.core.animateDpAsState(
                             if (offered != null) com.mero.ui.components.UPDATE_PILL_HEIGHT else 0.dp,
                             label = "update-bar",
@@ -2329,10 +2366,21 @@ private fun MeroContent(
                         LibraryScreen(
                             selectedTab = libraryTab,
                             onTabChange = { libraryTab = it },
-                            liked = likedSongs,
+                            liked = likedShown,
                             recentlyPlayed = recentlyPlayed,
                             mostPlayed = mostPlayed,
-                            downloads = downloadedSongs,
+                            downloads = downloadsShown,
+                            orderOf = { tab ->
+                                when (tab) {
+                                    "Liked" -> likedOrder
+                                    "Downloads" -> downloadOrder
+                                    else -> null
+                                }
+                            },
+                            onOrder = { tab, order ->
+                                if (tab == "Liked") likedOrder = order else downloadOrder = order
+                                container.settings.putString("sort_" + tab.lowercase(), order.name)
+                            },
                             onDevice = onDeviceSongs,
                             onAddFromPhone = { pickFromPhone(null) },
                             onImport = { navController.navigate(ImportRoute) },
@@ -2457,8 +2505,13 @@ private fun MeroContent(
                         val route: PlaylistRoute = entry.toRoute()
                         val meta by library.playlist(route.playlistId)
                             .collectAsStateWithLifecycle(null)
-                        val songs by library.playlistSongs(route.playlistId)
+                        val stored by library.playlistSongs(route.playlistId)
                             .collectAsStateWithLifecycle(emptyList())
+                        val orderKey = "sort_" + route.playlistId
+                        var order by remember(orderKey) {
+                            mutableStateOf(SongOrder.of(container.settings.string(orderKey, ""), SongOrder.OldestFirst))
+                        }
+                        val songs = remember(stored, order, playCounts) { stored.inOrder(order, SongOrder.OldestFirst, playCounts) }
                         val notSynced by container.groupSync.failed.collectAsStateWithLifecycle()
                         val groupCode = meta?.groupCode
                         // Opening a group playlist brings it up to date.
@@ -2469,6 +2522,12 @@ private fun MeroContent(
                             description = meta?.description,
                             coverUri = meta?.coverUri,
                             songs = songs,
+                            firstCover = stored.firstOrNull()?.thumbnailUrl,
+                            order = order,
+                            onOrder = {
+                                order = it
+                                container.settings.putString(orderKey, it.name)
+                            },
                             nowPlayingId = current?.id,
                             onBack = { navController.popBackStack() },
                             onPlay = { song -> playFrom(song, songs, meta?.name ?: "Playlist") },
@@ -2514,7 +2573,7 @@ private fun MeroContent(
                                     val sent = com.mero.ui.components.sharePlaylist(
                                         context,
                                         meta?.name ?: "Playlist",
-                                        songs,
+                                        stored,
                                         meta?.coverUri,
                                     )
                                     if (sent == null) {
@@ -2571,11 +2630,16 @@ private fun MeroContent(
                     composable<SmartPlaylistRoute> { entry ->
                         val route: SmartPlaylistRoute = entry.toRoute()
                         val summary = smartPlaylists.firstOrNull { it.id == route.playlistId }
-                        val songs by if (summary == null) {
+                        val stored by if (summary == null) {
                             kotlinx.coroutines.flow.flowOf(emptyList())
                         } else {
                             library.smartPlaylistSongs(summary)
                         }.collectAsStateWithLifecycle(emptyList())
+                        val orderKey = "sort_" + route.playlistId
+                        var order by remember(orderKey) {
+                            mutableStateOf(SongOrder.of(container.settings.string(orderKey, ""), SongOrder.Rule))
+                        }
+                        val songs = remember(stored, order, playCounts) { stored.inOrder(order, SongOrder.Rule, playCounts) }
 
                         PlaylistDetailScreen(
                             name = summary?.name ?: "Smart playlist",
@@ -2584,6 +2648,13 @@ private fun MeroContent(
                             description = null,
                             coverUri = null,
                             songs = songs,
+                            firstCover = stored.firstOrNull()?.thumbnailUrl,
+                            order = order,
+                            orders = SongOrder.smart,
+                            onOrder = {
+                                order = it
+                                container.settings.putString(orderKey, it.name)
+                            },
                             nowPlayingId = current?.id,
                             onBack = { navController.popBackStack() },
                             onPlay = { song -> playFrom(song, songs, summary?.name ?: "Smart playlist") },
@@ -2844,123 +2915,44 @@ private fun MeroContent(
                             onQueue = { overlay = "queue" },
                             covered = expanded,
                             together = together,
+                            behind = backdrop,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         )
                     }
                     }
-                    // The tab bar from the Bhagavatam app, as it is there: a floating capsule (radius 32,
-                    // 6dp inside, at least 64dp tall, 16dp from the sides, 12dp off the bottom) with a
-                    // soft shadow in light and none in dark, a hairline border, and the active tab in a
-                    // soft accent pill with accent-coloured icon and label. Its text size stops growing at
-                    // 1.3x so a label never wraps.
-                    val scheme = MaterialTheme.colorScheme
-                    val capsule = RoundedCornerShape(32.dp)
-                    val density = androidx.compose.ui.platform.LocalDensity.current
-                    androidx.compose.runtime.CompositionLocalProvider(
-                        androidx.compose.ui.platform.LocalDensity provides
-                            androidx.compose.ui.unit.Density(density.density, density.fontScale.coerceAtMost(1.3f)),
-                    ) {
-                    val items = listOf(
+                    val tabs = listOf(
                         NavItem("Home", Icons.Rounded.Home, Icons.Outlined.Home, Home, Home::class),
                         NavItem("Search", Icons.Rounded.Search, Icons.Rounded.Search, SearchRoute, SearchRoute::class),
                         NavItem("Library", Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic, Library, Library::class),
                         NavItem("Settings", Icons.Rounded.Settings, Icons.Outlined.Settings, SettingsRoute, SettingsRoute::class),
                     )
-                    val on = items.indexOfFirst { item -> destination?.hierarchy?.any { it.hasRoute(item.routeClass) } == true }
-                    // One highlight that glides to the tab picked; on a page that is no tab it fades where it was.
-                    val lastTab = remember { mutableIntStateOf(0) }
-                    if (on >= 0) lastTab.intValue = on
-                    val pillAt by androidx.compose.animation.core.animateFloatAsState(
-                        lastTab.intValue.toFloat(),
-                        androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 500f),
-                        label = "navPill",
-                    )
-                    val pill by androidx.compose.animation.animateColorAsState(
-                        scheme.primaryContainer.copy(alpha = if (on >= 0) scheme.primaryContainer.alpha else 0f),
-                        label = "navPillColour",
-                    )
-                    Row(
-                        Modifier
-                            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
-                            .fillMaxWidth()
-                            .heightIn(min = 64.dp)
-                            .then(
-                                if (scheme.background.luminance() > 0.5f) {
-                                    Modifier.shadow(
-                                        18.dp,
-                                        capsule,
-                                        ambientColor = Color(0x331C1A17),
-                                        spotColor = Color(0x331C1A17),
-                                    )
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .clip(capsule)
-                            .background(scheme.surfaceContainer)
-                            .border(1.dp, scheme.outlineVariant, capsule)
-                            .padding(6.dp)
-                            .height(androidx.compose.foundation.layout.IntrinsicSize.Min)
-                            .drawBehind {
-                                val gap = 2.dp.toPx()
-                                val width = (size.width - gap * (items.size - 1)) / items.size
-                                drawRoundRect(
-                                    pill,
-                                    androidx.compose.ui.geometry.Offset(pillAt * (width + gap), 0f),
-                                    androidx.compose.ui.geometry.Size(width, size.height),
-                                    androidx.compose.ui.geometry.CornerRadius(26.dp.toPx()),
-                                )
-                            },
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        items.forEachIndexed { index, item ->
-                            val selected = index == on
-                            val tint by androidx.compose.animation.animateColorAsState(
-                                if (selected) scheme.primary else scheme.onSurfaceVariant,
-                                androidx.compose.animation.core.tween(200),
-                                label = "navTint",
-                            )
-                            Column(
-                                Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .clip(RoundedCornerShape(26.dp))
-                                    .selectable(selected, role = androidx.compose.ui.semantics.Role.Tab) {
-                                        // Re-tapping the current tab shouldn't rebuild it.
-                                        if (selected) return@selectable
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        navController.navigate(item.route) {
-                                            popUpTo(Home) { saveState = true }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    }
-                                ,
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                Icon(
-                                    if (selected) item.selectedIcon else item.icon,
-                                    contentDescription = null,
-                                    tint = tint,
-                                    modifier = Modifier.size(23.dp),
-                                )
-                                Text(
-                                    item.label,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = tint,
-                                    maxLines = 1,
-                                )
+                    com.mero.ui.components.GlassTabBar(
+                        tabs = tabs.map { com.mero.ui.components.Tab(it.label, it.selectedIcon, it.icon) },
+                        on = tabs.indexOfFirst { item -> destination?.hierarchy?.any { it.hasRoute(item.routeClass) } == true },
+                        behind = backdrop,
+                        onPick = { index ->
+                            val item = tabs[index]
+                            // Sliding off a tab and back again must not rebuild it.
+                            if (destination?.hierarchy?.any { it.hasRoute(item.routeClass) } == true) return@GlassTabBar
+                            navController.navigate(item.route) {
+                                popUpTo(Home) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
                             }
-                        }
-                    }
-                    }
+                        },
+                    )
             }
             SnackbarHost(
                 snackbars,
                 Modifier.align(Alignment.BottomCenter).padding(bottom = overlayHeight),
-            )
+            ) { message ->
+                val scheme = MaterialTheme.colorScheme
+                androidx.compose.material3.Snackbar(
+                    message,
+                    modifier = Modifier.padding(12.dp).glass(listOf(backdrop), 14.dp, scheme.inverseSurface.copy(alpha = 0.82f)),
+                    containerColor = Color.Transparent,
+                )
+            }
             }
         }
 
@@ -3444,7 +3436,7 @@ private const val INACTIVITY_PAUSE_MS = 60L * 60 * 1000
  * carrying a second copy of the same decisions.
  */
 private val TOGGLE_DEFAULTS = mapOf(
-    "dynamic" to false, "dark" to true, "amoled" to false, "wifi" to true,
+    "glass" to false, "dynamic" to false, "dark" to true, "amoled" to false, "wifi" to true,
     "norm" to false, "silence" to false, "spatial" to false,
     // On by default: music that stops dead at the end of a queue is the more
     // surprising behaviour of the two.

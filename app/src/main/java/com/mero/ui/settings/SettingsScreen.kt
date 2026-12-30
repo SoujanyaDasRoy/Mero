@@ -30,6 +30,8 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.BatteryFull
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.Rectangle
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -46,6 +48,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Sync
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.mero.ui.components.pane
 import com.mero.ui.components.clickableScaled
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Person
@@ -307,6 +310,19 @@ fun SettingsScreen(
                             }
                         },
                         onSelect = onThemeModeChange,
+                    )
+                    val glass = toggles["glass"] == true
+                    PreferenceRow(
+                        Icons.Rounded.BlurOn,
+                        "Look",
+                        if (glass) "Glass bars over the colours of the song playing" else "Solid bars on a plain page",
+                    )
+                    SegmentedChoice(
+                        options = listOf(false, true),
+                        selected = glass,
+                        label = { if (it) "Glass" else "Default" },
+                        icon = { if (it) Icons.Rounded.BlurOn else Icons.Rounded.Rectangle },
+                        onSelect = { onToggle("glass", it) },
                     )
                     PreferenceRow(
                         Icons.Rounded.DarkMode,
@@ -735,7 +751,7 @@ private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(26.dp))
-                .background(scheme.surfaceContainerLow),
+                .background(scheme.surfaceContainerLow.pane()),
         ) {
             content()
         }

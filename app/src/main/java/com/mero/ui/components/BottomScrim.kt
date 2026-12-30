@@ -13,13 +13,15 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Fades scrolling content into the page colour behind the floating tab bar and mini player, so text
- * never runs under a bare capsule. Nothing else sits behind them: this is the only thing there.
+ * does not fight with the bars. In the Glass look the bars draw the screen beneath them unfaded, and the
+ * fade is light enough to leave the song's colours around them.
  * (Taken from the Bhagavatam app.)
  */
 @Composable
 fun BottomScrim(modifier: Modifier = Modifier, height: Dp = 140.dp) {
     val page = MaterialTheme.colorScheme.background
-    val colors = listOf(page.copy(alpha = 0f), page.copy(alpha = 0.92f), page)
+    val (middle, end) = if (LocalGlass.current) 0.12f to 0.35f else 0.92f to 1f
+    val colors = listOf(page.copy(alpha = 0f), page.copy(alpha = middle), page.copy(alpha = end))
     Box(
         modifier
             .fillMaxWidth()

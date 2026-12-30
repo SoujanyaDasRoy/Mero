@@ -105,6 +105,18 @@ class LoudnessTest {
     }
 
     @Test
+    fun `seeing a peak coming, the limiter eases down to it instead of dropping onto it`() {
+        val peaks = FloatArray(1_000) { if (it == 500) 2f else 0.5f }
+        Limiter(sampleRate).gainsFor(peaks)
+        val gains = peaks
+
+        assertEquals("the peak lands on the ceiling", 0.98f, 2f * gains[500], 1e-3f)
+        assertEquals("long before it, nothing changes", 1f, gains[0], 1e-6f)
+        val steepest = (1..500).maxOf { gains[it - 1] - gains[it] }
+        assertTrue("dropped $steepest in one sample", steepest <= 1f / 90)
+    }
+
+    @Test
     fun `the limiter recovers gradually rather than snapping back`() {
         val limiter = Limiter(sampleRate, ceiling = 0.98f)
         limiter.gainFor(4f)

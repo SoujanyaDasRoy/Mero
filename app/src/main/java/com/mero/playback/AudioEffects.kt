@@ -1,5 +1,6 @@
 package com.mero.playback
 
+import com.mero.data.EqPresets
 import com.mero.data.SettingsStore
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -65,8 +66,10 @@ class AudioEffects {
 
     /** The curve kept for one output (see OutputRoute). */
     fun loadRoute(settings: SettingsStore, routeKey: String) {
-        setBands(decodeBands(settings.string(SettingsStore.bandsKey(routeKey), "")) ?: defaultBands())
-        setPreamp(settings.float(SettingsStore.preampKey(routeKey), 0.5f))
+        val saved = decodeBands(settings.string(SettingsStore.bandsKey(routeKey), ""))
+        // Nothing chosen for this output yet: it starts on the default preset, at its matched level.
+        setBands(saved ?: EqPresets.bands(EqPresets.DEFAULT))
+        setPreamp(if (saved == null) EqPresets.startingPreamp() else settings.float(SettingsStore.preampKey(routeKey), 0.5f))
     }
 
     fun setEnabled(value: Boolean) {

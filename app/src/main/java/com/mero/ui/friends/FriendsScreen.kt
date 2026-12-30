@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mero.ui.components.pane
 import com.mero.data.friends.Friend
 import com.mero.data.friends.FriendLink
 import com.mero.data.friends.FriendsOverview
@@ -141,7 +142,7 @@ fun FriendsScreen(overview: FriendsOverview?, signedIn: Boolean, actions: Friend
         }
         if (overview.listeners.isNotEmpty()) {
             item(key = "listeners") {
-                Column(Modifier.animateItem().padding(bottom = 12.dp).fillMaxWidth().clip(CARD).background(scheme.surfaceContainerHigh).padding(vertical = 8.dp)) {
+                Column(Modifier.animateItem().padding(bottom = 12.dp).fillMaxWidth().clip(CARD).background(scheme.surfaceContainerHigh.pane()).padding(vertical = 8.dp)) {
                     val line = listeningWithYou(overview.listeners).orEmpty()
                     val one = overview.listeners.size == 1
                     if (!one) Text(line, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), fontWeight = FontWeight.SemiBold)
@@ -220,7 +221,7 @@ private fun LiveCard(f: Friend, o: FriendsOverview, actions: FriendsActions, onO
     val scheme = MaterialTheme.colorScheme
     val p = f.presence
     val with = o.following?.takeIf { it.host.id == f.id }
-    Column(Modifier.padding(bottom = 10.dp).fillMaxWidth().clip(CARD).background(scheme.surfaceContainerHigh).clickable(onClick = onOpen).padding(12.dp)) {
+    Column(Modifier.padding(bottom = 10.dp).fillMaxWidth().clip(CARD).background(scheme.surfaceContainerHigh.pane()).clickable(onClick = onOpen).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Artwork(p?.thumb, 76, radius = 16)
             Column(Modifier.weight(1f)) {
@@ -361,7 +362,7 @@ private fun FriendSheet(f: Friend, o: FriendsOverview, actions: FriendsActions, 
     val p = f.presence
     if (p != null && f.sharing) {
         Row(
-            Modifier.fillMaxWidth().clip(CARD).background(scheme.surfaceContainerHigh).clickable { actions.onPlaySong(f); close() }.padding(12.dp),
+            Modifier.fillMaxWidth().clip(CARD).background(scheme.surfaceContainerHigh.pane()).clickable { actions.onPlaySong(f); close() }.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {

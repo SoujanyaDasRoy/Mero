@@ -308,6 +308,11 @@ fun PlaylistDetailScreen(
     onMakeGroup: (() -> Unit)? = null,
     onInvite: () -> Unit = {},
     onLeave: () -> Unit = {},
+    order: com.mero.data.SongOrder,
+    orders: List<com.mero.data.SongOrder> = com.mero.data.SongOrder.added,
+    /** The first track added, whichever is on top: the same cover the Library shows. */
+    firstCover: String?,
+    onOrder: (com.mero.data.SongOrder) -> Unit,
     contentPadding: PaddingValues,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -469,7 +474,7 @@ fun PlaylistDetailScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Artwork(
-                        coverUri ?: songs.firstOrNull()?.thumbnailUrl,
+                        coverUri ?: firstCover,
                         size = 168,
                         radius = 20,
                         icon = Icons.Rounded.QueueMusic,
@@ -611,6 +616,13 @@ fun PlaylistDetailScreen(
                 }
             }
 
+            if (songs.size > 1) {
+                item(key = "sort") {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+                        com.mero.ui.components.SortButton(order, onOrder, choices = orders)
+                    }
+                }
+            }
             items(songs, key = { it.id }) { song ->
                 com.mero.ui.components.SongGestures(
                     song = song,

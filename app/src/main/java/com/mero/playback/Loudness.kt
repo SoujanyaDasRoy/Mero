@@ -144,6 +144,7 @@ fun highPass1770(sampleRate: Int): BiquadCoefficients {
 class Limiter(sampleRate: Int, private val ceiling: Float = 0.98f) {
 
     private var gain = 1f
+    private val slope = 1f / (LOOKAHEAD_SECONDS * sampleRate)
     private val releaseCoefficient =
         kotlin.math.exp(-1.0 / (RELEASE_SECONDS * sampleRate)).toFloat()
 
@@ -158,13 +159,36 @@ class Limiter(sampleRate: Int, private val ceiling: Float = 0.98f) {
      * stereo image every time one side peaked.
      */
     fun gainFor(peak: Float): Float {
-        val required = if (peak > ceiling) ceiling / peak else 1f
-        gain = if (required < gain) required else gain + (required - gain) * (1f - releaseCoefficient)
+        return follow(required(peak))
+    }
+
+    /**
+     * The same for a whole block whose frames are all known: [peaks] (each frame's loudest sample) is replaced by each
+     * frame's gain. The level starts down 2 ms before a peak and slides to it. Dropping on the peak itself chops its
+     * top off, which is heard as crackle.
+     *
+     * ponytail: sees only to the end of the block, so a peak in its first 2 ms still drops at once; a delay line if
+     * that is ever heard.
+     */
+    fun gainsFor(peaks: FloatArray, count: Int = peaks.size) {
+        var ahead = 1f
+        for (i in count - 1 downTo 0) {
+            ahead = minOf(required(peaks[i]), ahead + slope)
+            peaks[i] = ahead
+        }
+        for (i in 0 until count) peaks[i] = follow(peaks[i])
+    }
+
+    private fun required(peak: Float): Float = if (peak > ceiling) ceiling / peak else 1f
+
+    private fun follow(target: Float): Float {
+        gain = if (target < gain) target else gain + (target - gain) * (1f - releaseCoefficient)
         return gain
     }
 
     private companion object {
         const val RELEASE_SECONDS = 0.25
+        const val LOOKAHEAD_SECONDS = 0.002f
     }
 }
 

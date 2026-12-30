@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mero.ui.components.prismEdge
 import com.mero.data.friends.Together
 
 /** Circle and letter. Soft enough for the dark theme, with letters dark enough to read on either. */
@@ -54,7 +55,7 @@ fun TogetherBar(with: Together, onLeave: (Long) -> Unit, onOpenFriends: () -> Un
     val scheme = MaterialTheme.colorScheme
     Row(
         Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().height(48.dp).clip(RoundedCornerShape(24.dp))
-            .background(scheme.primaryContainer).clickable(onClickLabel = "Open Friends", onClick = onOpenFriends).padding(start = 8.dp, end = 5.dp),
+            .background(scheme.primaryContainer).prismEdge(RoundedCornerShape(24.dp)).clickable(onClickLabel = "Open Friends", onClick = onOpenFriends).padding(start = 8.dp, end = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {

@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.mero.ui.components.pane
 import com.mero.data.atArtworkSize
 import com.mero.data.db.PlaylistSummary
 import com.mero.data.db.SmartPlaylistSummary
@@ -295,7 +296,7 @@ private fun SmallTile(tile: LibraryTile, modifier: Modifier, onClick: () -> Unit
         modifier
             .height(68.dp)
             .clip(RoundedCornerShape(18.dp))
-            .background(scheme.surfaceContainerHigh)
+            .background(scheme.surfaceContainerHigh.pane())
             .clickableScaled(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -315,7 +316,7 @@ private fun CoverCard(art: String?, icon: ImageVector, name: String, sub: String
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.clickableScaled(onClick = onClick)) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(20.dp)).background(scheme.surfaceContainerHigh),
+            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(20.dp)).background(scheme.surfaceContainerHigh.pane()),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, null, Modifier.size(44.dp), tint = scheme.onSurfaceVariant)
