@@ -32,6 +32,11 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import com.mero.ui.components.meltUnder
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.Icon
@@ -59,6 +64,9 @@ import com.mero.data.HomeSection
 import com.mero.domain.Song
 import com.mero.ui.components.Artwork
 import java.util.Calendar
+
+/** The greeting's bar, which the page scrolls under. */
+private val TOP_BAR = 68.dp
 
 /**
  * Home, with a shape instead of a stack.
@@ -134,68 +142,8 @@ fun HomeScreen(
         snapshotFlow { nearEnd }.collect { if (it) onLoadMore() }
     }
 
-    Column(modifier.fillMaxSize()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(68.dp)
-                .padding(start = 16.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (customLogo != null) {
-                // The saved icon carries the adaptive-icon margin; scaled up,
-                // this shows the part a launcher would.
-                androidx.compose.foundation.layout.Box(
-                    Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(9.dp)),
-                ) {
-                    Image(
-                        customLogo,
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize().scale(1.5f),
-                    )
-                }
-            } else {
-                Image(
-                    painter = painterResource(R.drawable.mero_logo),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(9.dp)),
-                )
-            }
-            Column(
-                Modifier
-                    .weight(1f)
-                    .padding(start = 12.dp),
-            ) {
-                Text(
-                    greeting(displayName),
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "What are we listening to?",
-                    fontSize = 12.sp,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
-            // No settings gear here: the bottom bar already has one, and two
-            // ways into the same screen in one viewport is just noise.
-            IconButton(onClick = onFriends) {
-                androidx.compose.material3.BadgedBox(badge = {
-                    if (friendsBadge > 0) androidx.compose.material3.Badge { Text(friendsBadge.toString()) }
-                    else if (friendsListening.isNotEmpty()) androidx.compose.material3.Badge(containerColor = scheme.primary)
-                }) {
-                    Icon(Icons.Rounded.Group, "Friends", tint = scheme.onSurfaceVariant)
-                }
-            }
-        }
-
+    val pull = rememberPullToRefreshState()
+    Box(modifier.fillMaxSize()) {
         when {
             // Only when there is nothing of this listener's own to show. Moods,
             // "Jump back in" and the mixes are on the phone; hiding them behind
@@ -224,6 +172,10 @@ fun HomeScreen(
             else -> PullToRefreshBox(
                 modifier = Modifier.fillMaxSize(),
                 isRefreshing = pulled,
+                state = pull,
+                indicator = {
+                    PullToRefreshDefaults.Indicator(pull, pulled, Modifier.align(Alignment.TopCenter).padding(top = TOP_BAR))
+                },
                 onRefresh = {
                     pulled = true
                     onRetry()
@@ -232,7 +184,10 @@ fun HomeScreen(
             ) {
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
+                modifier = Modifier.fillMaxSize().meltUnder(TOP_BAR) {
+                    if (listState.firstVisibleItemIndex > 0) 1f else (listState.firstVisibleItemScrollOffset / 120f).coerceAtMost(1f)
+                },
+                contentPadding = PaddingValues(top = TOP_BAR, bottom = contentPadding.calculateBottomPadding()),
             ) {
                 item(key = "moods") { Box(Modifier.reveal("home-moods", 0)) { MoodPills(onMood) } }
 
@@ -306,6 +261,70 @@ fun HomeScreen(
                     }
                 }
             }
+            }
+        }
+
+        // Last, so the list scrolls beneath it.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(TOP_BAR)
+                // A tap here is not for the card that has scrolled beneath.
+                .pointerInput(Unit) { detectTapGestures {} }
+                .padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (customLogo != null) {
+                // The saved icon carries the adaptive-icon margin; scaled up,
+                // this shows the part a launcher would.
+                androidx.compose.foundation.layout.Box(
+                    Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(9.dp)),
+                ) {
+                    Image(
+                        customLogo,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize().scale(1.5f),
+                    )
+                }
+            } else {
+                Image(
+                    painter = painterResource(R.drawable.mero_logo),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(9.dp)),
+                )
+            }
+            Column(
+                Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp),
+            ) {
+                Text(
+                    greeting(displayName),
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "What are we listening to?",
+                    fontSize = 12.sp,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+            // No settings gear here: the bottom bar already has one, and two
+            // ways into the same screen in one viewport is just noise.
+            IconButton(onClick = onFriends) {
+                androidx.compose.material3.BadgedBox(badge = {
+                    if (friendsBadge > 0) androidx.compose.material3.Badge { Text(friendsBadge.toString()) }
+                    else if (friendsListening.isNotEmpty()) androidx.compose.material3.Badge(containerColor = scheme.primary)
+                }) {
+                    Icon(Icons.Rounded.Group, "Friends", tint = scheme.onSurfaceVariant)
+                }
             }
         }
     }

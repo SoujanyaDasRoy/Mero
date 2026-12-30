@@ -19,21 +19,30 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
 /** Whether the Glass look is chosen in Settings. Off, everything below draws the solid bars and cards of the Default look. */
 val LocalGlass = staticCompositionLocalOf { false }
@@ -66,6 +75,68 @@ fun Modifier.backdropSource(backdrop: Backdrop, under: DrawScope.() -> Unit = {}
         }
         drawLayer(backdrop.layer)
     }
+
+/**
+ * Keeps what this draws in [backdrop] for glass to show, without drawing it itself. It reaches [spill] past its place on
+ * every side, for a lens that is bigger than the glass it lies on.
+ */
+@Composable
+fun Modifier.backdropOnly(backdrop: Backdrop, spill: Dp): Modifier = this
+    .layout { measurable, constraints ->
+        val more = spill.roundToPx()
+        val placed = measurable.measure(Constraints.fixed(constraints.maxWidth + 2 * more, constraints.maxHeight + 2 * more))
+        layout(constraints.maxWidth, constraints.maxHeight) { placed.place(-more, -more) }
+    }
+    .onGloballyPositioned { backdrop.at = it.positionInRoot() }
+    .drawWithContent { backdrop.layer.record { this@drawWithContent.drawContent() } }
+
+/**
+ * What scrolls up under a top bar [bar] high melts into it: it blurs first, then its colours thin out, and it is gone by
+ * the top edge. The fade is in the content itself and not a colour over it, so whatever is behind the page shows through.
+ * Below Android 12 it only fades.
+ *
+ * It starts a little below the bar, so nothing sharp meets the words on it. [scrolled], 0 to 1, is how much of that there
+ * is: none at the top of the page, where the first row lies right under the bar.
+ */
+@Composable
+fun Modifier.meltUnder(bar: Dp, scrolled: () -> Float): Modifier {
+    val whole = rememberGraphicsLayer()
+    val sharp = rememberGraphicsLayer()
+    val soft = rememberGraphicsLayer()
+    // Blurred by itself and faded after: a blur over the fade would smear colour back up to the top edge.
+    val blur = rememberGraphicsLayer()
+    return drawWithCache {
+        listOf(sharp, soft).forEach { it.compositingStrategy = CompositingStrategy.Offscreen }
+        if (Build.VERSION.SDK_INT >= 31) blur.renderEffect = BlurEffect(18.dp.toPx(), 18.dp.toPx(), TileMode.Clamp)
+        onDrawWithContent {
+            whole.record { this@onDrawWithContent.drawContent() }
+            val high = (bar.toPx() + MELT_BELOW.toPx() * scrolled()).roundToInt()
+            val band = IntSize(size.width.toInt(), high)
+            // One gives way to the other: both at full strength would draw see-through cards twice.
+            val from = bar.toPx() * 0.92f / high
+            val crisp = Brush.verticalGradient(from to Color.Transparent, 1f to Color.Black, endY = high.toFloat())
+            val blurred = Brush.verticalGradient(
+                0f to Color.Transparent,
+                0.45f to Color.Black.copy(alpha = 0.35f),
+                from to Color.Black.copy(alpha = 0.85f),
+                1f to Color.Transparent,
+                endY = high.toFloat(),
+            )
+            blur.record(size = band) { drawLayer(whole) }
+            for ((layer, picture, mask) in listOf(Triple(soft, blur, blurred), Triple(sharp, whole, crisp))) {
+                layer.record(size = band) {
+                    drawLayer(picture)
+                    drawRect(mask, blendMode = BlendMode.DstIn)
+                }
+                drawLayer(layer)
+            }
+            clipRect(top = high.toFloat()) { drawLayer(whole) }
+        }
+    }
+}
+
+/** How far below a bar the melting starts. */
+private val MELT_BELOW = 26.dp
 
 /** The rim of a piece of glass catching light and splitting it into colours. */
 @Composable

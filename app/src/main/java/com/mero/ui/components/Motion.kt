@@ -18,25 +18,19 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /** How long things move, in milliseconds. Short enough to feel instant, long enough to be seen. */
 object Motion {
@@ -62,28 +56,6 @@ fun <T : Any> SlidingSheet(value: T?, content: @Composable (T) -> Unit) {
         @Suppress("UNCHECKED_CAST")
         (last[0] as T?)?.let { content(it) }
     }
-}
-
-/**
- * Pull down to close: it follows the finger, and let go it either closes (far enough, or flicked) or springs back.
- * The way back to zero is the same spring as [Motion.SheetOut], so while closing the two add up to one movement
- * that starts where the finger left it.
- */
-fun Modifier.pullDownToClose(enabled: Boolean, onClose: () -> Unit): Modifier = composed {
-    val offset = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
-    val far = with(density) { 96.dp.toPx() }
-    val flick = with(density) { 600.dp.toPx() }
-    draggable(
-        rememberDraggableState { dy -> scope.launch { offset.snapTo((offset.value + dy).coerceAtLeast(0f)) } },
-        Orientation.Vertical,
-        enabled = enabled,
-        onDragStopped = { speed ->
-            if (speed > flick || (offset.value > far && speed > -flick)) onClose()
-            offset.animateTo(0f, spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow, 1f))
-        },
-    ).graphicsLayer { translationY = offset.value }
 }
 
 /** One button's icon turning into the next (play, pause, loading). */

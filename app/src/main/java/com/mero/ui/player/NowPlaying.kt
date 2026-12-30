@@ -1,6 +1,12 @@
 package com.mero.ui.player
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.Role
+import com.mero.ui.components.rememberBackdrop
+import com.mero.ui.components.backdropOnly
+import com.mero.ui.components.Tab
+import com.mero.ui.components.LocalGlass
+import com.mero.ui.components.GlassTabBar
 import com.mero.ui.components.fadingMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -206,7 +212,7 @@ private fun StandardPlayer(
 
     BoxWithConstraints(modifier) {
     // On a short screen the cover gives way, not the buttons under it, which need this much.
-    val coverMax = (maxHeight - 420.dp).coerceAtLeast(120.dp)
+    val coverMax = (maxHeight - 432.dp).coerceAtLeast(120.dp)
     Column(
         Modifier
             .fillMaxSize()
@@ -240,7 +246,9 @@ private fun StandardPlayer(
                 ui.song.thumbnailUrl,
                 size = 330,
                 radius = 16,
+                standIn = BAR_COVER.value.toInt(),
                 modifier = Modifier
+                    .sheetCover(16.dp)
                     .fillMaxWidth()
                     .aspectRatio(1f),
             )
@@ -292,7 +300,7 @@ private fun StandardPlayer(
                 textAlign = TextAlign.Center,
             )
         }
-        PlayerToolsRow(actions, ui.output)
+        PlayerToolsRow(actions, ui.output, ui.song.thumbnailUrl)
         Spacer(Modifier.height(8.dp))
     }
     }
@@ -325,7 +333,8 @@ private fun FullBleedPlayer(
                     ui.song.thumbnailUrl,
                     size = 430,
                     radius = 0,
-                    modifier = Modifier.fillMaxSize(),
+                    standIn = BAR_COVER.value.toInt(),
+                    modifier = Modifier.sheetCover(0.dp).fillMaxSize(),
                 )
             }
             // Fade the bottom 160dp of the art into the surface.
@@ -343,6 +352,7 @@ private fun FullBleedPlayer(
             )
             Row(
                 Modifier
+                    .sheetLate()
                     .fillMaxWidth()
                     .height(56.dp)
                     .padding(horizontal = 4.dp),
@@ -399,7 +409,7 @@ private fun FullBleedPlayer(
             }
 
             Spacer(Modifier.height(10.dp))
-            PlayerToolsRow(actions, ui.output, horizontalPadding = 0)
+            PlayerToolsRow(actions, ui.output, ui.song.thumbnailUrl, horizontalPadding = 0)
         }
         Spacer(Modifier.height(8.dp))
     }
@@ -431,7 +441,7 @@ private fun QueueForwardPlayer(
 
         Spacer(Modifier.height(8.dp))
         CoverGestures(ui.liked, actions.onLike, actions.onPrev, actions.onNext, Modifier.fillMaxWidth()) {
-            Artwork(ui.song.thumbnailUrl, size = 200, radius = 12)
+            Artwork(ui.song.thumbnailUrl, size = 200, radius = 12, standIn = BAR_COVER.value.toInt(), modifier = Modifier.sheetCover(12.dp))
         }
 
         Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp)) {
@@ -603,6 +613,7 @@ private fun PlayerTopBar(
     val scheme = MaterialTheme.colorScheme
     Row(
         Modifier
+            .sheetLate()
             .fillMaxWidth()
             .height(height.dp)
             .padding(horizontal = 4.dp),
@@ -969,7 +980,9 @@ private fun CompactPlayer(
                 ui.song.thumbnailUrl,
                 size = 300,
                 radius = 24,
+                standIn = BAR_COVER.value.toInt(),
                 modifier = Modifier
+                    .sheetCover(24.dp)
                     .fillMaxWidth()
                     .aspectRatio(1f),
             )
@@ -1006,7 +1019,7 @@ private fun CompactPlayer(
 
             Spacer(Modifier.height(10.dp))
         }
-        PlayerToolsRow(actions, ui.output, horizontalPadding = 12)
+        PlayerToolsRow(actions, ui.output, ui.song.thumbnailUrl, horizontalPadding = 12)
         Spacer(Modifier.height(12.dp))
     }
 }
@@ -1024,8 +1037,27 @@ private fun CompactPlayer(
 private fun PlayerToolsRow(
     actions: PlayerActions,
     output: com.mero.playback.OutputDevice?,
+    cover: String?,
     horizontalPadding: Int = 8,
 ) {
+    if (LocalGlass.current) {
+        // The same bar and lens as the app's tabs, with the song's own cover as the colour behind the glass.
+        val behind = rememberBackdrop()
+        val tools = listOf(
+            Tab(output?.name ?: "Output", outputIcon(output), outputIcon(output)) to actions.onOutput,
+            Tab("Lyrics", Icons.Rounded.Lyrics, Icons.Rounded.Lyrics) to actions.onLyrics,
+            Tab("Equalizer", Icons.Rounded.GraphicEq, Icons.Rounded.GraphicEq) to actions.onEqualizer,
+            Tab("Sleep", Icons.Rounded.Bedtime, Icons.Rounded.Bedtime) to actions.onSleepTimer,
+            Tab("Queue", Icons.Rounded.QueueMusic, Icons.Rounded.QueueMusic) to actions.onQueue,
+        )
+        Box(Modifier.fillMaxWidth().padding(horizontal = if (horizontalPadding == 0) 0.dp else 16.dp, vertical = 4.dp)) {
+            Box(Modifier.matchParentSize().backdropOnly(behind, spill = 24.dp)) {
+                Artwork(cover, size = 60, radius = 0, modifier = Modifier.fillMaxSize())
+            }
+            GlassTabBar(tools.map { it.first }, on = -1, behind = behind, onPick = { tools[it].second() }, role = Role.Button)
+        }
+        return
+    }
     Row(
         Modifier
             .fillMaxWidth()

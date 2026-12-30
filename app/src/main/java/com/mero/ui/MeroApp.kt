@@ -6,7 +6,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.ui.draw.drawBehind
 import com.mero.ui.components.Motion
 import com.mero.ui.components.SlidingSheet
-import com.mero.ui.components.pullDownToClose
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -494,7 +493,8 @@ private fun MeroContent(
     val playerDuration = remember { mutableIntStateOf(0) }
     val position = remember { mutableIntStateOf(0) }
     val positionOf: PositionSec = remember { { position.intValue } }
-    var expanded by remember { mutableStateOf(false) }
+    val playerSheet = com.mero.ui.player.rememberPlayerSheet(androidx.compose.ui.platform.LocalDensity.current)
+    var expanded by playerSheet::opened
     var overlay by remember { mutableStateOf<String?>(null) }
     // Friends and Listen Along (docs/superpowers/plans/2026-12-12-friends-and-listen-along.md).
     val friends = remember { com.mero.data.friends.FriendsController(com.mero.data.friends.FriendsApi()) { container.meroIdStore.account()?.token } }
@@ -1728,10 +1728,9 @@ private fun MeroContent(
         dark = darkInEffect,
     )
     // The full player stops at the phone's bars, so the page goes plain behind it rather than leave a coloured strip there.
-    val glowShown by androidx.compose.animation.core.animateFloatAsState(if (expanded) 0f else 1f, label = "glowShown")
     val systemBars = WindowInsets.systemBars
     val behindScreens: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = {
-        drawSongGlow(glow.copy(alpha = glow.alpha * glowShown), systemBars.getTop(this).toFloat(), systemBars.getBottom(this).toFloat())
+        drawSongGlow(glow.copy(alpha = glow.alpha * (1f - playerSheet.progress)), systemBars.getTop(this).toFloat(), systemBars.getBottom(this).toFloat())
     }
 
     Box(
@@ -2892,6 +2891,7 @@ private fun MeroContent(
                     if (song != null) {
                         MiniPlayer(
                             song = song,
+                            sheet = playerSheet,
                             playing = playing,
                             buffering = buffering,
                             progress = {
@@ -2940,6 +2940,7 @@ private fun MeroContent(
                                 restoreState = true
                             }
                         },
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                     )
             }
             SnackbarHost(
@@ -3003,18 +3004,14 @@ private fun MeroContent(
 
         val song = current
         if (song != null) {
-            // ponytail: a sheet that follows the finger. The cover growing out of the mini bar needs a
-            // shared-element transition, which would have to be reconciled with the pull; add it if the slide is not enough.
-            AnimatedVisibility(visible = expanded, enter = Motion.SheetIn, exit = Motion.SheetOut) {
-                Surface(
-                    Modifier
-                        .fillMaxSize()
-                        // Not the queue-forward one: its list scrolls vertically, and a swipe meant for the list would
-                        // close the player instead.
-                        .pullDownToClose(playerVariant != PlayerVariant.QueueForward) { expanded = false },
-                    // What each layout is painted on, for the strip behind the "listening together" pill.
-                    color = if (playerVariant == PlayerVariant.Standard) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.surfaceContainer,
-                ) {
+            com.mero.ui.player.PlayerSheetHost(
+                playerSheet,
+                // Not the queue-forward one: its list scrolls vertically, and a swipe meant for the list would
+                // close the player instead.
+                pullable = playerVariant != PlayerVariant.QueueForward,
+                // What each layout is painted on, for the strip behind the "listening together" pill.
+                color = if (playerVariant == PlayerVariant.Standard) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.surfaceContainer,
+            ) {
                     Column {
                     together?.let { com.mero.ui.friends.TogetherBar(it, ::stopListening) { expanded = false; openFrom(FriendsRoute) } }
                     CompositionLocalProvider(com.mero.ui.player.LocalSpectrum provides audioEffects.spectrum) {
@@ -3111,7 +3108,6 @@ private fun MeroContent(
                     )
                     }
                     }
-                }
             }
         }
 

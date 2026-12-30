@@ -1,7 +1,7 @@
 package com.mero.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -19,10 +19,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -31,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,17 +53,20 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.roundToInt
 
 data class Tab(val label: String, val selectedIcon: ImageVector, val icon: ImageVector)
@@ -73,38 +76,72 @@ data class Tab(val label: String, val selectedIcon: ImageVector, val icon: Image
  * or while a finger holds it or slides along the bar, the glass one lifts into a lens (Lens.kt) that magnifies and bends
  * what is under it.
  *
- * [on] is the tab showing, or -1 on a page that is no tab. [behind] is the screen under the bar.
+ * [on] is the tab showing, or -1 where none is: then the lens comes up under the finger instead of travelling to it.
+ * [behind] is the screen under the bar.
  */
 @Composable
-fun GlassTabBar(tabs: List<Tab>, on: Int, behind: Backdrop, onPick: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun GlassTabBar(
+    tabs: List<Tab>,
+    on: Int,
+    behind: Backdrop,
+    onPick: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    /** Or buttons that open something: those have no capsule, only the lens while a finger is on them. */
+    role: Role = Role.Tab,
+) {
     val scheme = MaterialTheme.colorScheme
     val capsule = RoundedCornerShape(32.dp)
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val items = rememberBackdrop()
 
-    var lastTab by remember { mutableIntStateOf(0) }
-    if (on >= 0) lastTab = on
-    // Where the finger is, in tabs, while it slides along the bar.
-    var dragged by remember { mutableStateOf<Float?>(null) }
-    val target = dragged ?: lastTab.toFloat()
-    // The springs, sizes and stretch from here to `tall` are Square's (DampedDragAnimation.kt, LiquidBottomTabs.kt).
-    val glide = remember { Animatable(lastTab.toFloat()) }
-    LaunchedEffect(target) { glide.animateTo(target, spring(dampingRatio = 1f, stiffness = 1000f)) }
-    val at = glide.value
+    var lastTab by remember { mutableIntStateOf(on.coerceAtLeast(0)) }
+    LaunchedEffect(on) { if (on >= 0) lastTab = on }
+    // Where the highlight is and, while a finger slides it, where that is: both counted in tabs.
+    var at by remember { mutableFloatStateOf(lastTab.toFloat()) }
+    var finger by remember { mutableFloatStateOf(0f) }
+    var dragging by remember { mutableStateOf(false) }
+    // How far the highlight was from the finger that took hold of it. It closes in once; after that the two are one.
+    // A spring that chased the finger would be started afresh by every move, and a spring's first frame goes nowhere.
+    var slack by remember { mutableFloatStateOf(0f) }
+    val last = tabs.size - 1f
+    LaunchedEffect(dragging, lastTab) {
+        // The springs, sizes and stretch here and below are Square's (DampedDragAnimation.kt, LiquidBottomTabs.kt).
+        val glide = spring(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f)
+        if (dragging) {
+            animate(slack, 0f, animationSpec = glide) { left, _ -> slack = left; at = (finger + left).coerceIn(0f, last) }
+        } else {
+            animate(at, lastTab.toFloat(), animationSpec = glide) { now, _ -> at = now }
+        }
+    }
     // A finger resting on the tab showing lifts the lens before it moves.
     var held by remember { mutableStateOf(false) }
     val glass = LocalGlass.current
-    val up = glass && (held || dragged != null || abs(at - target) > 0.075f)
-    val lifted by animateFloatAsState(if (up) 1f else 0f, spring(dampingRatio = 1f, stiffness = 1000f), label = "navLens")
+    val moving by remember { derivedStateOf { held || dragging || abs(at - lastTab) > 0.075f } }
+    val up = glass && moving
+    val lifted = animateFloatAsState(if (up) 1f else 0f, spring(dampingRatio = 1f, stiffness = 1000f), label = "navLens")
     val wide by animateFloatAsState(if (up) LENS_GROWTH else 1f, spring(dampingRatio = 0.6f, stiffness = 250f), label = "navLensWidth")
     val tall by animateFloatAsState(if (up) LENS_GROWTH else 1f, spring(dampingRatio = 0.7f, stiffness = 250f), label = "navLensHeight")
+    val lensShown by remember { derivedStateOf { lifted.value > 0.01f } }
     // Quick movement draws it out like a drop.
-    val speed by animateFloatAsState(glide.velocity / (tabs.size - 1) / 10f, spring(dampingRatio = 0.5f, stiffness = 300f), label = "navLensSpeed")
+    var speed by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(up) {
+        var before = at
+        var then = withFrameNanos { it }
+        do {
+            withFrameNanos { now ->
+                val seconds = (now - then) / 1e9f
+                if (seconds > 0f) speed += ((at - before) / seconds / last / 10f - speed) * (1f - exp(-14f * seconds))
+                before = at
+                then = now
+            }
+        } while (up || abs(speed) > 0.002f)
+    }
     // The tab lit up: the one under the lens while it is held, otherwise the one showing.
-    val lit = dragged?.roundToInt() ?: on
-    LaunchedEffect(dragged?.roundToInt()) {
-        if (dragged != null) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    val under by remember { derivedStateOf { if (dragging) finger.roundToInt() else null } }
+    val lit = under ?: if (on < 0) -1 else lastTab
+    LaunchedEffect(under) {
+        if (under != null) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
     val light = scheme.background.luminance() > 0.5f
@@ -120,23 +157,26 @@ fun GlassTabBar(tabs: List<Tab>, on: Int, behind: Backdrop, onPick: (Int) -> Uni
     val tabWidth = (row.width - gap * (tabs.size - 1)) / tabs.size
     val inset = with(density) { 6.dp.toPx() }
     val pick by rememberUpdatedState(onPick)
-    val grabbed = remember { mutableFloatStateOf(0f) }
+    val none by rememberUpdatedState(on < 0)
 
     // Text stops growing at 1.3x so a label never wraps.
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.3f))) {
-        Box(modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).fillMaxWidth()) {
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .then(
-                        if (light) {
-                            Modifier.shadow(18.dp, capsule, ambientColor = Color(0x331C1A17), spotColor = Color(0x331C1A17))
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .glass(listOf(behind), 32.dp, scheme.surfaceContainer.copy(alpha = if (light) 0.4f else 0.2f), edge = scheme.outlineVariant),
-            )
+        Box(modifier.fillMaxWidth()) {
+            // Buttons lie on the page as they are: a box round them would fight with the controls beside it.
+            if (role == Role.Tab) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .then(
+                            if (light) {
+                                Modifier.shadow(18.dp, capsule, ambientColor = Color(0x331C1A17), spotColor = Color(0x331C1A17))
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .glass(listOf(behind), 32.dp, scheme.surfaceContainer.copy(alpha = if (light) 0.4f else 0.2f), edge = scheme.outlineVariant),
+                )
+            }
             Box(Modifier.fillMaxWidth().padding(6.dp)) {
                 Row(
                     Modifier
@@ -145,19 +185,22 @@ fun GlassTabBar(tabs: List<Tab>, on: Int, behind: Backdrop, onPick: (Int) -> Uni
                         .height(IntrinsicSize.Min)
                         .onSizeChanged { row = it }
                         .drawBehind {
+                            if (lifted.value >= 1f) return@drawBehind
                             val width = (size.width - gap * (tabs.size - 1)) / tabs.size
                             drawRoundRect(
                                 pill,
                                 Offset(at * (width + gap), 0f),
                                 Size(width, size.height),
                                 CornerRadius(26.dp.toPx()),
-                                alpha = 1f - lifted,
+                                alpha = 1f - lifted.value,
                             )
                         }
                         .pointerInput(tabs.size) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                held = (down.position.x * tabs.size / size.width).toInt() == lastTab
+                                val tab = (down.position.x * tabs.size / size.width).toInt().coerceIn(0, tabs.size - 1)
+                                if (none) { lastTab = tab; at = tab.toFloat() }
+                                held = tab == lastTab
                                 try { waitForUpOrCancellation(PointerEventPass.Initial) } finally { held = false }
                             }
                         }
@@ -167,18 +210,21 @@ fun GlassTabBar(tabs: List<Tab>, on: Int, behind: Backdrop, onPick: (Int) -> Uni
                                 return ((x - step / 2) / step).coerceIn(0f, tabs.size - 1f)
                             }
                             detectHorizontalDragGestures(
-                                onDragStart = { grabbed.floatValue = it.x; dragged = tabAt(it.x) },
-                                onDragEnd = {
-                                    val to = tabAt(grabbed.floatValue).roundToInt()
-                                    dragged = null
-                                    lastTab = to
-                                    pick(to)
+                                onDragStart = {
+                                    finger = tabAt(it.x)
+                                    slack = at - finger
+                                    dragging = true
                                 },
-                                onDragCancel = { dragged = null },
+                                onDragEnd = {
+                                    lastTab = finger.roundToInt()
+                                    dragging = false
+                                    pick(lastTab)
+                                },
+                                onDragCancel = { dragging = false },
                             ) { change, _ ->
                                 change.consume()
-                                grabbed.floatValue = change.position.x
-                                dragged = tabAt(change.position.x)
+                                finger = tabAt(change.position.x)
+                                at = (finger + slack).coerceIn(0f, last)
                             }
                         }
                         .backdropSource(items),
@@ -195,12 +241,14 @@ fun GlassTabBar(tabs: List<Tab>, on: Int, behind: Backdrop, onPick: (Int) -> Uni
                             Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .clip(RoundedCornerShape(26.dp))
+                                // Only the ripple needs the round ends; on a narrow bar they cut into the words.
+                                .then(if (glass) Modifier else Modifier.clip(RoundedCornerShape(26.dp)))
                                 // The lens is the answer to a touch; a ripple would show through it.
-                                .selectable(index == on, interactionSource = null, indication = if (glass) null else LocalIndication.current, role = Role.Tab) {
+                                .selectable(index == on, interactionSource = null, indication = if (glass) null else LocalIndication.current, role = role) {
                                     // Re-tapping the current tab shouldn't rebuild it.
                                     if (index == on) return@selectable
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    lastTab = index
                                     pick(index)
                                 },
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -218,28 +266,35 @@ fun GlassTabBar(tabs: List<Tab>, on: Int, behind: Backdrop, onPick: (Int) -> Uni
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 color = tint,
                                 maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
                 }
             }
-            if (lifted > 0.01f && row.width > 0) {
-                val width = tabWidth * wide / (1f - (speed * 0.75f).coerceIn(-0.2f, 0.2f))
-                val height = row.height * tall * (1f - (speed * 0.25f).coerceIn(-0.2f, 0.2f))
-                val left = inset + at * (tabWidth + gap) - (width - tabWidth) / 2
-                val top = inset - (height - row.height) / 2
+            if (lensShown && row.width > 0) {
                 val round = RoundedCornerShape(50)
                 // Held in a box that takes the bar's size, so a lens bigger than the bar never pushes it about.
                 Box(Modifier.matchParentSize()) {
-                Box(
-                    Modifier
-                        .wrapContentSize(Alignment.TopStart, unbounded = true)
-                        .offset { IntOffset(left.roundToInt(), top.roundToInt()) }
-                        .size(with(density) { width.toDp() }, with(density) { height.toDp() })
-                        .graphicsLayer { alpha = (lifted / 0.15f).coerceIn(0f, 1f) }
-                        .shadow(10.dp, round, clip = false, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
-                        .lens(behind, items, round, chosen, lifted.coerceIn(0f, 1f)),
-                )
+                    Box(
+                        Modifier
+                            // Read here and not above: a move then places the lens again and leaves the rest of the bar alone.
+                            .layout { lens, _ ->
+                                val width = tabWidth * wide / (1f - (abs(speed) * 0.75f).coerceAtMost(0.2f))
+                                val height = row.height * tall * (1f - (abs(speed) * 0.25f).coerceAtMost(0.2f))
+                                val placed = lens.measure(Constraints.fixed(width.roundToInt(), height.roundToInt()))
+                                layout(0, 0) {
+                                    placed.place(
+                                        (inset + at * (tabWidth + gap) - (width - tabWidth) / 2).roundToInt(),
+                                        (inset - (height - row.height) / 2).roundToInt(),
+                                    )
+                                }
+                            }
+                            .graphicsLayer { alpha = (lifted.value / 0.15f).coerceIn(0f, 1f) }
+                            .shadow(10.dp, round, clip = false, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
+                            .lens(behind, items, round, chosen) { lifted.value.coerceIn(0f, 1f) },
+                    )
                 }
             }
         }
