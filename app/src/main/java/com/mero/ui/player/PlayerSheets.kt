@@ -6,6 +6,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
+import kotlin.math.abs
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.geometry.Offset
 import com.mero.ui.components.fadingMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -51,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +74,8 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 @Composable
 fun MiniPlayer(
     song: Song,
+    /** The full player that grows out of it. */
+    sheet: PlayerSheet,
     playing: Boolean,
     buffering: Boolean = false,
     // Read late: it ticks at 2Hz, and as a plain Float it recomposed every
@@ -91,33 +97,37 @@ fun MiniPlayer(
     val scheme = MaterialTheme.colorScheme
     Box(
         modifier
+            .sheetBar(sheet)
             .fillMaxWidth()
             .height(64.dp)
             .glass(listOfNotNull(behind), if (LocalGlass.current) 20.dp else 16.dp, scheme.surfaceContainerHigh.copy(alpha = 0.5f))
-            // Swipe up to open it, sideways to change track. A bar this size
+            // Pull up and the full player grows out of it, sideways changes track. A bar this size
             // is mostly thumb-sized targets with gaps between them; the whole
             // strip responding to a flick is a bigger target than any of them.
-            .pointerInput(Unit) {
-                var dx = 0f
-                var dy = 0f
-                var opened = false
+            .pointerInput(sheet) {
+                var moved = Offset.Zero
+                var upward: Boolean? = null
+                val speed = VelocityTracker()
                 detectDragGestures(
-                    onDragStart = { dx = 0f; dy = 0f; opened = false },
+                    onDragStart = { moved = Offset.Zero; upward = null; speed.resetTracking() },
                     onDragEnd = {
                         when {
-                            opened -> Unit
-                            dx < -SWIPE_THRESHOLD_PX -> onNext()
-                            dx > SWIPE_THRESHOLD_PX -> onPrevious()
+                            upward == true -> sheet.release(speed.calculateVelocity().y)
+                            moved.x < -SWIPE_THRESHOLD_PX -> onNext()
+                            moved.x > SWIPE_THRESHOLD_PX -> onPrevious()
                         }
                     },
-                ) { change, dragAmount ->
+                    onDragCancel = { if (upward == true) sheet.release(0f) },
+                ) { change, by ->
                     change.consume()
-                    dx += dragAmount.x
-                    dy += dragAmount.y
-                    // up opens it while the finger is still moving, not once it lets go
-                    if (!opened && -dy > SWIPE_THRESHOLD_PX && kotlin.math.abs(dy) > kotlin.math.abs(dx)) {
-                        opened = true
-                        onExpand()
+                    // A quick flick is only three or four samples, too few to tell its speed without the one before it counted as a drag.
+                    if (upward == null) speed.addPosition(change.previousUptimeMillis, by - change.positionChangeIgnoreConsumed())
+                    moved += by
+                    val up = upward ?: (abs(moved.y) > abs(moved.x)).also { upward = it }
+                    if (up) {
+                        // From the distances and not the positions: the bar itself is moving.
+                        speed.addPosition(change.uptimeMillis, moved)
+                        sheet.pull(by.y)
                     }
                 }
             }
@@ -126,11 +136,11 @@ fun MiniPlayer(
         Row(
             Modifier
                 .fillMaxSize()
-                .padding(start = 8.dp, end = 4.dp),
+                .padding(start = BAR_COVER_INSET, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box {
-                Artwork(song.thumbnailUrl, 48, radius = 8)
+                Artwork(song.thumbnailUrl, BAR_COVER.value.toInt(), radius = BAR_COVER_RADIUS.value.toInt())
                 if (together != null) {
                     com.mero.ui.friends.Avatar(together.person.name, together.person.id, 20, Modifier.align(Alignment.BottomEnd))
                 }
@@ -406,4 +416,9 @@ fun QueueSheet(
  * Generous, because this is a 64dp strip: a short drag is usually someone
  * missing a button rather than asking for the next track.
  */
+/** The small player's cover, which the full player's grows out of: its size, how far in it sits, and its corners. */
+internal val BAR_COVER = 48.dp
+internal val BAR_COVER_INSET = 8.dp
+internal val BAR_COVER_RADIUS = 8.dp
+
 private const val SWIPE_THRESHOLD_PX = 90f

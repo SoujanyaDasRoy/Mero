@@ -72,6 +72,8 @@ fun Artwork(
     radius: Int = 10,
     modifier: Modifier = Modifier,
     icon: ImageVector = Icons.Rounded.MusicNote,
+    /** A size this cover is already on screen at: that picture stands in until the sharp one has loaded. */
+    standIn: Int? = null,
 ) {
     val shape = RoundedCornerShape(radius.dp)
     // Ask the CDN for roughly the pixels this will be drawn at, rounded up to
@@ -98,6 +100,14 @@ fun Artwork(
             // equivalent and is not: it takes the size the box worked out from
             // its *other* children, and this box has none, so on some screens
             // the image was measured at zero and simply never appeared.
+            if (standIn != null) {
+                AsyncImage(
+                    model = remember(url, standIn, density.density) { url?.atArtworkSize(artworkStepFor((standIn * density.density).roundToInt())) },
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             AsyncImage(
                 model = model,
                 contentDescription = null,

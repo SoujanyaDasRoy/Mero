@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.dp
  * Bending needs Android 13; below that it only magnifies.
  */
 @Composable
-fun Modifier.lens(behind: Backdrop, labels: Backdrop, shape: Shape, accent: Color, press: Float): Modifier {
+fun Modifier.lens(behind: Backdrop, labels: Backdrop, shape: Shape, accent: Color, press: () -> Float): Modifier {
     val glass = rememberGraphicsLayer()
     val page = rememberGraphicsLayer()
     val light = MaterialTheme.colorScheme.background.luminance() > 0.5f
@@ -53,6 +53,7 @@ fun Modifier.lens(behind: Backdrop, labels: Backdrop, shape: Shape, accent: Colo
     return onGloballyPositioned { at = it.positionInRoot() }
         .clip(shape)
         .drawWithCache {
+            val press = press()
             if (Build.VERSION.SDK_INT >= 33 && shader != null) {
                 shader.setFloatUniform("size", size.width, size.height)
                 shader.setFloatUniform("height", 10.dp.toPx() * press.coerceAtLeast(0.01f))
