@@ -22,8 +22,22 @@ class FriendWordsTest {
     fun `whom this phone listens with, from either side`() {
         assertNull(overview().together())
         assertNull("only asked so far", overview(following = Following(p("Asha"), false)).together())
-        assertEquals(Together(p("Asha"), "Listening with Asha", following = true), overview(listOf(p("Dev")), Following(p("Asha"), true)).together())
-        assertEquals(Together(p("Dev"), "Dev is listening with you", following = false), overview(listOf(p("Dev"))).together())
+        assertEquals(Together(listOf(p("Asha")), "With Asha", following = true), overview(listOf(p("Dev")), Following(p("Asha"), true)).together())
+        assertEquals(Together(listOf(p("Dev")), "With Dev", following = false), overview(listOf(p("Dev"))).together())
+    }
+
+    @Test
+    fun `three or more are counted`() = assertEquals("With Asha and 2 more", withNames(listOf(p("Asha"), p("Dev"), p("Mita"))))
+
+    @Test
+    fun `where a song to come is from`() {
+        val riya = Person(1, "Riya", null)
+        val arun = Person(2, "Arun", null)
+        assertEquals("From Riya's liked songs", songFrom(null, 9, riya, listOf(riya, arun), liked = true))
+        assertEquals("From your queue", songFrom(null, 9, null, listOf(arun), liked = false))
+        assertEquals("Added by Arun", songFrom(2, 9, riya, listOf(riya, arun), liked = true))
+        assertEquals("Added by you", songFrom(9, 9, riya, listOf(riya, arun), liked = true))
+        assertEquals("they have left since", "Added by a friend", songFrom(5, 9, null, listOf(arun), liked = false))
     }
 
     @Test

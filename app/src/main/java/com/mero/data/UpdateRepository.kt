@@ -305,6 +305,7 @@ class UpdateRepository(
      * is one people learn to swipe away without reading.
      */
     private fun announce(release: Release, ready: Boolean = false) {
+        if (!settings.boolean("toggle_" + SettingsStore.NOTE_UPDATES, true)) return
         if (!ready && settings.string(SettingsStore.UPDATE_NOTIFIED_VERSION, "") == release.versionName) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=

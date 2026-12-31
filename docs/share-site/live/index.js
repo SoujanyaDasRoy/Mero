@@ -65,6 +65,11 @@ export class Live extends DurableObject {
     this.tell(from, { t: "lib" });
   }
 
+  /** Told to every device: look at this now. Older apps don't know the word and carry on looking now and then. */
+  nudge(what) {
+    this.tell(null, { t: what });
+  }
+
   /** Logged out: one device, or with `but` every other one, or all of them. */
   cut({ only, but } = {}) {
     for (const ws of only ? this.ctx.getWebSockets(String(only)) : but ? this.others(but) : this.ctx.getWebSockets()) ws.close(LOGGED_OUT, "logged out");

@@ -83,6 +83,47 @@ try {
   check((await req("POST", `/api/listen/${aId}`, undefined, b)).st === 403, "can't ask to listen with someone private");
   await req("PUT", "/api/friends/me", { share: true }, a);
 
+  // joining without asking
+  const N = (video, by) => ({ video, title: "N", artist: "R", thumb: null, dur: 1000, by });
+  check((await req("GET", "/api/friends", undefined, a)).b.me.open === false, "friends can't just join at first");
+  await req("POST", `/api/listen/${aId}`, undefined, b);
+  check((await req("PUT", "/api/friends/me", { open: "yes" }, a)).st === 400, "open is yes or no");
+  await req("PUT", "/api/friends/me", { open: true }, a);
+  check((await req("GET", `/api/listen/${aId}`, undefined, b)).b.state === "on", "opening lets in whoever was waiting");
+  await req("DELETE", `/api/listen/${aId}`, undefined, b);
+  check((await req("GET", "/api/friends", undefined, b)).b.friends.find((f) => f.id === aId).open === true, "b sees a is open");
+  check((await req("POST", `/api/listen/${aId}`, undefined, b)).b.state === "on", "b joins at once");
+  await req("POST", `/api/listen/${aId}`, undefined, c);
+  check((await req("GET", "/api/friends", undefined, b)).b.friends.find((f) => f.id === aId).listening === 2, "b sees how many listen");
+
+  // the shared queue
+  const put = (more = {}, over = {}) => req("PUT", "/api/presence", { video: "dQw4w9WgXcQ", title: "Never", pos: 9000, dur: 213000, playing: true, ...over, ...more }, a);
+  check((await put()).b.wants === undefined, "an older app is told nothing of the queue");
+  await put({ next: [N("aaaaaaaaaaa", null), N("bbbbbbbbbbb", bId), { video: "bad" }] });
+  r = (await req("GET", `/api/listen/${aId}`, undefined, b)).b;
+  check(r.next.length === 2 && r.next[1].by === bId && r.control === false && r.listeners.length === 1 && r.listeners[0].id !== bId, "b sees what comes next, who added it and who else listens");
+  check(r.source === null && r.alone === null, "nothing said of liked songs or a file");
+  await put({ next: [], source: "liked", alone: 79000 }, { playing: false });
+  r = (await req("GET", `/api/listen/${aId}`, undefined, b)).b;
+  check(r.source === "liked" && r.alone === 79000, "b hears that a plays a file only a has");
+  r = (await req("GET", "/api/friends", undefined, a)).b;
+  check(r.me.id === aId && r.listeners.length === 2 && r.listeners.every((l) => Date.now() - l.since < 60_000), "a sees since when each listens");
+  const want = (body, who = b) => req("POST", `/api/listen/${aId}/want`, body, who);
+  check((await want({ kind: "add", video: "ccccccccccc", title: "Mine", artist: "Me", dur: 5 })).st === 204, "b adds a song");
+  check((await want({ kind: "add", video: "x" })).st === 400 && (await want({ kind: "explode" })).st === 400, "nonsense is refused");
+  check((await want({ kind: "next" })).st === 403, "b can't skip");
+  await req("PUT", "/api/friends/me", { control: true }, a);
+  check((await want({ kind: "next" })).st === 204 && (await want({ kind: "seek", pos: 5000 })).st === 204, "unless a allows it");
+  r = (await put({ next: [], done: 0 })).b.wants;
+  check(r.length === 3 && r[0].kind === "add" && r[0].video === "ccccccccccc" && r[0].by.id === bId && r[2].pos === 5000, "a's player gets them in order, with who asked");
+  check((await put({ next: [], done: r[0].id })).b.wants.length === 2, "done ones are not given again");
+  check((await put({ next: [], done: r[2].id })).b.wants.length === 0, "nor any after that");
+  await req("DELETE", `/api/listen/${aId}`, undefined, c);
+  check((await want({ kind: "add", video: "ccccccccccc" }, c)).st === 404, "someone who left can't add");
+  await req("DELETE", `/api/listen/${bId}`, undefined, a);
+  check((await req("GET", `/api/listen/${aId}`, undefined, b)).st === 404, "a can put b out");
+  await req("PUT", "/api/friends/me", { open: false }, a);
+
   // ending
   await req("POST", `/api/listen/${aId}`, undefined, b);
   check((await req("DELETE", `/api/listen/${bId}`, undefined, a)).st === 204, "host declines");

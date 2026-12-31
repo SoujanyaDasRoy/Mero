@@ -24,6 +24,9 @@ class MainActivity : ComponentActivity() {
     /** A song a tapped reminder asked to play, until the UI has played it. */
     private val remindedSong = MutableStateFlow<String?>(null)
 
+    /** A friend whose notification said Join, until the UI has joined them. */
+    private val joinFriend = MutableStateFlow<Long?>(null)
+
     /** Set when the update notification was tapped, until Settings is shown. */
     private val openUpdate = MutableStateFlow(false)
 
@@ -37,6 +40,7 @@ class MainActivity : ComponentActivity() {
             openedAudio.value = audioFrom(intent)
             remindedSong.value = remindedFrom(intent)
             openUpdate.value = wantsUpdate(intent)
+            joinFriend.value = friendFrom(intent)
             playFromSearch(intent)
         }
         setContent {
@@ -47,6 +51,8 @@ class MainActivity : ComponentActivity() {
                 onRemindedHandled = { remindedSong.value = null },
                 openUpdate = openUpdate,
                 onOpenUpdateHandled = { openUpdate.value = false },
+                joinFriend = joinFriend,
+                onJoinFriendHandled = { joinFriend.value = null },
             )
         }
     }
@@ -58,6 +64,7 @@ class MainActivity : ComponentActivity() {
         audioFrom(intent)?.let { openedAudio.value = it }
         remindedFrom(intent)?.let { remindedSong.value = it }
         if (wantsUpdate(intent)) openUpdate.value = true
+        friendFrom(intent)?.let { joinFriend.value = it }
         playFromSearch(intent)
     }
 
@@ -105,6 +112,9 @@ class MainActivity : ComponentActivity() {
 
     private fun wantsUpdate(intent: Intent?): Boolean =
         intent?.getBooleanExtra(com.mero.data.EXTRA_OPEN_UPDATE, false) == true
+
+    private fun friendFrom(intent: Intent?): Long? =
+        intent?.getLongExtra(com.mero.playback.FriendNotes.EXTRA_JOIN, 0)?.takeIf { it > 0 }
 
     private fun remindedFrom(intent: Intent?): String? =
         intent?.getStringExtra(com.mero.data.SongReminderWorker.EXTRA_PLAY_SONG)?.takeIf { it.isNotBlank() }

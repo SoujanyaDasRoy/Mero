@@ -215,6 +215,9 @@ fun QueueSheet(
     onPlay: (Song) -> Unit,
     onRemove: (Song) -> Unit,
     onReorder: (List<Song>) -> Unit,
+    /** While friends listen: the pill, and what a song someone added says, with their face; null for one's own. */
+    top: @Composable () -> Unit = {},
+    addedBy: (Song) -> com.mero.data.friends.Person? = { null },
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -257,6 +260,7 @@ fun QueueSheet(
             }
         }
 
+        top()
         Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
             Text(
                 "NOW PLAYING",
@@ -314,6 +318,16 @@ fun QueueSheet(
         LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
             items(items, key = { it.id }) { song ->
                 ReorderableItem(reorderState, key = song.id) { isDragging ->
+                    val by = addedBy(song)
+                    val before = items.getOrNull(items.indexOf(song) - 1)
+                    // Friends' songs under their own heading; the first of one's own after them starts the rest.
+                    val heading = when {
+                        by != null && (before == null || addedBy(before) == null) -> "From friends"
+                        by == null && before != null && addedBy(before) != null -> "Yours"
+                        else -> null
+                    }
+                    Column {
+                    if (heading != null) Text(heading, Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurfaceVariant)
                     // Either way off the edge removes it: the row follows the
                     // finger, and past a third of the width it slides out.
                     val swipe = remember { Animatable(0f) }
@@ -379,13 +393,14 @@ fun QueueSheet(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    song.artist,
+                                    by?.let { "Added by " + it.name } ?: song.artist,
                                     fontSize = 12.sp,
                                     color = scheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                            if (by != null) com.mero.ui.friends.Avatar(by.name, by.id, 24)
                         }
                         IconButton(onClick = { onRemove(song) }) {
                             Icon(
@@ -395,6 +410,7 @@ fun QueueSheet(
                                 tint = scheme.onSurfaceVariant,
                             )
                         }
+                    }
                     }
                 }
             }

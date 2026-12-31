@@ -80,6 +80,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mero.data.CodecPreference
@@ -232,7 +234,7 @@ fun SettingsScreen(
                     TopicGroup("Music", listOf(SettingsTopic.Sound, SettingsTopic.Library), scheme, displayName, themeMode, accent, batteryUnrestricted, appVersion) { section = it }
                 }
                 item(key = "app-topics") {
-                    TopicGroup("App", listOf(SettingsTopic.Look, SettingsTopic.Phone), scheme, displayName, themeMode, accent, batteryUnrestricted, appVersion) { section = it }
+                    TopicGroup("App", listOf(SettingsTopic.Look, SettingsTopic.Notes, SettingsTopic.Phone), scheme, displayName, themeMode, accent, batteryUnrestricted, appVersion) { section = it }
                 }
                 item(key = "foot") {
                     Text(
@@ -245,7 +247,8 @@ fun SettingsScreen(
                 }
             }
 
-            SettingsTopic.entries.firstOrNull { it.id == section }?.let { topic ->
+            // Notifications starts straight at its switches.
+            SettingsTopic.entries.firstOrNull { it.id == section && it != SettingsTopic.Notes }?.let { topic ->
                 item(key = "header-" + topic.id) { TopicHeader(topic) }
             }
 
@@ -264,12 +267,22 @@ fun SettingsScreen(
                         Icon(Icons.Rounded.ChevronRight, null, tint = scheme.onSurfaceVariant)
                     }
                 }
-                SettingsGroup("Notifications") {
-                    PreferenceRow(
-                        Icons.Rounded.NotificationsActive,
-                        "Song reminders",
-                        reminderFrequency.description,
-                    )
+            }
+
+            if (section == "notes") item {
+                val notes: @Composable (String, String, String) -> Unit = { key, label, about ->
+                    PreferenceRow(null, label, about) {
+                        Switch(checked = toggles[key] != false, onCheckedChange = { onToggle(key, it) }, modifier = Modifier.semantics { contentDescription = label })
+                    }
+                }
+                SettingsGroup("Friends") {
+                    notes(SettingsStore.NOTE_STARTS, "A friend starts playing", "At most once every few hours for each friend")
+                    notes(SettingsStore.NOTE_ASKS, "Someone asks to listen", "You can answer right there")
+                    notes(SettingsStore.NOTE_JOINS, "Someone joins or leaves", "While you play")
+                    notes(SettingsStore.NOTE_ADDS, "Songs friends add", "With Undo")
+                }
+                SettingsGroup("Mero") {
+                    PreferenceRow(null, "Song reminders", reminderFrequency.description)
                     SegmentedChoice(
                         options = com.mero.data.ReminderFrequency.entries,
                         selected = reminderFrequency,
@@ -283,7 +296,12 @@ fun SettingsScreen(
                         },
                         onSelect = onReminderFrequencyChange,
                     )
+                    notes(SettingsStore.NOTE_UPDATES, "App updates", "When a new version is ready")
                 }
+                Text(
+                    "News of friends comes while Mero is open or playing. If Mero is closed, it can be late.",
+                    Modifier.padding(horizontal = 28.dp, vertical = 14.dp), fontSize = 13.sp, lineHeight = 18.sp, color = scheme.onSurfaceVariant,
+                )
             }
 
             if (section == "look") item {
@@ -646,7 +664,8 @@ fun SettingsScreen(
 
 /** The front page of Settings: a few topics, each saying what is inside, instead of one long scroll. */
 private enum class SettingsTopic(val id: String, val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val about: String) {
-    You("you", "You", Icons.Rounded.Person, "How Mero greets you, and when it reminds you."),
+    You("you", "You", Icons.Rounded.Person, "How Mero greets you."),
+    Notes("notes", "Notifications", Icons.Rounded.NotificationsActive, "What friends do, song reminders and updates."),
     Look("look", "Look", Icons.Rounded.Palette, "Colours, the Now Playing screen and the app icon."),
     Sound("sound", "Sound & playback", Icons.Rounded.GraphicEq, "How music sounds and what plays next."),
     MeroId("meroid", "Mero ID", Icons.Rounded.Sync, "Your library on all your devices, encrypted."),
@@ -668,7 +687,7 @@ private fun TopicHeader(topic: SettingsTopic) {
     }
 }
 
-/** Who the phone belongs to, at the top of Settings. Tap to change the name or reminders. */
+/** Who the phone belongs to, at the top of Settings. Tap to change the name. */
 @Composable
 private fun ProfileCard(name: String, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
@@ -688,7 +707,7 @@ private fun ProfileCard(name: String, onClick: () -> Unit) {
         }
         Column(Modifier.weight(1f)) {
             Text(name.ifBlank { "Set your name" }, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = scheme.onPrimaryContainer, maxLines = 1)
-            Text("Name and song reminders", fontSize = 13.sp, color = scheme.onPrimaryContainer.copy(alpha = 0.75f))
+            Text("Your name in Mero", fontSize = 13.sp, color = scheme.onPrimaryContainer.copy(alpha = 0.75f))
         }
         Icon(Icons.Rounded.ChevronRight, null, tint = scheme.onPrimaryContainer)
     }
@@ -713,7 +732,8 @@ private fun TopicGroup(
                 icon = topic.icon,
                 label = topic.title,
                 subtitle = when (topic) {
-                    SettingsTopic.You -> if (displayName.isBlank()) "Your name and song reminders" else "Name and song reminders"
+                    SettingsTopic.You -> displayName.ifBlank { "Your name" }
+                    SettingsTopic.Notes -> "Friends, song reminders and updates"
                     SettingsTopic.Look -> themeMode.name + " theme · " + accent.name + " accent"
                     SettingsTopic.Sound -> "Streaming quality and what plays next"
                     SettingsTopic.MeroId -> {

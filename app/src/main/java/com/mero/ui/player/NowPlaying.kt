@@ -67,6 +67,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -124,10 +125,31 @@ data class PlayerUi(
     val durationSec: Int = 0,
     /** Where the sound is going, for the output button. */
     val output: com.mero.playback.OutputDevice? = null,
+    /** Music shared with friends: who, and what the pill says. */
+    val together: com.mero.data.friends.Together? = null,
+    val pill: String = "",
+    /** One line under the seek bar while music is shared: what comes next, or why it stopped. */
+    val note: PlayerNote? = null,
+    /** A friend's music, theirs to skip and, unless they allow it, theirs only. */
+    val canSkip: Boolean = true,
+    /** The friend plays something this phone can't. */
+    val dim: Boolean = false,
 ) {
     val effectiveDurationSec: Int
         get() = if (durationSec > 0) durationSec else song.durationSec
 }
+
+/** [who], a [cover] or an [icon], then two short lines and at most one thing to do. */
+data class PlayerNote(
+    val title: String,
+    val line: String,
+    val who: com.mero.data.friends.Person? = null,
+    val cover: String? = null,
+    val icon: ImageVector? = null,
+    /** On this phone's clock: the time left is counted down after [line]. */
+    val until: Long? = null,
+    val action: Pair<String, () -> Unit>? = null,
+)
 
 /**
  * The play position, read late.
@@ -159,6 +181,8 @@ data class PlayerActions(
     val onAddToPlaylist: () -> Unit = {},
     /** Opens the phone's "play on" panel. */
     val onOutput: () -> Unit = {},
+    /** Opens the Listening together sheet. */
+    val onTogether: () -> Unit = {},
 )
 
 @Composable
@@ -212,7 +236,7 @@ private fun StandardPlayer(
 
     BoxWithConstraints(modifier) {
     // On a short screen the cover gives way, not the buttons under it, which need this much.
-    val coverMax = (maxHeight - 432.dp).coerceAtLeast(120.dp)
+    val coverMax = (maxHeight - (if (ui.note != null) 484 else 432).dp).coerceAtLeast(120.dp)
     Column(
         Modifier
             .fillMaxSize()
@@ -230,6 +254,8 @@ private fun StandardPlayer(
             centred = true,
             onCollapse = actions.onCollapse,
             onMore = actions.onMore,
+            ui = ui,
+            onTogether = actions.onTogether,
         )
 
         // Artwork sits high, not centred — Tidal-style.
@@ -238,6 +264,7 @@ private fun StandardPlayer(
             ui.liked, actions.onLike, actions.onPrev, actions.onNext,
             Modifier
                 .align(Alignment.CenterHorizontally)
+                .dimmed(ui)
                 .padding(horizontal = 28.dp)
                 .widthIn(max = coverMax)
                 .fillMaxWidth(),
@@ -280,11 +307,11 @@ private fun StandardPlayer(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ShuffleButton(ui.shuffle, actions.onShuffle, 48)
-            SkipButton(Icons.Rounded.SkipPrevious, "Previous", actions.onPrev, 56, 40)
+            ShuffleButton(ui.shuffle, actions.onShuffle, 48, enabled = ui.together?.following != true)
+            SkipButton(Icons.Rounded.SkipPrevious, "Previous", actions.onPrev, 56, 40, ui.canSkip)
             PlayButton(ui.playing, actions.onPlayPause, 76, 42, CircleShape, ui.buffering)
-            SkipButton(Icons.Rounded.SkipNext, "Next", actions.onNext, 56, 40)
-            RepeatButton(ui.repeat, actions.onRepeat, 48)
+            SkipButton(Icons.Rounded.SkipNext, "Next", actions.onNext, 56, 40, ui.canSkip)
+            RepeatButton(ui.repeat, actions.onRepeat, 48, enabled = ui.together?.following != true)
         }
 
         Spacer(Modifier.height(20.dp))
@@ -328,7 +355,7 @@ private fun FullBleedPlayer(
                 .fillMaxWidth()
                 .height(430.dp),
         ) {
-            CoverGestures(ui.liked, actions.onLike, actions.onPrev, actions.onNext, Modifier.fillMaxSize()) {
+            CoverGestures(ui.liked, actions.onLike, actions.onPrev, actions.onNext, Modifier.fillMaxSize().dimmed(ui)) {
                 Artwork(
                     ui.song.thumbnailUrl,
                     size = 430,
@@ -359,7 +386,7 @@ private fun FullBleedPlayer(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ScrimIconButton(Icons.Rounded.KeyboardArrowDown, "Collapse", actions.onCollapse)
-                Spacer(Modifier.weight(1f))
+                PillPlace(ui, actions.onTogether, Modifier.weight(1f))
                 ScrimIconButton(Icons.Rounded.MoreVert, "More", actions.onMore)
             }
         }
@@ -397,15 +424,15 @@ private fun FullBleedPlayer(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ShuffleButton(ui.shuffle, actions.onShuffle, 48)
-                SkipButton(Icons.Rounded.SkipPrevious, "Previous", actions.onPrev, 56, 36)
+                ShuffleButton(ui.shuffle, actions.onShuffle, 48, enabled = ui.together?.following != true)
+                SkipButton(Icons.Rounded.SkipPrevious, "Previous", actions.onPrev, 56, 36, ui.canSkip)
                 // Rounded square, not a circle — the one shape difference between variants.
                 PlayButton(
                     ui.playing, actions.onPlayPause,
                     64, 36, RoundedCornerShape(20.dp), ui.buffering,
                 )
-                SkipButton(Icons.Rounded.SkipNext, "Next", actions.onNext, 56, 36)
-                RepeatButton(ui.repeat, actions.onRepeat, 48)
+                SkipButton(Icons.Rounded.SkipNext, "Next", actions.onNext, 56, 36, ui.canSkip)
+                RepeatButton(ui.repeat, actions.onRepeat, 48, enabled = ui.together?.following != true)
             }
 
             Spacer(Modifier.height(10.dp))
@@ -436,11 +463,13 @@ private fun QueueForwardPlayer(
             centred = false,
             onCollapse = actions.onCollapse,
             onMore = actions.onMore,
+            ui = ui,
+            onTogether = actions.onTogether,
             height = 48,
         )
 
         Spacer(Modifier.height(8.dp))
-        CoverGestures(ui.liked, actions.onLike, actions.onPrev, actions.onNext, Modifier.fillMaxWidth()) {
+        CoverGestures(ui.liked, actions.onLike, actions.onPrev, actions.onNext, Modifier.fillMaxWidth().dimmed(ui)) {
             Artwork(ui.song.thumbnailUrl, size = 200, radius = 12, standIn = BAR_COVER.value.toInt(), modifier = Modifier.sheetCover(12.dp))
         }
 
@@ -493,9 +522,9 @@ private fun QueueForwardPlayer(
                     tint = scheme.primary,
                 )
             }
-            SkipButton(Icons.Rounded.SkipPrevious, "Previous", actions.onPrev, 48, 32)
+            SkipButton(Icons.Rounded.SkipPrevious, "Previous", actions.onPrev, 48, 32, ui.canSkip)
             PlayButton(ui.playing, actions.onPlayPause, 60, 34, CircleShape, ui.buffering)
-            SkipButton(Icons.Rounded.SkipNext, "Next", actions.onNext, 48, 32)
+            SkipButton(Icons.Rounded.SkipNext, "Next", actions.onNext, 48, 32, ui.canSkip)
             IconButton(onClick = actions.onLyrics, modifier = Modifier.size(44.dp)) {
                 Icon(
                     Icons.Rounded.Lyrics,
@@ -521,8 +550,8 @@ private fun QueueForwardPlayer(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Up next", Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                ShuffleButton(ui.shuffle, actions.onShuffle, 36, icon = 20)
-                RepeatButton(ui.repeat, actions.onRepeat, 36, icon = 20)
+                ShuffleButton(ui.shuffle, actions.onShuffle, 36, enabled = ui.together?.following != true, icon = 20)
+                RepeatButton(ui.repeat, actions.onRepeat, 36, enabled = ui.together?.following != true, icon = 20)
                 // The equalizer and the sleep timer used to exist in the
                 // Classic layout only, so choosing a different one quietly
                 // took two features away.
@@ -608,6 +637,8 @@ private fun PlayerTopBar(
     centred: Boolean,
     onCollapse: () -> Unit,
     onMore: () -> Unit,
+    ui: PlayerUi,
+    onTogether: () -> Unit,
     height: Int = 56,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -622,7 +653,9 @@ private fun PlayerTopBar(
         IconButton(onClick = onCollapse) {
             Icon(Icons.Rounded.KeyboardArrowDown, "Collapse", tint = scheme.onSurfaceVariant)
         }
-        if (centred) {
+        if (ui.together != null) {
+            PillPlace(ui, onTogether, Modifier.weight(1f))
+        } else if (centred) {
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     "PLAYING FROM",
@@ -652,6 +685,45 @@ private fun PlayerTopBar(
         IconButton(onClick = onMore) {
             Icon(Icons.Rounded.MoreVert, "More", tint = scheme.onSurfaceVariant)
         }
+    }
+}
+
+/** The middle of the top bar: whom you listen with, or nothing. */
+@Composable
+private fun PillPlace(ui: PlayerUi, onTogether: () -> Unit, modifier: Modifier) = Box(modifier.padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+    ui.together?.let { com.mero.ui.friends.TogetherPill(it, ui.pill, onTogether) }
+}
+
+@Composable
+private fun NoteLine(note: PlayerNote) {
+    val scheme = MaterialTheme.colorScheme
+    val left by androidx.compose.runtime.produceState(0L, note.until) {
+        value = 0L // the last note's countdown is not this one's
+        while (note.until != null) {
+            value = note.until - System.currentTimeMillis()
+            kotlinx.coroutines.delay(500)
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp).height(44.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        when {
+            note.who != null -> com.mero.ui.friends.Avatar(note.who.name, note.who.id, 36)
+            note.icon != null -> Box(Modifier.size(36.dp).clip(CircleShape).background(scheme.secondaryContainer), contentAlignment = Alignment.Center) {
+                Icon(note.icon, null, Modifier.size(20.dp), tint = scheme.onSecondaryContainer)
+            }
+            else -> Artwork(note.cover, 36, radius = 10)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(note.title, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                note.line + if (left > 0) ", in " + (left / 1000).toInt().asClock() else "",
+                fontSize = 13.sp, lineHeight = 17.sp, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        note.action?.let { (label, does) -> androidx.compose.material3.TextButton(onClick = does) { Text(label, fontWeight = FontWeight.SemiBold) } }
     }
 }
 
@@ -770,8 +842,11 @@ private fun SeekBar(
                 color = scheme.onSurfaceVariant,
             )
         }
+        ui.note?.let { NoteLine(it) }
     }
 }
+
+private fun Modifier.dimmed(ui: PlayerUi) = if (ui.dim) alpha(0.45f) else this
 
 @Composable
 private fun PlayButton(
@@ -817,34 +892,35 @@ private fun SkipButton(
     onClick: () -> Unit,
     box: Int,
     glyph: Int,
+    enabled: Boolean = true,
 ) {
-    IconButton(onClick = onClick, modifier = Modifier.size(box.dp)) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(box.dp)) {
         Icon(icon, label, Modifier.size(glyph.dp))
     }
 }
 
 @Composable
-private fun ShuffleButton(on: Boolean, onClick: () -> Unit, box: Int, icon: Int = 24) {
+private fun ShuffleButton(on: Boolean, onClick: () -> Unit, box: Int, icon: Int = 24, enabled: Boolean = true) {
     val scheme = MaterialTheme.colorScheme
-    IconButton(onClick = onClick, modifier = Modifier.size(box.dp)) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(box.dp)) {
         Icon(
             Icons.Rounded.Shuffle,
             contentDescription = "Shuffle",
             modifier = Modifier.size(icon.dp),
-            tint = if (on) scheme.primary else scheme.onSurfaceVariant,
+            tint = if (!enabled) scheme.onSurface.copy(alpha = 0.38f) else if (on) scheme.primary else scheme.onSurfaceVariant,
         )
     }
 }
 
 @Composable
-private fun RepeatButton(mode: RepeatMode, onClick: () -> Unit, box: Int, icon: Int = 24) {
+private fun RepeatButton(mode: RepeatMode, onClick: () -> Unit, box: Int, icon: Int = 24, enabled: Boolean = true) {
     val scheme = MaterialTheme.colorScheme
-    IconButton(onClick = onClick, modifier = Modifier.size(box.dp)) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(box.dp)) {
         Icon(
             if (mode == RepeatMode.One) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
             contentDescription = "Repeat",
             modifier = Modifier.size(icon.dp),
-            tint = if (mode == RepeatMode.Off) scheme.onSurfaceVariant else scheme.primary,
+            tint = if (!enabled) scheme.onSurface.copy(alpha = 0.38f) else if (mode == RepeatMode.Off) scheme.onSurfaceVariant else scheme.primary,
         )
     }
 }
@@ -964,6 +1040,8 @@ private fun CompactPlayer(
             centred = true,
             onCollapse = actions.onCollapse,
             onMore = actions.onMore,
+            ui = ui,
+            onTogether = actions.onTogether,
         )
 
         // The art gets whatever is left, and shrinks first on a short screen —
@@ -973,6 +1051,7 @@ private fun CompactPlayer(
             ui.liked, actions.onLike, actions.onPrev, actions.onNext,
             Modifier
                 .weight(1f)
+                .dimmed(ui)
                 .fillMaxWidth()
                 .padding(horizontal = 32.dp, vertical = 12.dp),
         ) {
@@ -1010,11 +1089,11 @@ private fun CompactPlayer(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ShuffleButton(ui.shuffle, actions.onShuffle, 52)
-                SkipButton(Icons.Rounded.SkipPrevious, "Previous", actions.onPrev, 60, 38)
+                ShuffleButton(ui.shuffle, actions.onShuffle, 52, enabled = ui.together?.following != true)
+                SkipButton(Icons.Rounded.SkipPrevious, "Previous", actions.onPrev, 60, 38, ui.canSkip)
                 PlayButton(ui.playing, actions.onPlayPause, 76, 40, CircleShape, ui.buffering)
-                SkipButton(Icons.Rounded.SkipNext, "Next", actions.onNext, 60, 38)
-                RepeatButton(ui.repeat, actions.onRepeat, 52)
+                SkipButton(Icons.Rounded.SkipNext, "Next", actions.onNext, 60, 38, ui.canSkip)
+                RepeatButton(ui.repeat, actions.onRepeat, 52, enabled = ui.together?.following != true)
             }
 
             Spacer(Modifier.height(10.dp))

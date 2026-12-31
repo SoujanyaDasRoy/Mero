@@ -160,6 +160,8 @@ class AppContainer(private val context: Context) {
         com.mero.data.live.LiveLink(appScope, com.mero.BuildConfig.MERO_SITE, meroIdStore.token) { fetch.request("library") }
     }
 
+    val friends by lazy { com.mero.data.friends.FriendsController(com.mero.data.friends.FriendsApi()) { meroIdStore.account()?.token } }
+
     /**
      * Library sync after a quiet moment: any change to what is synced asks for one, so a like or a new
      * playlist reaches the other devices within seconds (see [live]). Watching the tables means no screen has to

@@ -36,6 +36,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.History
@@ -82,6 +84,40 @@ import com.mero.ui.components.Artwork
 import com.mero.ui.components.MeroChip
 import com.mero.ui.components.SongRow
 
+/** Search opened to put songs in the queue friends share: whose it is, and what was added so far. */
+class Adding(val who: com.mero.data.friends.Person?, val added: Set<String>, val onAdd: (Song) -> Unit, val onDone: () -> Unit)
+
+@Composable
+private fun AddingBar(adding: Adding, onDone: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(scheme.primaryContainer).padding(start = if (adding.who != null) 10.dp else 18.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (adding.who != null) com.mero.ui.friends.Avatar(adding.who.name, adding.who.id, 28)
+        Text(
+            "Adding to ${adding.who?.let { it.name + "'s" } ?: "your"} queue", Modifier.weight(1f),
+            fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scheme.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        Button(onClick = onDone) { Text("Done") }
+    }
+}
+
+/** At the end of a song's row while adding: add it, or that it is in. */
+@Composable
+private fun AddButton(song: Song, adding: Adding) {
+    val scheme = MaterialTheme.colorScheme
+    if (song.id in adding.added) {
+        Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = scheme.primary)
+            Text("Added", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = scheme.primary)
+        }
+    } else {
+        IconButton(onClick = { adding.onAdd(song) }) { Icon(Icons.Rounded.AddCircleOutline, "Add ${song.title} to the queue", tint = scheme.primary) }
+    }
+}
+
 private val SEARCH_TABS = listOf("Songs", "Albums", "Artists", "Playlists", "Podcasts")
 
 @Composable
@@ -118,6 +154,8 @@ fun SearchScreen(
     onRetry: () -> Unit,
     /** Opens speech-to-text; null when the phone has no speech recogniser. */
     onVoice: (() -> Unit)? = null,
+    /** Songs tapped go into the shared queue instead of playing. */
+    adding: Adding? = null,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -192,6 +230,7 @@ fun SearchScreen(
             }
         }
 
+        adding?.let { AddingBar(it) { keyboard?.hide(); focusManager.clearFocus(); it.onDone() } }
         Box(Modifier.fillMaxWidth().height(4.dp)) {
             if (isSearching) {
                 LinearProgressIndicator(
@@ -209,8 +248,10 @@ fun SearchScreen(
                 onClick = { item ->
                     keyboard?.hide()
                     focusManager.clearFocus()
-                    onResultClick(item)
+                    val song = item.song
+                    if (adding != null && song != null) adding.onAdd(song) else onResultClick(item)
                 },
+                adding = adding,
                 onSongMore = onSongMore,
                 onClear = onClearRecent,
                 contentPadding = contentPadding,
@@ -221,7 +262,7 @@ fun SearchScreen(
                 recentlyPlayed = recentlyPlayed,
                 genres = genres,
                 onArtistClick = onResultClick,
-                onSongClick = onSongClick,
+                onSongClick = { song -> if (adding != null) adding.onAdd(song) else onSongClick(song) },
                 onGenreClick = onGenreClick,
                 contentPadding = contentPadding,
                 onPodcastCategory = onPodcastCategory,
@@ -313,11 +354,17 @@ fun SearchScreen(
                                 // Both: clearing focus alone leaves the IME up on
                                 // some keyboards, and hiding alone leaves the field
                                 // focused so the next tap re-opens it.
+                                val song = result.song
+                                if (adding != null && song != null) {
+                                    adding.onAdd(song)
+                                } else {
                                 keyboard?.hide()
                                 focusManager.clearFocus()
                                 onResultClick(result)
+                                }
                             },
                             onMore = result.song?.let { { onSongMore(it) } },
+                            trailing = result.song?.let { song -> adding?.let { { AddButton(song, it) } } },
                         )
                     }
 
@@ -609,6 +656,7 @@ private fun RecentResultsList(
     onSongMore: (Song) -> Unit,
     onClear: () -> Unit,
     contentPadding: PaddingValues,
+    adding: Adding?,
 ) {
     LazyColumn(contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 80.dp)) {
         item(key = "recent-heading") {
@@ -633,6 +681,7 @@ private fun RecentResultsList(
                 highlighted = nowPlayingId != null && item.song?.id == nowPlayingId,
                 onClick = { onClick(item) },
                 onMore = item.song?.let { song -> { onSongMore(song) } },
+                trailing = item.song?.let { song -> adding?.let { { AddButton(song, it) } } },
             )
         }
     }

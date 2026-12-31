@@ -16,10 +16,31 @@ fun ago(ms: Long): String = when {
     else -> "${ms / 86_400_000} days ago"
 }
 
-/** Music shared right now: whom to show, what to say, and whether this phone is the one following. */
-data class Together(val person: Person, val line: String, val following: Boolean)
+/** "With Riya and Arun", or null alone. */
+fun withNames(people: List<Person>): String? = when (people.size) {
+    0 -> null
+    1 -> "With ${people[0].name}"
+    2 -> "With ${people[0].name} and ${people[1].name}"
+    else -> "With ${people[0].name} and ${people.size - 1} more"
+}
 
-fun FriendsOverview.together(): Together? {
-    following?.takeIf { it.accepted }?.let { return Together(it.host, "Listening with ${it.host.name}", following = true) }
-    return listeningWithYou(listeners)?.let { Together(listeners[0], it, following = false) }
+/**
+ * Where a song still to come is from. [by]: who added it, or null for the host's own list. [host]: whose music it is, or
+ * null when it is this person's, whose id is [me]; [people]: everyone else listening.
+ */
+fun songFrom(by: Long?, me: Long, host: Person?, people: List<Person>, liked: Boolean): String = when (by) {
+    null -> "From ${host?.let { it.name + "'s" } ?: "your"} ${if (liked) "liked songs" else "queue"}"
+    me -> "Added by you"
+    else -> "Added by ${people.find { it.id == by }?.name ?: "a friend"}"
+}
+
+/** Music shared right now: everyone else in it (the host first), what to say, and whether this phone is the one following. */
+data class Together(val people: List<Person>, val line: String, val following: Boolean) {
+    val person get() = people[0]
+}
+
+fun FriendsOverview.together(shared: Shared? = null): Together? {
+    val host = following?.takeIf { it.accepted }?.host
+    val people = if (host != null) listOf(host) + shared?.others.orEmpty() else listeners
+    return withNames(people)?.let { Together(people, it, following = host != null) }
 }

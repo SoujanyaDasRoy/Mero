@@ -321,6 +321,8 @@ fun SongRow(
     subtitle: String = song.artist,
     highlighted: Boolean = false,
     onMore: (() -> Unit)? = null,
+    /** Stands where the menu button would. */
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     SongGestures(song, onClick, onMore, height = 64.dp, modifier = modifier) {
@@ -354,7 +356,9 @@ fun SongRow(
                     modifier = Modifier.size(18.dp),
                 )
             }
-            if (onMore != null) {
+            if (trailing != null) {
+                trailing()
+            } else if (onMore != null) {
                 IconButton(onClick = onMore) {
                     Icon(
                         Icons.Rounded.MoreVert,

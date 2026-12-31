@@ -7,9 +7,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Headphones
@@ -39,15 +42,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.mero.data.friends.Friend
-import com.mero.data.friends.FriendStarts
+import com.mero.data.friends.FriendNews
 import com.mero.data.friends.FriendsOverview
 import com.mero.data.friends.Person
 import com.mero.ui.components.Artwork
+import kotlinx.coroutines.flow.Flow
 
 private sealed interface Card
 
@@ -68,6 +75,9 @@ private const val STARTED_MS = 8_000L
 @Composable
 fun FriendPopup(
     overview: FriendsOverview?,
+    news: Flow<FriendNews>,
+    /** Whether this person wants to hear of that kind of news. */
+    wants: (FriendNews) -> Boolean,
     /** The Friends screen is in sight: everything the card would say is on it. */
     quiet: Boolean,
     onListen: (Friend) -> Unit,
@@ -76,11 +86,12 @@ fun FriendPopup(
     onDeclineListen: (Long) -> Unit,
     onAcceptFriend: (Long) -> Unit,
     onDeclineFriend: (Long) -> Unit,
+    /** How much of the top of the page the card takes; the page makes room, so nothing is covered. */
+    onRoom: (Dp) -> Unit,
 ) {
     var hidden by rememberSaveable { mutableStateOf(emptySet<String>()) }
-    val starts = remember { FriendStarts() }
     var started by remember { mutableStateOf<Started?>(null) }
-    LaunchedEffect(overview) { overview?.let { o -> starts.look(o).firstOrNull()?.let { started = Started(it) } } }
+    LaunchedEffect(Unit) { news.collect { if (it is FriendNews.Started && wants(it)) started = Started(it.who) } }
     LaunchedEffect(started) {
         if (started != null) {
             kotlinx.coroutines.delay(STARTED_MS)
@@ -88,7 +99,7 @@ fun FriendPopup(
         }
     }
     val asks = buildList {
-        overview?.listenAsks?.forEach { add(Ask("l${it.id}", it, "${it.name} wants to listen along", "They'll hear what you play", "Let them", "Not now")) }
+        overview?.listenAsks?.forEach { add(Ask("l${it.id}", it, "${it.name} wants to listen with you", "They'll hear what you play", "Let them", "Not now")) }
         overview?.incoming?.forEach { add(Ask("f${it.id}", it, "${it.name} wants to be friends", it.username?.let { u -> "@$u on Mero" } ?: "On Mero", "Accept", "Decline")) }
     }.filter { it.key !in hidden }
     val card: Card? = if (quiet) null else asks.firstOrNull() ?: started
@@ -98,7 +109,9 @@ fun FriendPopup(
     if (card != null) last[0] = card
     val visible = remember { MutableTransitionState(false) }
     visible.targetState = card != null
+    LaunchedEffect(card == null) { if (card == null) onRoom(0.dp) }
     if (visible.isIdle && !visible.currentState) return
+    val density = LocalDensity.current
 
     Popup(alignment = Alignment.TopCenter, properties = PopupProperties(focusable = false)) {
         AnimatedVisibility(
@@ -107,8 +120,8 @@ fun FriendPopup(
             exit = slideOutVertically { -it } + fadeOut(),
         ) {
             Surface(
-                modifier = Modifier.statusBarsPadding().padding(12.dp).fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.statusBarsPadding().padding(12.dp).fillMaxWidth().onSizeChanged { if (visible.targetState) onRoom(with(density) { it.height.toDp() } + 20.dp) },
+                shape = RoundedCornerShape(28.dp),
                 color = if (last[0] is Ask) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                 tonalElevation = 6.dp,
                 shadowElevation = 12.dp,
@@ -133,32 +146,38 @@ fun FriendPopup(
     }
 }
 
-/** One line of news and one thing to do: the cover, who, the song, and Listen. */
+/** Laid out like the phone's notification for the same news: whose app, the cover and the song, then Join or Not now. */
 @Composable
 private fun StartedCard(friend: Friend, onListen: () -> Unit, onOpen: () -> Unit, onAway: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val p = friend.presence ?: return
-    Row(
+    Column(
         Modifier
             .pointerInput(friend.id) { detectVerticalDragGestures { _, dy -> if (dy < -4f) onAway() } }
             .clickable(onClickLabel = "Open Friends", onClick = onOpen)
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Artwork(p.thumb, 52, radius = 14)
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Avatar(friend.name, friend.id, 18)
-                Text("${friend.name} is playing", fontSize = 12.sp, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(18.dp).background(scheme.primary, CircleShape), contentAlignment = Alignment.Center) {
+                Text("m", fontSize = 11.sp, lineHeight = 11.sp, fontWeight = FontWeight.ExtraBold, color = scheme.onPrimary)
             }
-            Text(p.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(p.artist, fontSize = 12.sp, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Mero, now", fontSize = 12.sp, color = scheme.onSurfaceVariant)
         }
-        Button(onClick = onListen, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp)) {
-            Icon(Icons.Rounded.Headphones, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Listen")
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Artwork(p.thumb, 48, radius = 12)
+            Column(Modifier.weight(1f)) {
+                Text("${friend.name} is listening to music", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOf(p.title, p.artist).filter { it.isNotBlank() }.joinToString(", "), fontSize = 14.sp, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onListen) {
+                Icon(Icons.Rounded.Headphones, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (friend.open) "Join" else "Ask to join")
+            }
+            TextButton(onClick = onAway) { Text("Not now") }
         }
     }
 }
