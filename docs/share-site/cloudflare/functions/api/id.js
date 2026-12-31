@@ -54,6 +54,7 @@ export async function onRequestDelete(context) {
     env.DB.prepare("DELETE FROM friends WHERE a = ?1 OR b = ?1").bind(id),
     env.DB.prepare("DELETE FROM listens WHERE follower = ?1 OR host = ?1").bind(id),
     env.DB.prepare("DELETE FROM presence WHERE account = ?1").bind(id),
+    env.DB.prepare("DELETE FROM wants WHERE host = ?1 OR follower = ?1").bind(id),
     env.DB.prepare("DELETE FROM accounts WHERE id = ?1").bind(id),
   ]);
   cutOff(context, id);

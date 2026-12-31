@@ -88,6 +88,14 @@ try {
   const item = { slot: randomBytes(16).toString("base64url"), op: "a", blob: "AAAA" };
   check((await req("POST", "/api/lib", phoneToken, { items: [item] })).st === 200, "the phone sends a library change");
   check(await late.next("lib"), "the PC is told to fetch it");
+
+  const code = (await req("GET", "/api/friends", phoneToken)).b.me.code;
+  await wait(200);
+  await req("POST", "/api/friends", strangerToken, { code });
+  check(await again.next("friends"), "a friend request is told at once");
+  const asker = (await req("GET", "/api/friends", phoneToken)).b.incoming[0].id;
+  await req("POST", `/api/friends/${asker}`, phoneToken);
+  check(await stranger.next("friends"), "and so is the answer");
   check(!(await again.next("lib", 300)), "the phone is not told about its own change");
 
   again.close();

@@ -32,6 +32,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import com.mero.playback.wants
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
@@ -194,6 +197,9 @@ fun MeroApp(
     /** True when the update notification was tapped. */
     openUpdate: kotlinx.coroutines.flow.StateFlow<Boolean>? = null,
     onOpenUpdateHandled: () -> Unit = {},
+    /** A friend whose notification said Join. */
+    joinFriend: kotlinx.coroutines.flow.StateFlow<Long?>? = null,
+    onJoinFriendHandled: () -> Unit = {},
 ) {
     val appContext = LocalContext.current.applicationContext
     // UI-layer state only. Replaced by PlayerConnection over a MediaController in
@@ -295,6 +301,8 @@ fun MeroApp(
                 onRemindedHandled = onRemindedHandled,
                 openUpdate = openUpdate,
                 onOpenUpdateHandled = onOpenUpdateHandled,
+                joinFriend = joinFriend,
+                onJoinFriendHandled = onJoinFriendHandled,
                 nameDialogOpen = askingName || askingRestore || !settings.boolean(SettingsStore.ASKED_NAME, false),
                 accent = accent,
                 displayName = displayName,
@@ -338,6 +346,8 @@ private fun MeroContent(
     onRemindedHandled: () -> Unit,
     openUpdate: kotlinx.coroutines.flow.StateFlow<Boolean>?,
     onOpenUpdateHandled: () -> Unit,
+    joinFriend: kotlinx.coroutines.flow.StateFlow<Long?>?,
+    onJoinFriendHandled: () -> Unit,
     /** The first-launch name question is on screen; hold other prompts. */
     nameDialogOpen: Boolean,
     accent: MeroAccent,
@@ -497,7 +507,8 @@ private fun MeroContent(
     var expanded by playerSheet::opened
     var overlay by remember { mutableStateOf<String?>(null) }
     // Friends and Listen Along (docs/superpowers/plans/2026-12-12-friends-and-listen-along.md).
-    val friends = remember { com.mero.data.friends.FriendsController(com.mero.data.friends.FriendsApi()) { container.meroIdStore.account()?.token } }
+    val friends = container.friends
+    val shared by friends.shared.collectAsStateWithLifecycle()
     val friendsOverview by friends.overview.collectAsStateWithLifecycle()
     var pendingFriendCode by remember { mutableStateOf<String?>(null) }
     var liked by remember { mutableStateOf(false) }
@@ -1139,7 +1150,19 @@ private fun MeroContent(
         if (!batteryUnrestricted) requestBatteryExemption()
     }
 
+    /** While following a friend: the song tapped, and what plays it once the person has said to leave. */
+    var ownSong by remember { mutableStateOf<Pair<Song, () -> Unit>?>(null) }
+    var leavingForOwn by remember { mutableStateOf(false) }
+    fun askedFirst(song: Song, play: () -> Unit): Boolean {
+        if (leavingForOwn || friends.overview.value?.following?.accepted != true) return false
+        ownSong = song to play
+        return true
+    }
+
     fun playFrom(song: Song, context: List<Song>, source: String = playSource) {
+        if (askedFirst(song) { playFrom(song, context, source) }) return
+        friends.ended.value = null
+        friends.liked = source in LIKED_SOURCES
         askBatteryOnce()
         playSource = source
         // The tapped song as given: it may carry a different origin than its copy in the list.
@@ -1183,6 +1206,7 @@ private fun MeroContent(
     fun playWithSimilar(song: Song, source: String) {
         // A song tapped on its own was chosen, whatever list it was shown in.
         val picked = song.copy(origin = com.mero.domain.Origin.USER_CHOSE)
+        if (askedFirst(song) { playWithSimilar(song, source) }) return
         playFrom(picked, listOf(picked), source)
         if (!song.isYouTube) return
         radioRequests = radioRequests + song.id
@@ -1202,7 +1226,21 @@ private fun MeroContent(
         }
     }
 
+    /** Whom this person has just left, for the sheet that asks what to play now. */
+    var leftHost by remember { mutableStateOf<com.mero.data.friends.Person?>(null) }
+    /** The Listening together sheet, the invite over it, and songs going into the shared queue from Search. */
+    var togetherOpen by rememberSaveable { mutableStateOf(false) }
+    var inviting by rememberSaveable { mutableStateOf(false) }
+    var addingSongs by rememberSaveable { mutableStateOf(false) }
+    var addedSongs by remember { mutableStateOf(emptySet<String>()) }
+    val lost by friends.lost.collectAsStateWithLifecycle()
+    val endedWith by friends.ended.collectAsStateWithLifecycle()
+    val ownKept by friends.ownKept.collectAsStateWithLifecycle()
+    val hostNext by friends.upNext.collectAsStateWithLifecycle()
+    val addedBy by friends.addedBy.collectAsStateWithLifecycle()
+
     fun listenAlongWith(friend: com.mero.data.friends.Friend) {
+        leftHost = null
         scope.launch {
             val problem = friends.listenAlong(friend.id)
             if (problem != null) say(problem)
@@ -1210,71 +1248,56 @@ private fun MeroContent(
         }
     }
 
+    fun shareFriendLink(link: String) = context.startActivity(
+        android.content.Intent.createChooser(
+            android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(android.content.Intent.EXTRA_TEXT, "*Add me on Mero*\nSee what I'm playing and join in\n\n$link"),
+            "Share your friend link",
+        ),
+    )
+
     fun stopListening(id: Long) {
+        val f = friends.overview.value?.following
+        if (f?.accepted == true && f.host.id == id) leftHost = f.host
         scope.launch { friends.stopListening(id)?.let(::say) }
     }
 
-    // Friends while the app is open: look every 20 s (requests and listen asks show up), tell the site what plays here.
-    // Only while the app is on screen, except while listening along (or being listened to): nothing
-    // to show, so nothing to poll, when the phone is in a pocket.
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle) {
-        while (true) {
-            val o = friends.overview.value
-            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) || o?.following != null || friends.leaving || friends.listeners > 0) {
-                friends.refresh()
-            }
-            // 10 s: a friend asking to listen along should not wait long for an answer
-            kotlinx.coroutines.delay(10_000)
-        }
-    }
-    LaunchedEffect(Unit) {
-        while (true) {
-            val song = current
-            val c = connection.controller
-            if (song != null && song.isYouTube && c != null) {
-                friends.report(song.id, song.title, song.artist, song.thumbnailUrl, c.duration.coerceAtLeast(0), c.currentPosition, c.playWhenReady)
-            }
-            kotlinx.coroutines.delay(5_000)
-        }
-    }
-    // Listening along: this player keeps to where the friend is (a new song there starts here within a couple of seconds).
     val following = friendsOverview?.following
-    val together = friendsOverview?.together()
-    val followPlayer = remember {
-        object : com.mero.data.friends.FollowPlayer {
-            override val now get() = com.mero.data.friends.MyPlayback(current?.id, connection.controller?.currentPosition ?: 0, connection.controller?.playWhenReady == true)
-            override fun play(host: com.mero.data.friends.Presence, hostName: String) {
-                val song = Song(id = host.video, title = host.title, artist = host.artist, durationSec = (host.durationMs / 1000).toInt(), thumbnailUrl = host.thumb)
-                playFrom(song, listOf(song), "$hostName's music")
-            }
-            override fun seekTo(ms: Long) { connection.controller?.seekTo(ms) }
-            override fun pause() { connection.controller?.pause() }
-            override fun resume() { connection.controller?.play() }
-        }
-    }
-    LaunchedEffect(following?.host?.id, following?.accepted, connection.controller != null) {
-        if (following != null && connection.controller != null) friends.follow(following.host, followPlayer)
-    }
-    // The music goes on at the computer: following a friend would start it here again.
-    LaunchedEffect(Unit) {
-        container.live.pause.collect { friends.overview.value?.following?.let { friends.stopListening(it.host.id) } }
+    val together = friendsOverview?.together(shared)
+    /** This phone follows, and the friend keeps the controls. */
+    val controlled = together?.following == true && shared?.control != true
+    LaunchedEffect(together == null) { if (together == null) { togetherOpen = false; addingSongs = false } }
+    val joining = joinFriend?.collectAsStateWithLifecycle()?.value
+    LaunchedEffect(joining, connection.controller != null) {
+        val id = joining ?: return@LaunchedEffect
+        if (connection.controller == null) return@LaunchedEffect
+        if (friends.overview.value == null) friends.refresh()
+        friends.overview.value?.friends?.find { it.id == id }?.let(::listenAlongWith) ?: say("Couldn't reach Mero. Check your connection.")
+        onJoinFriendHandled()
     }
     // Saying so when a friend lets this phone listen along, and when it ends.
     var wasFollowing by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(friendsOverview?.following?.accepted, friendsOverview?.following?.host?.id) {
         val f = friendsOverview?.following?.takeIf { it.accepted }
         if (f != null && wasFollowing != f.host.name) say("You're listening with ${f.host.name}")
-        if (f == null && wasFollowing != null) say("You're listening on your own again")
         wasFollowing = f?.host?.name
     }
-    // A song picked by hand while listening along ends it. In the app's own scope: the next song must not cut this short.
-    LaunchedEffect(current?.id) { scope.launch { friends.songChanged(current?.id) } }
+    /** While following a friend, "play next" and "add to queue" put the song in their queue. */
+    fun addToFriend(song: Song): Boolean {
+        val host = friends.overview.value?.following?.takeIf { it.accepted }?.host ?: return false
+        if (!song.isYouTube) {
+            say("${song.title} is only on your phone, so ${host.name} can't hear it")
+            return true
+        }
+        scope.launch { say(friends.want("add", com.mero.data.friends.Queued.of(song)) ?: "${song.title} added to ${host.name}'s queue") }
+        return true
+    }
 
     // "Play next" with nothing loaded used to drop the song into the empty
     // player as a paused current track while saying it "plays next" — which it
     // never would on its own. With nothing to come after, play it now.
     fun playNext(song: Song) {
+        if (addToFriend(song)) return
         // Queuing the song that is playing right after itself would play it twice.
         if (connection.controller?.currentMediaItem?.mediaId == song.id) {
             say(song.title + " is already playing")
@@ -1334,8 +1357,12 @@ private fun MeroContent(
         com.mero.ui.settings.ApproveLoginDialog(link.code, link.publicKey, onDone = { incomingLogin = null })
     }
     // A friend asking to listen along or to be friends: a floating card over whatever screen is open.
+    var cardRoom by remember { mutableStateOf(0.dp) }
     com.mero.ui.friends.FriendPopup(
         overview = friendsOverview,
+        news = friends.news,
+        wants = { container.settings.wants(it) },
+        onRoom = { cardRoom = it },
         quiet = destination?.hasRoute(FriendsRoute::class) == true && !expanded,
         onListen = ::listenAlongWith,
         onOpenFriends = { openFrom(FriendsRoute) },
@@ -1611,13 +1638,41 @@ private fun MeroContent(
         mutableStateOf(com.mero.data.ReminderFrequency.from(container.settings.string(SettingsStore.REMINDERS, "")))
     }
 
+    /** Following a friend: asks their player for it, or says it is theirs to do. True when that settles it. */
+    fun askHost(kind: String, positionMs: Long = 0): Boolean {
+        if (together?.following != true) return false
+        if (controlled) say("Only ${together.person.name} can do that") else scope.launch { friends.want(kind, positionMs = positionMs)?.let(::say) }
+        return true
+    }
+
+    fun goBack() {
+        markInteraction()
+        if (askHost("previous")) return
+        connection.controller?.let {
+            // Below three seconds, "previous" means the previous track; after that it means restart, as in
+            // every music player.
+            if (it.currentPosition < 3_000 && it.hasPreviousMediaItem()) {
+                it.seekToPreviousMediaItem()
+            } else {
+                position.intValue = 0
+                it.seekTo(0)
+            }
+        }
+    }
+
     fun playNext() {
         markInteraction()
+        if (askHost("next")) return
         connection.controller?.seekToNextMediaItem()
     }
 
     fun togglePlayback() {
         markInteraction()
+        // Allowed to control: everyone pauses. Otherwise it is only this phone that does.
+        if (together?.following == true && !controlled && shared?.aloneUntil == null) {
+            askHost(if (shared?.paused == true) "play" else "pause")
+            return
+        }
         connection.controller?.let { controller ->
             when {
                 controller.isPlaying -> controller.pause()
@@ -1789,7 +1844,7 @@ private fun MeroContent(
                         .fillMaxSize()
                         .backdropSource(backdrop) { drawRect(page); behindScreens() }
                         .padding(top = androidx.compose.animation.core.animateDpAsState(
-                            if (offered != null) com.mero.ui.components.UPDATE_PILL_HEIGHT else 0.dp,
+                            maxOf(cardRoom, if (offered != null) com.mero.ui.components.UPDATE_PILL_HEIGHT else 0.dp),
                             label = "update-bar",
                         ).value),
                     // Between tabs, a plain fade: neither is further in than the other. Into a page, it comes from
@@ -2169,6 +2224,21 @@ private fun MeroContent(
                             onSongMore = { menuSong = it },
                             contentPadding = contentPadding,
                             recentResults = recentResults,
+                            adding = if (!addingSongs || together == null) null else com.mero.ui.search.Adding(
+                                together.person.takeIf { together.following },
+                                addedSongs,
+                                onAdd = { song ->
+                                    addedSongs = addedSongs + song.id
+                                    val queued = com.mero.data.friends.Queued.of(song)
+                                    if (together.following) {
+                                        scope.launch { friends.want("add", queued)?.let { addedSongs = addedSongs - song.id; say(it) } }
+                                    } else {
+                                        val me = friendsOverview?.me
+                                        friends.edits.tryEmit(com.mero.data.friends.Want(0, "add", com.mero.data.friends.Person(me?.id ?: 0, "you", null), song = queued))
+                                    }
+                                },
+                                onDone = { addingSongs = false; expanded = true; togetherOpen = true },
+                            ),
                             onClearRecent = {
                                 recentResults = emptyList()
                                 recentStore.save(emptyList())
@@ -2753,17 +2823,10 @@ private fun MeroContent(
                                         playWithSimilar(song, f.name + "'s song")
                                     }
                                 },
-                                onShareLink = { link ->
-                                    context.startActivity(
-                                        android.content.Intent.createChooser(
-                                            android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
-                                                .putExtra(android.content.Intent.EXTRA_TEXT, "*Add me on Mero*\nSee what I'm playing and listen along\n\n$link"),
-                                            "Share your friend link",
-                                        ),
-                                    )
-                                },
+                                onShareLink = ::shareFriendLink,
                                 onSetName = { name -> friendAct { setMe(it, name = name) } },
                                 onSetShare = { on -> friendAct { setMe(it, share = on) } },
+                                onSetOpen = { on -> friendAct { setMe(it, open = on) } },
                             ),
                             contentPadding = contentPadding,
                         )
@@ -2900,19 +2963,9 @@ private fun MeroContent(
                             },
                             onExpand = { expanded = true },
                             onPlayPause = { togglePlayback() },
-                            onPrevious = {
-                                markInteraction()
-                                connection.controller?.let {
-                                    if (it.currentPosition < 3_000 && it.hasPreviousMediaItem()) {
-                                        it.seekToPreviousMediaItem()
-                                    } else {
-                                        position.intValue = 0
-                                        it.seekTo(0)
-                                    }
-                                }
-                            },
+                            onPrevious = ::goBack,
                             onNext = { playNext() },
-                            onQueue = { overlay = "queue" },
+                            onQueue = { if (together?.following == true) togetherOpen = true else overlay = "queue" },
                             covered = expanded,
                             together = together,
                             behind = backdrop,
@@ -2946,14 +2999,7 @@ private fun MeroContent(
             SnackbarHost(
                 snackbars,
                 Modifier.align(Alignment.BottomCenter).padding(bottom = overlayHeight),
-            ) { message ->
-                val scheme = MaterialTheme.colorScheme
-                androidx.compose.material3.Snackbar(
-                    message,
-                    modifier = Modifier.padding(12.dp).glass(listOf(backdrop), 14.dp, scheme.inverseSurface.copy(alpha = 0.82f)),
-                    containerColor = Color.Transparent,
-                )
-            }
+            ) { message -> com.mero.ui.friends.FriendNote(null, message.visuals.message, null, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
             }
         }
 
@@ -3002,6 +3048,13 @@ private fun MeroContent(
             onDispose { callback.remove() }
         }
 
+        // What friends just did, at the foot of whatever is open.
+        var friendNote by remember { mutableStateOf<com.mero.data.friends.FriendNews?>(null) }
+        LaunchedEffect(Unit) {
+            friends.news.collect { n -> if (n !is com.mero.data.friends.FriendNews.Asks && n !is com.mero.data.friends.FriendNews.Started && container.settings.wants(n)) friendNote = n }
+        }
+        LaunchedEffect(friendNote) { if (friendNote != null) { kotlinx.coroutines.delay(6_000); friendNote = null } }
+
         val song = current
         if (song != null) {
             com.mero.ui.player.PlayerSheetHost(
@@ -3012,14 +3065,17 @@ private fun MeroContent(
                 // What each layout is painted on, for the strip behind the "listening together" pill.
                 color = if (playerVariant == PlayerVariant.Standard) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.surfaceContainer,
             ) {
-                    Column {
-                    together?.let { com.mero.ui.friends.TogetherBar(it, ::stopListening) { expanded = false; openFrom(FriendsRoute) } }
                     CompositionLocalProvider(com.mero.ui.player.LocalSpectrum provides audioEffects.spectrum) {
                     NowPlayingScreen(
                         variant = playerVariant,
                         ui = PlayerUi(
                             song = song,
                             source = together?.takeIf { it.following }?.let { it.person.name + "'s music" } ?: playSource,
+                            together = together,
+                            pill = if (lost && together?.following == true) "Finding ${together.person.name} again" else together?.line.orEmpty(),
+                            note = together?.let { playerNote(it, friendsOverview, shared, hostNext, lost, friends.liked) { stopListening(it.person.id) } },
+                            canSkip = !controlled,
+                            dim = shared?.aloneUntil != null,
                             playing = playing,
                             liked = liked,
                             shuffle = shuffle,
@@ -3043,19 +3099,7 @@ private fun MeroContent(
                                 openFrom(SearchRoute)
                             },
                             onPlayPause = { togglePlayback() },
-                            onPrev = {
-                                // Below three seconds, "previous" means the
-                                // previous track; after that it means restart —
-                                // the convention every music player uses.
-                                connection.controller?.let {
-                                    if (it.currentPosition < 3_000 && it.hasPreviousMediaItem()) {
-                                        it.seekToPreviousMediaItem()
-                                    } else {
-                                        position.intValue = 0
-                                        it.seekTo(0)
-                                    }
-                                }
-                            },
+                            onPrev = ::goBack,
                             onNext = { playNext() },
                             onSeek = {
                                 // Must be the same duration the bar was drawn
@@ -3067,6 +3111,7 @@ private fun MeroContent(
                                 // dropped.
                                 val newPosSec =
                                     (it * effectiveDuration(playerDuration.intValue, song)).toInt()
+                                if (askHost("seek", newPosSec * 1000L)) return@PlayerActions
                                 position.intValue = newPosSec
                                 connection.controller?.seekTo(newPosSec * 1000L)
                             },
@@ -3089,7 +3134,8 @@ private fun MeroContent(
                                     }
                                 }
                             },
-                            onQueue = { overlay = "queue" },
+                            onQueue = { if (together?.following == true) togetherOpen = true else overlay = "queue" },
+                            onTogether = { togetherOpen = true },
                             onLyrics = { overlay = "lyrics" },
                             onEqualizer = {
                                 // The player has to collapse — it is an overlay
@@ -3104,11 +3150,84 @@ private fun MeroContent(
                             onAddToPlaylist = { addingToPlaylist = song },
                             onOutput = { com.mero.playback.openOutputSwitcher(context) },
                         ),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxSize(),
                     )
                     }
-                    }
             }
+        }
+
+        androidx.compose.animation.AnimatedVisibility(
+            friendNote != null,
+            Modifier.align(Alignment.BottomCenter).padding(horizontal = 14.dp),
+            enter = fadeIn() + androidx.compose.animation.slideInVertically { it },
+            exit = fadeOut() + androidx.compose.animation.slideOutVertically { it },
+        ) {
+            // The last one stays while the note slides away.
+            var shown by remember { mutableStateOf(friendNote) }
+            friendNote?.let { shown = it }
+            val above = Modifier.padding(bottom = if (expanded) 28.dp else overlayHeight + 8.dp)
+            when (val shown = shown) {
+                is com.mero.data.friends.FriendNews.Added -> com.mero.ui.friends.FriendNote(shown.who, "${shown.who.name} added ${shown.song.title}", {
+                    friends.edits.tryEmit(com.mero.data.friends.Want(0, "remove", shown.who, video = shown.song.video))
+                    friendNote = null
+                }, above)
+                is com.mero.data.friends.FriendNews.Joined -> com.mero.ui.friends.FriendNote(shown.who, "${shown.who.name} joined your music", null, above)
+                is com.mero.data.friends.FriendNews.Left -> com.mero.ui.friends.FriendNote(shown.who, "${shown.who.name} left your music", null, above)
+                else -> Unit
+            }
+        }
+
+        val seen = friendsOverview
+        if (togetherOpen && together != null && seen != null) {
+            fun edit(kind: String, q: com.mero.data.friends.Queued, to: Int = 0) {
+                if (together.following) scope.launch { friends.want(kind, video = q.video, to = to)?.let(::say) }
+                else friends.edits.tryEmit(com.mero.data.friends.Want(0, kind, together.person, video = q.video, to = to))
+            }
+            com.mero.ui.friends.TogetherSheet(
+                together, seen.me, seen.now, if (together.following) shared?.next.orEmpty() else hostNext,
+                liked = if (together.following) shared?.liked == true else friends.liked, control = !controlled,
+                com.mero.ui.friends.TogetherActions(
+                    onEnd = { together.people.takeIf { !together.following }?.forEach { stopListening(it.id) } ?: stopListening(together.person.id) },
+                    onRemovePerson = { stopListening(it.id) },
+                    onInvite = { inviting = true },
+                    onAddSongs = {
+                        addedSongs = emptySet()
+                        addingSongs = true
+                        overlay = null
+                        expanded = false
+                        openFrom(SearchRoute)
+                    },
+                    onControl = { on -> friendAct { setMe(it, control = on) } },
+                    onTakeOut = { edit("remove", it) },
+                    onMove = { q, to -> edit("move", q, to) },
+                ),
+            ) { togetherOpen = false }
+        }
+        if (inviting && seen != null) com.mero.ui.friends.InviteSheet(seen.me, ::shareFriendLink) { inviting = false }
+        ownSong?.let { (picked, play) ->
+            val host = seen?.following?.host
+            if (host == null) ownSong = null
+            else com.mero.ui.friends.OwnSongSheet(
+                picked, host,
+                onAdd = { addToFriend(picked) },
+                // The song that starts ends listening along by itself (FriendsController.songChanged).
+                onLeave = { leavingForOwn = true; play(); leavingForOwn = false },
+            ) { ownSong = null }
+        }
+        (leftHost ?: endedWith?.host)?.let { host ->
+            fun done() { leftHost = null; friends.ended.value = null }
+            com.mero.ui.friends.EndedSheet(
+                host, if (leftHost != null) 0 else endedWith?.songs ?: 0, left = leftHost != null, canGoBack = ownKept,
+                onKeep = {
+                    connection.controller?.play()
+                    current?.let { now -> scope.launch { container.radioRepository.radioFor(now.id, library.taste()).getOrNull()?.let { if (current?.id == now.id) connection.addToQueue(it) } } }
+                    done()
+                },
+                onBack = {
+                    friends.edits.tryEmit(com.mero.data.friends.Want(0, "mine", host))
+                    done()
+                },
+            ) { done() }
         }
 
         menuSong?.let { song ->
@@ -3117,8 +3236,10 @@ private fun MeroContent(
                 liked = likedSongs.any { it.id == song.id },
                 onPlayNext = { playNext(song) },
                 onAddToQueue = {
+                    if (!addToFriend(song)) {
                     connection.addToQueue(listOf(song.copy(origin = com.mero.domain.Origin.USER_CHOSE)))
                     say(song.title + " added to the queue")
+                    }
                 },
                 onAddToPlaylist = { addingToPlaylist = song },
                 onToggleLike = { scope.launch { library.toggleLiked(song) } },
@@ -3274,6 +3395,12 @@ private fun MeroContent(
                     current = song,
                     position = positionOf,
                     queue = queue,
+                    top = {
+                        together?.let {
+                            com.mero.ui.friends.TogetherPill(it, it.line, { togetherOpen = true }, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).fillMaxWidth())
+                        }
+                    },
+                    addedBy = { song -> addedBy[song.id]?.takeIf { it.id != friendsOverview?.me?.id } },
                     onClose = { overlay = null },
                     // Queue edits go to the player's timeline; the DB copy
                     // follows so the queue survives a cold start.
@@ -3425,6 +3552,30 @@ private const val TILE_ART_KEY = "tile_art"
 /** One hour of no interaction. */
 private const val INACTIVITY_PAUSE_MS = 60L * 60 * 1000
 
+/** What the liked songs are called when they are what plays. */
+private val LIKED_SOURCES = setOf("Liked", "Liked songs", "Your favourites")
+
+/** The line under the seek bar while music is shared: what is wrong, if anything is, or else what comes next. */
+private fun playerNote(
+    with: com.mero.data.friends.Together,
+    o: com.mero.data.friends.FriendsOverview?,
+    shared: com.mero.data.friends.Shared?,
+    hostNext: List<com.mero.data.friends.Queued>,
+    lost: Boolean,
+    hostLiked: Boolean,
+    onLeave: () -> Unit,
+): com.mero.ui.player.PlayerNote? {
+    val host = with.person
+    if (with.following) {
+        if (lost) return com.mero.ui.player.PlayerNote("No internet right now", "You'll jump back to where ${host.name} is", icon = Icons.Rounded.CloudOff, action = "Leave" to onLeave)
+        if (shared?.aloneUntil != null) return com.mero.ui.player.PlayerNote("This one is only on ${host.name}'s phone", "You'll hear the next song", icon = Icons.Rounded.PhoneAndroid, until = shared.aloneUntil)
+        if (shared?.paused == true) return com.mero.ui.player.PlayerNote("${host.name} paused the music", "It carries on when ${host.name} does", who = host)
+    }
+    val next = (if (with.following) shared?.next else hostNext)?.firstOrNull() ?: return null
+    val from = com.mero.data.friends.songFrom(next.by, o?.me?.id ?: 0, host.takeIf { with.following }, with.people, if (with.following) shared?.liked == true else hostLiked)
+    return com.mero.ui.player.PlayerNote("Next: ${next.title}", from, cover = next.thumb)
+}
+
 /**
  * What Mero does out of the box, before anyone has changed anything.
  *
@@ -3432,6 +3583,8 @@ private const val INACTIVITY_PAUSE_MS = 60L * 60 * 1000
  * carrying a second copy of the same decisions.
  */
 private val TOGGLE_DEFAULTS = mapOf(
+    SettingsStore.NOTE_STARTS to true, SettingsStore.NOTE_ASKS to true, SettingsStore.NOTE_JOINS to true,
+    SettingsStore.NOTE_ADDS to true, SettingsStore.NOTE_UPDATES to true,
     "glass" to false, "dynamic" to false, "dark" to true, "amoled" to false, "wifi" to true,
     "norm" to false, "silence" to false, "spatial" to false,
     // On by default: music that stops dead at the end of a queue is the more

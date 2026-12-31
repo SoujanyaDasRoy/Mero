@@ -4,15 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,21 +46,24 @@ fun Avatar(name: String, id: Long?, size: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** Over the full player: whom you listen with, and the way out. For the one being followed, who has joined. */
+/** A few people overlapping, each with a rim in the colour [behind] them. */
 @Composable
-fun TogetherBar(with: Together, onLeave: (Long) -> Unit, onOpenFriends: () -> Unit) {
+fun Avatars(people: List<Pair<String, Long?>>, size: Int, behind: Color, modifier: Modifier = Modifier) = Row(modifier, horizontalArrangement = Arrangement.spacedBy((-size / 3).dp)) {
+    people.take(4).forEach { (name, id) -> Box(Modifier.clip(CircleShape).background(behind).padding(2.dp)) { Avatar(name, id, size - 4) } }
+}
+
+/** Whom you listen with. Tapped, it opens the Listening together sheet. */
+@Composable
+fun TogetherPill(with: Together, label: String, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(24.dp)
     Row(
-        Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().height(48.dp).clip(RoundedCornerShape(24.dp))
-            .background(scheme.primaryContainer).prismEdge(RoundedCornerShape(24.dp)).clickable(onClickLabel = "Open Friends", onClick = onOpenFriends).padding(start = 8.dp, end = 5.dp),
+        modifier.height(44.dp).clip(shape).background(scheme.primaryContainer).prismEdge(shape)
+            .clickable(onClickLabel = "Open Listening together", onClick = onOpen).padding(start = 8.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Avatar(with.person.name, with.person.id, 32)
-        Text(
-            with.line, Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scheme.onPrimaryContainer,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        if (with.following) Button(onClick = { onLeave(with.person.id) }, contentPadding = PaddingValues(horizontal = 18.dp)) { Text("Leave") }
+        Avatars(with.people.take(3).map { it.name to it.id }, 30, scheme.primaryContainer)
+        Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scheme.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

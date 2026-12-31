@@ -25,6 +25,34 @@ export function readPresence(b) {
   return { video: b.video, title: text(b.title), artist: text(b.artist), thumb, dur: n(b.dur), pos: n(b.pos), playing: b.playing === true ? 1 : 0 };
 }
 
+const MAX_NEXT = 20;
+
+/** The songs after this one, as [{ video, title, artist, thumb, dur, by }] (`by`: the friend who added it, or null); null when not sent. */
+export function readNext(list) {
+  if (!Array.isArray(list)) return null;
+  return list.slice(0, MAX_NEXT).map((s) => {
+    const p = readPresence(s);
+    return p && { video: p.video, title: p.title, artist: p.artist, thumb: p.thumb, dur: p.dur, by: Number.isSafeInteger(s.by) && s.by > 0 ? s.by : null };
+  }).filter(Boolean);
+}
+
+/** What a friend may ask of the host's player. Adding a song, and taking back one's own, is always allowed; the rest needs `control`. */
+export function readWant(b) {
+  const kind = b?.kind;
+  const place = Number.isSafeInteger(b?.to) && b.to >= 0 ? Math.min(b.to, MAX_NEXT) : 0;
+  if (kind === "add") {
+    const p = readPresence(b);
+    return p && { kind, body: { video: p.video, title: p.title, artist: p.artist, thumb: p.thumb, dur: p.dur } };
+  }
+  if (kind === "remove" || kind === "move") {
+    if (typeof b.video !== "string" || !ID.test(b.video)) return null;
+    return { kind, control: kind === "move", body: kind === "move" ? { video: b.video, to: place } : { video: b.video } };
+  }
+  if (kind === "seek") return Number.isFinite(b.pos) && b.pos >= 0 ? { kind, control: true, body: { pos: Math.min(Math.floor(b.pos), 86_400_000) } } : null;
+  if (["next", "previous", "pause", "play"].includes(kind)) return { kind, control: true, body: {} };
+  return null;
+}
+
 export function nameOf(row) {
   return row.display || row.username || "Mero friend";
 }

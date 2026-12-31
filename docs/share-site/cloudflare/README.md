@@ -16,6 +16,9 @@ Serves <https://meroapp.pages.dev>: the short links Mero shares.
 | `GET /api/lib?since=`, `POST /api/lib` | The encrypted library: newest blob per slot, numbered so devices ask for everything after N. 1,000 items or 1 MB per request; 10,000 items per account and 30,000 site-wide per UTC day |
 | `GET /api/live` | A WebSocket each device holds open: the song on this Mero ID's other devices as it happens, "pause, the music goes on elsewhere", and "the library changed". Kept in memory only, by the `mero-live` Worker in `../live` (one Durable Object per account); the messages are described in `functions/api/live.js` |
 | `POST /api/login`, `GET /api/login/<code>`, `POST /api/login/<code>/approve`, `GET /api/login/<code>/result`, `/login/<code>` | Log in with your phone: a PC's request, the phone's view and approval, the PC collecting the sealed key; the page a camera opens |
+| `GET/POST /api/friends`, `PUT /api/friends/me`, `POST/DELETE /api/friends/<id>` | Friends: the list with what each one plays; ask by friend code or username; own name, "Let friends join" and "Friends can control"; accept, decline or remove |
+| `PUT /api/presence` | What this Mero ID plays now, and the songs next, for friends to see and follow |
+| `GET/POST/DELETE /api/listen/<id>`, `POST /api/listen/<id>/ok`, `POST /api/listen/<id>/want` | Listening together: ask or join, follow, leave or remove; let someone in; add a song, and pause, skip or reorder when the host allows it |
 | `/admin`, `GET /api/admin` | The owner's read-only view: each Mero ID, its devices (first seen, last seen, country), library size, friends and last played. Needs `Authorization: Bearer <ADMIN_KEY>`; any other request gets 404 |
 | `/.well-known/assetlinks.json` | Tells Android that `com.mero` (with the signing certificate listed) may open these links |
 

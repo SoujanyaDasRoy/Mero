@@ -17,7 +17,7 @@ data class Presence(
 )
 
 /** This phone's player right now. */
-data class MyPlayback(val songId: String?, val positionMs: Long, val playing: Boolean)
+data class MyPlayback(val songId: String?, val positionMs: Long, val playing: Boolean, val loading: Boolean = false)
 
 enum class ListenAction { None, Play, Seek, Pause, Resume, HostGone }
 
@@ -48,7 +48,7 @@ object ListenAlong {
 }
 
 /** What was last told to the site. */
-data class Sent(val video: String, val positionMs: Long, val playing: Boolean, val atMs: Long)
+data class Sent(val video: String, val positionMs: Long, val playing: Boolean, val atMs: Long, val next: List<Queued> = emptyList())
 
 /** When to tell the site what plays here: on a change, and a heartbeat while playing (every 10 s while friends listen along). */
 object PresenceReporter {
@@ -56,8 +56,9 @@ object PresenceReporter {
     const val LISTENED_HEARTBEAT_MS = 10_000L
     const val SEEK_JUMP_MS = 4_000L
 
-    fun shouldSend(last: Sent?, video: String, positionMs: Long, playing: Boolean, nowMs: Long, listeners: Int): Boolean {
+    fun shouldSend(last: Sent?, video: String, positionMs: Long, playing: Boolean, nowMs: Long, listeners: Int, next: List<Queued> = emptyList()): Boolean {
         if (last == null || last.video != video || last.playing != playing) return true
+        if (listeners > 0 && last.next != next) return true
         if (!playing) return false
         val elapsed = nowMs - last.atMs
         if (abs(positionMs - (last.positionMs + elapsed)) > SEEK_JUMP_MS) return true

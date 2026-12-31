@@ -1,5 +1,8 @@
 package com.mero.playback
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.combine
+import com.mero.data.friends.together
 import android.app.PendingIntent
 import android.content.Intent
 import androidx.media3.common.AudioAttributes
@@ -245,8 +248,17 @@ class MeroPlaybackService : MediaLibraryService() {
             }
         }
 
+        ListeningTogether(player, container.friends, container.live, serviceScope) { id ->
+            serviceScope.launch(Dispatchers.IO) { container.streamRepository.prefetch(id) }
+        }.start()
+        FriendNotes(this, settings, container.friends, container.live, serviceScope).start()
         val calls = PlayThroughCalls(this, player, music).also { playThroughCalls = it }
-        mediaSession = MediaLibrarySession.Builder(this, SkipIgnoresRepeatOne(player, calls::beforePlay), LibraryCallback())
+        val sessionPlayer = SkipIgnoresRepeatOne(player, calls::beforePlay)
+        // "With Riya and Arun" where the notification and the lock screen say the artist.
+        serviceScope.launch {
+            combine(container.friends.overview, container.friends.shared) { o, s -> o?.together(s)?.line }.distinctUntilChanged().collect { sessionPlayer.together = it }
+        }
+        mediaSession = MediaLibrarySession.Builder(this, sessionPlayer, LibraryCallback())
             // Without this the notification is not tappable: Media3 only makes
             // it open something if the session says what to open. Tapping it
             // did nothing at all.
@@ -584,6 +596,20 @@ class MeroPlaybackService : MediaLibraryService() {
  * what happens when the track ends on its own.
  */
 private class SkipIgnoresRepeatOne(player: Player, private val beforePlay: () -> Unit) : ForwardingPlayer(player) {
+
+    private val listeners = java.util.concurrent.CopyOnWriteArraySet<Player.Listener>()
+
+    /** Said in place of the artist while music is shared. */
+    var together: String? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            listeners.forEach { it.onMediaMetadataChanged(mediaMetadata) }
+        }
+
+    override fun addListener(listener: Player.Listener) { listeners += listener; super.addListener(listener) }
+    override fun removeListener(listener: Player.Listener) { listeners -= listener; super.removeListener(listener) }
+    override fun getMediaMetadata() = super.getMediaMetadata().let { m -> together?.let { m.buildUpon().setArtist(it).build() } ?: m }
 
     // Every play button (app, notification, headset, car) comes through here.
     override fun play() {

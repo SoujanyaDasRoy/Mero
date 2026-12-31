@@ -71,6 +71,12 @@ class LiveLink(
     /** Another device plays on from here: this phone goes quiet. */
     val pause: SharedFlow<Unit> = _pause
 
+    private val _friends = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    /** Something among friends to look at now: "host" (the one followed), "wants" (a listener asks) or "friends". */
+    val friends: SharedFlow<String> = _friends
+    /** Whether that word would arrive; without it, look every now and then instead. */
+    val connected: Boolean get() = socket != null
+
     private var latest: Said? = null
     private var sent: Said? = null
     private var socket: WebSocket? = null
@@ -156,9 +162,16 @@ class LiveLink(
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                when (runCatching { JSONObject(text).optString("t") }.getOrNull()) {
+                when (val t = runCatching { JSONObject(text).optString("t") }.getOrNull()) {
+                    "host", "wants", "friends" -> _friends.tryEmit(t)
                     "pause" -> _pause.tryEmit(Unit)
-                    "hi", "lib" -> onLibraryChanged() // on connecting too: something may have changed meanwhile
+                    "lib" -> onLibraryChanged()
+                    // on connecting: any of it may have changed meanwhile
+                    "hi" -> {
+                        onLibraryChanged()
+                        _friends.tryEmit("friends")
+                        _friends.tryEmit("host")
+                    }
                 }
             }
 

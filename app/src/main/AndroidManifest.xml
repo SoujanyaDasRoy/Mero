@@ -393,6 +393,8 @@
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
         </receiver>
+        <!-- The buttons on friends' notifications. -->
+        <receiver android:name=".playback.FriendNoteReceiver" android:exported="false" />
     </application>
 
 </manifest>

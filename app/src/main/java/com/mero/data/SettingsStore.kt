@@ -97,6 +97,13 @@ class SettingsStore(context: Context, name: String = "settings") {
 
     companion object {
         /** Toggle key (stored as toggle_recommender_v2): the new recommendation engine, on by default. */
+        /** Which friend news and updates notify; toggles, all on at first. */
+        const val NOTE_STARTS = "note_starts"
+        const val NOTE_ASKS = "note_asks"
+        const val NOTE_JOINS = "note_joins"
+        const val NOTE_ADDS = "note_adds"
+        const val NOTE_UPDATES = "note_updates"
+
         const val RECOMMENDER_V2 = "recommender_v2"
 
         const val ACCENT = "accent"

@@ -38,7 +38,9 @@ CREATE TABLE IF NOT EXISTS accounts (
   day_items    INTEGER NOT NULL DEFAULT 0,
   friend_code  TEXT,
   display      TEXT,
-  share        INTEGER NOT NULL DEFAULT 1
+  share        INTEGER NOT NULL DEFAULT 1,
+  open         INTEGER NOT NULL DEFAULT 0,
+  control      INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS sessions (
   id      INTEGER PRIMARY KEY,
@@ -94,7 +96,10 @@ CREATE TABLE IF NOT EXISTS presence (
   dur     INTEGER NOT NULL DEFAULT 0,
   pos     INTEGER NOT NULL DEFAULT 0,
   playing INTEGER NOT NULL DEFAULT 0,
-  at      INTEGER NOT NULL
+  at      INTEGER NOT NULL,
+  next    TEXT,
+  source  TEXT,
+  alone   INTEGER
 );
 -- follower plays along with host; 'asked' until the host accepts, then 'on'.
 CREATE TABLE IF NOT EXISTS listens (
@@ -105,3 +110,13 @@ CREATE TABLE IF NOT EXISTS listens (
   PRIMARY KEY (follower, host)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS listens_host ON listens (host);
+-- What a listening friend asks of the host's player, until it has done it.
+CREATE TABLE IF NOT EXISTS wants (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  host     INTEGER NOT NULL,
+  follower INTEGER NOT NULL,
+  kind     TEXT NOT NULL,
+  body     TEXT NOT NULL,
+  at       INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS wants_host ON wants (host);

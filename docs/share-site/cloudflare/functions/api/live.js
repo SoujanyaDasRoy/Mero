@@ -4,6 +4,7 @@ import { connect } from "../_live.js";
 
 // GET /api/live (a WebSocket)  ->  what plays on the caller's other devices, as it happens. JSON messages:
 //   to the app:    { t: "hi", at, devices: [{ id, name, now }] }   { t: "device", at, id, name, now | null }   { t: "pause" }   { t: "lib" }
+//                  { t: "host" } the friend followed did something   { t: "wants" } a listener asks something   { t: "friends" } who listens or plays changed
 //   from the app:  { t: "now", video | null, title, artist, thumb, dur, pos, playing, speed }   { t: "take" }   ping (answered: pong)
 // `at` is the site's clock, `now.at` when that device said it. Closed with 4000 (connected again) or 4001 (logged out).
 export async function onRequestGet({ request, env }) {
