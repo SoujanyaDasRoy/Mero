@@ -66,6 +66,7 @@ class PlaybackRecovery(
     private val player: ExoPlayer,
     /** Forget a stream URL and partial cache that may be what broke. */
     private val invalidate: (mediaId: String) -> Unit,
+    private val networkBack: () -> Unit = {},
 ) : Player.Listener {
 
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
@@ -79,6 +80,7 @@ class PlaybackRecovery(
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             handler.post {
+                networkBack()
                 if (!waitingForNetwork) return@post
                 waitingForNetwork = false
                 // A network being up is not yet DNS answering; give it a moment.

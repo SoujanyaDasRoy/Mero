@@ -27,5 +27,6 @@ internal fun resumeQueueOf(current: Song?, upcoming: List<Song>, positionMs: Lon
 suspend fun resumeQueue(library: LibraryRepository, settings: SettingsStore): ResumeQueue? {
     val currentId = settings.string(SettingsStore.RESUME_SONG_ID, "")
     val current = currentId.takeIf { it.isNotEmpty() }?.let { library.song(it) }
+        ?.copy(origin = com.mero.domain.Origin.from(settings.string(SettingsStore.RESUME_ORIGIN, "")))
     return resumeQueueOf(current, library.queue.first(), settings.long(SettingsStore.RESUME_POSITION_MS, 0L))
 }

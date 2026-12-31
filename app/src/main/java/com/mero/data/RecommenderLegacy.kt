@@ -70,7 +70,7 @@ fun blendRadiosLegacy(
     }
     val scored = songs.values.filter { it.id !in exclude }.mapNotNull { song ->
         val liked = song.id in taste.likedIds
-        val skips = taste.skips[song.id] ?: 0
+        val skips = taste.skips[song.id] ?: 0.0
         if (!liked && skips >= 2) return@mapNotNull null
         val artist = primaryArtist(song)
         var score = mass.getValue(song.id) / total
@@ -78,7 +78,7 @@ fun blendRadiosLegacy(
         score += 0.15 * min(1.0, (taste.artistAffinity[artist] ?: 0.0) / 3.0)
         if (song.id in taste.recentIds) score -= 0.8
         score -= 0.4 * skips
-        if (!liked && (taste.artistSkips[artist] ?: 0) >= 3) score -= 0.4
+        if (!liked && (taste.artistSkips[artist] ?: 0.0) >= 3) score -= 0.4
         song to score
     }
     return spreadArtists(scored.sortedByDescending { it.second }.map { it.first }.toMutableList()).take(limit)

@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import com.mero.ui.components.LocalGlass
 import com.mero.ui.components.glass
 import com.mero.domain.LyricLine
+import com.mero.domain.Origin
 import com.mero.domain.Song
 import com.mero.domain.asClock
 import com.mero.ui.components.Artwork
@@ -320,12 +321,13 @@ fun QueueSheet(
                 ReorderableItem(reorderState, key = song.id) { isDragging ->
                     val by = addedBy(song)
                     val before = items.getOrNull(items.indexOf(song) - 1)
-                    // Friends' songs under their own heading; the first of one's own after them starts the rest.
-                    val heading = when {
-                        by != null && (before == null || addedBy(before) == null) -> "From friends"
-                        by == null && before != null && addedBy(before) != null -> "Yours"
-                        else -> null
+                    // Who put them here: friends, the person, or Mero. A list all their own needs no heading.
+                    fun from(s: Song) = when {
+                        addedBy(s) != null -> "From friends"
+                        s.origin == Origin.USER_CHOSE || s.origin == Origin.LISTEN_ALONG -> "From you"
+                        else -> "Suggested"
                     }
+                    val heading = from(song).takeIf { h -> if (before == null) h != "From you" || items.any { from(it) != h } else from(before) != h }
                     Column {
                     if (heading != null) Text(heading, Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurfaceVariant)
                     // Either way off the edge removes it: the row follows the
@@ -393,7 +395,7 @@ fun QueueSheet(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    by?.let { "Added by " + it.name } ?: song.artist,
+                                    by?.let { "Added by " + it.name } ?: song.why?.let { song.artist.substringBefore(",") + " · " + it } ?: song.artist,
                                     fontSize = 12.sp,
                                     color = scheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -416,7 +418,7 @@ fun QueueSheet(
             }
             item {
                 Text(
-                    "Autoplay radio continues when the queue runs dry.",
+                    "With Endless play on, Mero adds songs as these run low.",
                     Modifier.padding(16.dp),
                     fontSize = 12.sp,
                     color = scheme.onSurfaceVariant,

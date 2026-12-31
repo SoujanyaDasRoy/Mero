@@ -78,19 +78,19 @@ class RecommenderSkipRateTest {
 
     @Test
     fun `a song skipped 2 of 2 plays is dropped`() {
-        val taste = Taste(skips = mapOf("a" to 2), plays = mapOf("a" to 2))
+        val taste = Taste(skips = mapOf("a" to 2.0), plays = mapOf("a" to 2))
         assertFalse("a" in blend(taste))
     }
 
     @Test
     fun `a song skipped 2 of 20 plays is kept`() {
-        val taste = Taste(skips = mapOf("a" to 2), plays = mapOf("a" to 20))
+        val taste = Taste(skips = mapOf("a" to 2.0), plays = mapOf("a" to 20))
         assertTrue("a" in blend(taste))
     }
 
     @Test
     fun `a liked song is never dropped for skips`() {
-        val taste = Taste(likedIds = setOf("a"), skips = mapOf("a" to 2), plays = mapOf("a" to 2))
+        val taste = Taste(likedIds = setOf("a"), skips = mapOf("a" to 2.0), plays = mapOf("a" to 2))
         assertTrue("a" in blend(taste))
     }
 

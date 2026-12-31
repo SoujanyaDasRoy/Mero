@@ -15,6 +15,11 @@ const RANK_K: f64 = 8.;
 const SKIP_WINDOW_MS: i64 = 30_000;
 const SKIP_MIN_MS: i64 = 1_000;
 const RECENT_WINDOW: usize = 25;
+const HALF_LIFE_DAYS: f64 = 30.;
+/// Two songs started within this of each other were heard together.
+const TOGETHER_MS: i64 = 30 * 60_000;
+/// How many of the songs that go with the one playing join the candidates, though no radio brought them.
+const PARTNERS: usize = 10;
 
 /// What the library knows about one song's place in this listener's life.
 #[derive(Debug, Clone)]
@@ -47,19 +52,25 @@ pub struct Taste {
     /// Songs marked "not interested": never suggested again.
     pub nope: HashSet<String>,
     pub recent: HashSet<String>,
-    pub skips: HashMap<String, u32>,
-    pub artist_skips: HashMap<String, u32>,
+    /// Song id, and artist, to their early skips, each counting less as it ages (`faded_skips`).
+    pub skips: HashMap<String, f64>,
+    pub artist_skips: HashMap<String, f64>,
+    /// The play log and the song ids of each playlist: what `together` reads.
+    pub log: Vec<Play>,
+    pub playlists: Vec<Vec<String>>,
     pub seeds: Vec<Seed>,
     pub plays: HashMap<String, u32>,
     pub last_played_at: HashMap<String, i64>,
 }
 
-/// Skips as a rate, not a count; the +3 is a prior so one data point proves little.
-/// How much one play says about this listener's taste (spec v2): chosen and heard past 80% = 1.0, auto-queued, a mix or listening
-/// along = 0.6; left before min(30 s, 25% of the song) = -0.3 when chosen (usually a wrong tap), -1.0 otherwise; anything in
-/// between half the heard weight; a restart adds 0.5; the whole halves every 30 days.
-pub fn play_weight(origin: &str, listened_ms: i64, duration_ms: i64, restarted: bool, age_days: f64) -> f64 {
-    let chosen = !matches!(origin, "AUTO_QUEUE" | "MIX" | "LISTEN_ALONG");
+/// How much one play says about this listener's taste (spec v2): chosen and heard past 80% = 1.0, auto-queued or a mix = 0.6;
+/// left before min(30 s, 25% of the song) = -0.3 when chosen (usually a wrong tap), -1.0 otherwise; anything in between half
+/// the heard weight; a restart adds 0.5; the whole halves every `half_life_days`. A friend's song, heard along, says nothing.
+pub fn play_weight(origin: &str, listened_ms: i64, duration_ms: i64, restarted: bool, age_days: f64, half_life_days: f64) -> f64 {
+    if origin == "LISTEN_ALONG" {
+        return 0.;
+    }
+    let chosen = is_own(origin);
     let heard_weight = if chosen { 1.0 } else { 0.6 };
     let skip_line = if duration_ms > 0 { 30_000.min(duration_ms / 4) } else { 30_000 };
     let base = if listened_ms < skip_line {
@@ -69,15 +80,88 @@ pub fn play_weight(origin: &str, listened_ms: i64, duration_ms: i64, restarted: 
     } else {
         heard_weight / 2.0
     };
-    (base + if restarted { 0.5 } else { 0.0 }) * 0.5f64.powf(age_days.max(0.0) / 30.0)
+    (base + if restarted { 0.5 } else { 0.0 }) * 0.5f64.powf(age_days.max(0.0) / half_life_days)
+}
+
+/// Picked by the person rather than by Mero (or by a friend).
+fn is_own(origin: &str) -> bool {
+    !matches!(origin, "AUTO_QUEUE" | "MIX" | "LISTEN_ALONG")
+}
+
+/// Left in its first half minute, once it had played a second. A friend's song is theirs to skip.
+fn is_skip(p: &Play) -> bool {
+    p.origin != "LISTEN_ALONG" && (SKIP_MIN_MS..SKIP_WINDOW_MS).contains(&p.listened_ms) && p.duration_ms > SKIP_WINDOW_MS + 5_000
+}
+
+fn is_heard(p: &Play) -> bool {
+    p.duration_ms > 0 && p.listened_ms * 5 >= p.duration_ms * 4
+}
+
+fn faded(p: &Play, now: i64) -> f64 {
+    0.5f64.powf((now - p.started_at_ms).max(0) as f64 / DAY_MS / HALF_LIFE_DAYS)
+}
+
+/// Early skips per song and per artist, each halving in weight every 30 days (skip-decay.json).
+pub fn faded_skips(plays: &[Play], now: i64) -> (HashMap<String, f64>, HashMap<String, f64>) {
+    let (mut songs, mut artists): (HashMap<String, f64>, HashMap<String, f64>) = Default::default();
+    for p in plays.iter().filter(|p| is_skip(p)) {
+        *songs.entry(p.track_id.clone()).or_default() += faded(p, now);
+        *artists.entry(p.artist_key.clone()).or_default() += faded(p, now);
+    }
+    (songs, artists)
+}
+
+/// What the last hour was about: songs whose latest play was not left early, own picks before suggestions, newest first
+/// (session.json).
+pub fn session_of(plays: &[Play], now: i64) -> Vec<String> {
+    let mut recent: Vec<&Play> = plays.iter().filter(|p| (0..=HOUR_MS as i64).contains(&(now - p.started_at_ms))).collect();
+    recent.sort_by_key(|p| std::cmp::Reverse(p.started_at_ms));
+    let mut seen = HashSet::new();
+    recent.retain(|p| seen.insert(&p.track_id) && play_weight(&p.origin, p.listened_ms, p.duration_ms, p.restarted, 0., HALF_LIFE_DAYS) > 0.);
+    recent.sort_by_key(|p| !is_own(&p.origin)); // stable: newest first within each
+    recent.into_iter().map(|p| p.track_id.clone()).collect()
+}
+
+/// How strongly each song goes with `of`, 0 to 1 (together.json): heard right after it, within half an hour, counts 1.0,
+/// halving every 30 days; kept in the same playlist (200 songs at most) counts 0.5. Strength is sum / (sum + 2).
+pub fn together(of: &str, plays: &[Play], playlists: &[Vec<String>], now: i64) -> HashMap<String, f64> {
+    let mut sum: HashMap<String, f64> = HashMap::new();
+    let mut heard: Vec<&Play> = plays.iter().filter(|p| p.origin != "LISTEN_ALONG" && is_heard(p)).collect();
+    heard.sort_by_key(|p| p.started_at_ms);
+    for pair in heard.windows(2) {
+        if pair[0].track_id == of && pair[1].track_id != of && pair[1].started_at_ms - pair[0].started_at_ms <= TOGETHER_MS {
+            *sum.entry(pair[1].track_id.clone()).or_default() += faded(pair[1], now);
+        }
+    }
+    for list in playlists.iter().filter(|l| l.len() <= 200 && l.iter().any(|id| id == of)) {
+        for id in list.iter().filter(|id| *id != of).collect::<HashSet<_>>() {
+            *sum.entry(id.clone()).or_default() += 0.5;
+        }
+    }
+    sum.into_iter().map(|(id, s)| (id, s / (s + 2.))).collect()
+}
+
+/// Songs kept in playlists as taste (kept.json): 0.5 each, once, and at most 3.0 for one artist, so a big import cannot
+/// drown real listening. Kept are (song id, artist key).
+pub fn weigh_kept(songs: &mut HashMap<String, f64>, artists: &mut HashMap<String, f64>, kept: &[(String, String)]) {
+    let mut seen = HashSet::new();
+    let mut given: HashMap<&str, f64> = HashMap::new();
+    for (id, artist) in kept.iter().filter(|(id, _)| seen.insert(id)) {
+        let sum = given.entry(artist).or_default();
+        if *sum < 3. {
+            *sum += 0.5;
+            *songs.entry(id.clone()).or_default() += 0.5;
+            *artists.entry(artist.clone()).or_default() += 0.5;
+        }
+    }
 }
 
 /// Song weights and artist affinity from plays and likes (spec v2): each play's `play_weight` at its age, plus 2.0 for a like,
 /// summed per song and per artist. Likes are (song id, artist key).
-pub fn weigh(plays: &[Play], likes: &[(String, String)], now: i64) -> (HashMap<String, f64>, HashMap<String, f64>) {
+pub fn weigh(plays: &[Play], likes: &[(String, String)], now: i64, half_life_days: f64) -> (HashMap<String, f64>, HashMap<String, f64>) {
     let (mut songs, mut artists): (HashMap<String, f64>, HashMap<String, f64>) = Default::default();
     for p in plays {
-        let w = play_weight(&p.origin, p.listened_ms, p.duration_ms, p.restarted, (now - p.started_at_ms).max(0) as f64 / DAY_MS);
+        let w = play_weight(&p.origin, p.listened_ms, p.duration_ms, p.restarted, (now - p.started_at_ms).max(0) as f64 / DAY_MS, half_life_days);
         *songs.entry(p.track_id.clone()).or_default() += w;
         *artists.entry(p.artist_key.clone()).or_default() += w;
     }
@@ -225,8 +309,9 @@ pub fn nope_affinity(affinity: &mut HashMap<String, f64>, nopes: &[(String, Stri
     }
 }
 
-pub fn skip_rate(skips: u32, plays: u32) -> f64 {
-    (skips as f64 / (plays as f64 + 3.)).clamp(0., 1.)
+/// Skips as a rate, not a count; the +3 is a prior so one data point proves little.
+pub fn skip_rate(skips: f64, plays: u32) -> f64 {
+    (skips / (plays as f64 + 3.)).clamp(0., 1.)
 }
 
 pub fn rank_credit(index: usize) -> f64 {
@@ -236,13 +321,13 @@ pub fn rank_credit(index: usize) -> f64 {
 pub fn taste_seeds(stats: &[SongStats], now: i64, limit: usize, tau_days: f64) -> Vec<Seed> {
     let mut seeds: Vec<Seed> = stats
         .iter()
-        .filter(|s| s.liked || skip_rate(s.skips, s.plays) < 0.5)
+        .filter(|s| s.liked || skip_rate(s.skips as f64, s.plays) < 0.5)
         .map(|s| {
             let age_days = s.last_played_at.map_or(90., |at| ((now - at) as f64 / DAY_MS).max(0.));
             let fresh = (-age_days / tau_days).exp().max(0.25);
             let completed = s.plays.saturating_sub(s.skips) as f64;
             let love = if s.liked { 3. } else { 0. } + 1.5 * (1. + completed).ln();
-            let trust = 1. - (1.5 * skip_rate(s.skips, s.plays)).min(0.9);
+            let trust = 1. - (1.5 * skip_rate(s.skips as f64, s.plays)).min(0.9);
             Seed { song: s.song.clone(), weight: love * fresh * trust }
         })
         .filter(|s| s.weight > 0.)
@@ -277,6 +362,8 @@ pub struct Blend<'a> {
     pub day: Option<i64>,
     /// A mix: every 7th slot from the 4th goes to an artist this listener has never played (spec v2).
     pub explore: bool,
+    /// How strongly songs go with the one playing (`together`): up to +0.25, and the strongest join the candidates.
+    pub together: Option<&'a HashMap<String, f64>>,
 }
 
 /// Several radios mixed into one list, ranked for this listener. The weight of each radio says how much it decides.
@@ -294,20 +381,31 @@ pub fn blend_radios(radios: &[(f64, Vec<Song>)], taste: &Taste, o: Blend) -> Vec
             *m += weight * rank_credit(i);
         }
     }
+    if let Some(together) = o.together {
+        let mut partners: Vec<(&String, &f64)> = together.iter().filter(|(id, _)| seedable(id) && taste.known.contains_key(*id)).collect();
+        partners.sort_by(|a, b| b.1.total_cmp(a.1).then_with(|| a.0.cmp(b.0)));
+        for (id, _) in partners.into_iter().take(PARTNERS) {
+            let song = &taste.known[id];
+            mass.entry(&song.id).or_insert_with(|| {
+                order.push(song);
+                0.
+            });
+        }
+    }
     let mut scored: Vec<(&Song, f64)> = Vec::new();
     for s in order {
         if o.exclude.is_some_and(|x| x.contains(&s.id)) || taste.nope.contains(&s.id) {
             continue;
         }
         let liked = taste.liked.contains(&s.id);
-        let skips = taste.skips.get(&s.id).copied().unwrap_or(0);
+        let skips = taste.skips.get(&s.id).copied().unwrap_or(0.);
         let rate = skip_rate(skips, taste.plays.get(&s.id).copied().unwrap_or(0));
-        if !liked && skips >= 2 && rate >= 0.4 {
+        if !liked && skips >= 2. && rate >= 0.4 {
             continue;
         }
         let artist = s.artist_key();
         let love = taste.artist_affinity.get(&artist).copied().unwrap_or(0.);
-        let mut score = mass[&*s.id] / total + if liked { 0.3 } else { 0. } + 0.15 * (love / 3.).min(1.);
+        let mut score = mass[&*s.id] / total + if liked { 0.3 } else { 0. } + 0.15 * (love / 3.).min(1.) + 0.25 * o.together.and_then(|t| t.get(&s.id)).copied().unwrap_or(0.);
         score -= match taste.last_played_at.get(&s.id) {
             Some(&last) => 0.8 * (-((now - last).max(0) as f64 / HOUR_MS) / tau).exp(),
             None if taste.recent.contains(&s.id) => 0.8,
@@ -316,9 +414,9 @@ pub fn blend_radios(radios: &[(f64, Vec<Song>)], taste: &Taste, o: Blend) -> Vec
         score -= 1.2 * rate;
         // shown by a mix this week: held back so mixes change from day to day
         score -= served_penalty(o.served.and_then(|m| m.get(&s.id)).map(|shown| today - shown));
-        let artist_skips = taste.artist_skips.get(&artist).copied().unwrap_or(0);
+        let artist_skips = taste.artist_skips.get(&artist).copied().unwrap_or(0.);
         // an artist skipped often, for how much they are played, is held back
-        if !liked && artist_skips >= 3 && artist_skips as f64 / (artist_skips as f64 + love.max(0.) + 3.) > 0.3 {
+        if !liked && artist_skips >= 3. && artist_skips / (artist_skips + love.max(0.) + 3.) > 0.3 {
             score -= 0.4;
         }
         scored.push((s, score));
@@ -343,7 +441,7 @@ pub fn stats_from(library: &Library, now: i64) -> Vec<SongStats> {
         let e = by_song.entry(p.track_id.clone()).or_default();
         e.0 += 1;
         e.1 = e.1.max(p.started_at_ms);
-        if (SKIP_MIN_MS..SKIP_WINDOW_MS).contains(&p.listened_ms) && p.duration_ms > SKIP_WINDOW_MS + 5_000 {
+        if is_skip(p) {
             e.2 += 1;
         }
     }
@@ -364,23 +462,25 @@ pub fn taste_from(library: &Library, tau_days: f64, seeds: usize) -> Taste {
     taste_at(library, now_ms(), tau_days, seeds)
 }
 
-/// Taste as it was at `now`: only the plays and likes from before then.
-pub fn taste_at(library: &Library, now: i64, _tau_days: f64, seeds: usize) -> Taste {
+/// Taste as it was at `now`: only the plays and likes from before then. Plays halve every `tau_days`, 30 at most: endless play
+/// asks for a week.
+pub fn taste_at(library: &Library, now: i64, tau_days: f64, seeds: usize) -> Taste {
     let stats = stats_from(library, now);
     let mut t = Taste::default();
     let plays: Vec<Play> = library.plays_since(now - 180 * DAY_MS as i64).unwrap_or_default().into_iter().filter(|p| p.started_at_ms < now).collect();
     let likes: Vec<(String, String)> = stats.iter().filter(|s| s.liked).map(|s| (s.song.id.clone(), s.song.artist_key())).collect();
-    (t.song_weight, t.artist_affinity) = weigh(&plays, &likes, now);
+    (t.song_weight, t.artist_affinity) = weigh(&plays, &likes, now, tau_days.min(HALF_LIFE_DAYS));
+    // ponytail: a playlist does not say when a song joined it, so a replay of a past day sees today's playlists
+    let entries: Vec<_> = library.playlist_entries().unwrap_or_default().into_iter().filter(|e| !local_songs::is_not_youtube(&e.song.id)).collect();
+    let kept: Vec<(String, String)> = entries.iter().map(|e| (e.song.id.clone(), e.song.artist_key())).collect();
+    weigh_kept(&mut t.song_weight, &mut t.artist_affinity, &kept);
+    (t.skips, t.artist_skips) = faded_skips(&plays, now);
     let nopes: Vec<(String, String)> = library.nopes().into_iter().filter(|n| n.1 < now).map(|(id, _, a)| (id, a)).collect();
     nope_affinity(&mut t.artist_affinity, &nopes);
     t.nope = nopes.into_iter().map(|n| n.0).collect();
     for s in &stats {
         if s.liked {
             t.liked.insert(s.song.id.clone());
-        }
-        if s.skips > 0 {
-            *t.artist_skips.entry(s.song.artist_key()).or_default() += s.skips;
-            t.skips.insert(s.song.id.clone(), s.skips);
         }
         if s.plays > 0 {
             t.plays.insert(s.song.id.clone(), s.plays);
@@ -391,9 +491,16 @@ pub fn taste_at(library: &Library, now: i64, _tau_days: f64, seeds: usize) -> Ta
     }
     t.recent = library.plays_since(0).unwrap_or_default().into_iter().filter(|p| p.started_at_ms < now).take(RECENT_WINDOW).map(|p| p.track_id).collect();
     t.known = stats.into_iter().map(|s| (s.song.id.clone(), s.song)).collect();
-    t.seeds = seeds_by_weight(&t.song_weight, &t.known, seeds);
-    let mut in_session = HashSet::new();
-    t.session = plays.iter().filter(|p| now - p.started_at_ms <= HOUR_MS as i64).filter(|p| in_session.insert(p.track_id.clone())).filter_map(|p| t.known.get(&p.track_id).cloned()).collect();
+    let mut lists: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    for e in entries {
+        lists.entry(e.playlist_id).or_default().push(e.song.id.clone());
+        t.known.entry(e.song.id.clone()).or_insert(e.song);
+    }
+    t.playlists = lists.into_values().collect();
+    let wished: HashMap<String, f64> = t.song_weight.iter().filter(|(id, _)| !t.nope.contains(*id)).map(|(id, w)| (id.clone(), *w)).collect();
+    t.seeds = seeds_by_weight(&wished, &t.known, seeds);
+    t.session = session_of(&plays, now).iter().filter_map(|id| t.known.get(id).cloned()).collect();
+    t.log = plays;
     t
 }
 
@@ -489,20 +596,20 @@ mod tests {
 
     #[test]
     fn heard_lately_goes_back_and_skipped_twice_is_dropped() {
-        let t = Taste { recent: ["1".into()].into(), skips: [("2".into(), 2)].into(), ..Default::default() };
+        let t = Taste { recent: ["1".into()].into(), skips: [("2".into(), 2.)].into(), ..Default::default() };
         assert_eq!(blend(&[(3., songs("1 2 3"))], &t), ["3", "1"]);
     }
 
     #[test]
     fn skip_rate_has_a_prior_and_stays_between_0_and_1() {
         let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
-        assert!(close(skip_rate(0, 0), 0.) && close(skip_rate(1, 1), 0.25) && close(skip_rate(2, 2), 0.4));
-        assert!(close(skip_rate(2, 20), 2. / 23.) && close(skip_rate(9, 0), 1.));
+        assert!(close(skip_rate(0., 0), 0.) && close(skip_rate(1., 1), 0.25) && close(skip_rate(2., 2), 0.4));
+        assert!(close(skip_rate(2., 20), 2. / 23.) && close(skip_rate(9., 0), 1.));
     }
 
     #[test]
     fn skips_drop_a_song_unless_it_is_liked_or_mostly_finished() {
-        let t = |liked: bool, plays: u32| Taste { liked: if liked { ["a".into()].into() } else { HashSet::new() }, skips: [("a".into(), 2)].into(), plays: [("a".into(), plays)].into(), ..Default::default() };
+        let t = |liked: bool, plays: u32| Taste { liked: if liked { ["a".into()].into() } else { HashSet::new() }, skips: [("a".into(), 2.)].into(), plays: [("a".into(), plays)].into(), ..Default::default() };
         let radio = || vec![(3., songs("a b c"))];
         assert!(!blend(&radio(), &t(false, 2)).contains(&"a".into()));
         assert!(blend(&radio(), &t(false, 20)).contains(&"a".into()));

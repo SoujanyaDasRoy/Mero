@@ -40,6 +40,8 @@ fun mediaItemFor(song: Song): MediaItem =
                         song.sourceUri?.let { putString(EXTRA_SOURCE, it) }
                         // Who queued it: the listening log needs to tell a pick from a suggestion.
                         putString(EXTRA_ORIGIN, song.origin.name)
+                        song.why?.let { putString(EXTRA_WHY, it) }
+                        putInt(EXTRA_SECONDS, song.durationSec)
                     },
                 )
                 .build(),
@@ -54,23 +56,27 @@ fun songFrom(item: MediaItem): Song {
         title = meta.title?.toString() ?: item.mediaId,
         artist = meta.artist?.toString().orEmpty(),
         album = meta.albumTitle?.toString().orEmpty(),
+        durationSec = meta.extras?.getInt(EXTRA_SECONDS) ?: 0,
         thumbnailUrl = meta.artworkUri?.toString(),
         sourceUri = meta.extras?.getString(EXTRA_SOURCE),
         origin = originOf(item),
+        why = meta.extras?.getString(EXTRA_WHY),
     )
 }
 
 /**
  * A queued item as the UI shows it: the library's copy when there is one (it has the details), but always with the item's
- * own origin, which the library does not know. "Not interested" is offered only on songs Mero queued.
+ * own origin and reason, which the library does not know. "Not interested" is offered only on songs Mero queued.
  */
-fun queuedSong(item: MediaItem, known: Map<String, Song>): Song = (known[item.mediaId] ?: songFrom(item)).copy(origin = originOf(item))
+fun queuedSong(item: MediaItem, known: Map<String, Song>): Song = (known[item.mediaId] ?: songFrom(item)).copy(origin = originOf(item), why = item.mediaMetadata.extras?.getString(EXTRA_WHY))
 
 /** Who queued this item; a song queued by something that predates origins was picked. */
 fun originOf(item: MediaItem): Origin = Origin.from(item.mediaMetadata.extras?.getString(EXTRA_ORIGIN))
 
 private const val EXTRA_SOURCE = "mero.sourceUri"
 private const val EXTRA_ORIGIN = "mero.origin"
+private const val EXTRA_WHY = "mero.why"
+private const val EXTRA_SECONDS = "mero.seconds"
 
 fun videoIdFrom(uri: Uri): String {
     require(uri.scheme == SCHEME) { "Not a mero uri: $uri" }

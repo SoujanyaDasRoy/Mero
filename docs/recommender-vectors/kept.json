@@ -1,0 +1,6 @@
+{
+  "name": "kept",
+  "cases": [
+    {"note": "each song kept in a playlist adds 0.5, at most 3.0 for one artist, on top of what is there", "in": {"song_weight": {"a": 1.0}, "artist_affinity": {"x": 2.0}, "kept": [{"id": "a", "artist_key": "x"}, {"id": "a", "artist_key": "x"}, {"id": "s0", "artist_key": "y"}, {"id": "s1", "artist_key": "y"}, {"id": "s2", "artist_key": "y"}, {"id": "s3", "artist_key": "y"}, {"id": "s4", "artist_key": "y"}, {"id": "s5", "artist_key": "y"}, {"id": "s6", "artist_key": "y"}, {"id": "s7", "artist_key": "y"}]}, "out": {"song_weight": {"a": 1.5, "s0": 0.5, "s1": 0.5, "s2": 0.5, "s3": 0.5, "s4": 0.5, "s5": 0.5}, "artist_affinity": {"x": 2.5, "y": 3.0}}}
+  ]
+}

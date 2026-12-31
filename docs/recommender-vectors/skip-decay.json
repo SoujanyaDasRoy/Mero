@@ -1,0 +1,7 @@
+{
+  "name": "skip-decay",
+  "cases": [
+    {"note": "a skip today counts 1, a month old one half, a year old one nearly nothing", "in": {"now": 34560000000, "plays": [{"track_id": "a", "artist_key": "x", "started_at_ms": 34560000000, "listened_ms": 10000, "duration_ms": 210000, "origin": "USER_CHOSE", "restarted": false}, {"track_id": "a", "artist_key": "x", "started_at_ms": 31968000000, "listened_ms": 10000, "duration_ms": 210000, "origin": "USER_CHOSE", "restarted": false}, {"track_id": "b", "artist_key": "x", "started_at_ms": 3456000000, "listened_ms": 10000, "duration_ms": 210000, "origin": "USER_CHOSE", "restarted": false}]}, "out": {"songs": {"a": 1.5, "b": 0.000244140625}, "artists": {"x": 1.500244140625}}},
+    {"note": "no skip: heard on, under a second (still loading), a song barely longer than the line, a friend's song", "in": {"now": 8640000000, "plays": [{"track_id": "a", "artist_key": "x", "started_at_ms": 8640000000, "listened_ms": 30000, "duration_ms": 210000, "origin": "USER_CHOSE", "restarted": false}, {"track_id": "b", "artist_key": "x", "started_at_ms": 8640000000, "listened_ms": 900, "duration_ms": 210000, "origin": "USER_CHOSE", "restarted": false}, {"track_id": "c", "artist_key": "x", "started_at_ms": 8640000000, "listened_ms": 10000, "duration_ms": 35000, "origin": "USER_CHOSE", "restarted": false}, {"track_id": "d", "artist_key": "x", "started_at_ms": 8640000000, "listened_ms": 10000, "duration_ms": 210000, "origin": "LISTEN_ALONG", "restarted": false}]}, "out": {"songs": {}, "artists": {}}}
+  ]
+}

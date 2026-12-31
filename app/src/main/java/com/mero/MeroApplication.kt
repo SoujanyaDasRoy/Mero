@@ -81,7 +81,7 @@ class AppContainer(private val context: Context) {
     fun closeDatabase() = database.close()
 
     val searchRepository: SearchRepository by lazy { SearchRepository(InnerTubeSearchApi) }
-    val homeRepository: HomeRepository by lazy { HomeRepository() }
+    val homeRepository: HomeRepository by lazy { HomeRepository(settings) }
     val settings: SettingsStore by lazy { SettingsStore(context.applicationContext) }
     val beatHaptics: BeatHaptics by lazy { BeatHaptics(context.applicationContext) }
     val outputRoute: OutputRouteWatcher by lazy {
@@ -108,7 +108,17 @@ class AppContainer(private val context: Context) {
 
     val sleepTimer: SleepTimer by lazy { SleepTimer() }
     val libraryRepository: LibraryRepository by lazy {
-        LibraryRepository(database.dao(), settings::recommenderV2) { com.mero.data.Nopes.all(settings) }.also { it.onGroupEdit = ::requestGroupSync }
+        LibraryRepository(database.dao(), settings::recommenderV2) {
+            com.mero.data.Wishes(com.mero.data.Nopes.all(settings), com.mero.data.NotNow.all(settings).keys, com.mero.data.QuietPlaylists.all(settings), tasteSharing.friends)
+        }.also { it.onGroupEdit = ::requestGroupSync }
+    }
+
+    /** A song was hidden or endless play switched on: what is still to come is planned again (QueueKeeper). */
+    val queueNews = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** "Help suggest songs to friends". */
+    val tasteSharing: com.mero.data.friends.TasteSharing by lazy {
+        com.mero.data.friends.TasteSharing(settings, com.mero.data.friends.FriendsApi(), { meroIdStore.account()?.token }, { libraryRepository }, searchRepository::resolveIds)
     }
 
     /** Work that outlives a screen: group syncs started by an edit or by Mero coming to the front. */

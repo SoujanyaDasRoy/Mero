@@ -44,7 +44,7 @@ pub fn replay(library: &Library, candidates: &CandidatePool, days: u32, rank: Ra
         let today: Vec<_> = plays.iter().filter(|p| (start..start + DAY_MS).contains(&p.started_at_ms)).collect();
         for p in today.iter().filter(|p| matches!(&*p.origin, "AUTO_QUEUE" | "MIX")) {
             auto += 1;
-            auto_skips += (play_weight(&p.origin, p.listened_ms, p.duration_ms, false, 0.) < 0.) as u32;
+            auto_skips += (play_weight(&p.origin, p.listened_ms, p.duration_ms, false, 0., 30.) < 0.) as u32;
         }
         let picked: HashSet<&str> = today
             .iter()

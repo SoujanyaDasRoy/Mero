@@ -103,6 +103,7 @@ class LibraryState(
         com.mero.data.Nopes.all(settings).forEach { (id, n) ->
             add(SyncItem("nope", id, JSONObject().put("at", n.first).put("a", n.second).toString()))
         }
+        com.mero.data.NotNow.all(settings, nowMs).forEach { (id, until) -> add(SyncItem("later", id, JSONObject().put("until", until).toString())) }
         SYNCED_PREFS.forEach { k ->
             settings.raw(k)?.let { add(SyncItem("pref", k, prefJson(it).toString())) }
         }
@@ -186,6 +187,7 @@ class LibraryState(
             // the download screen's folder and progress handling); the PC fetches the phone's.
             "dl" -> Unit
             "pref" -> settings.putRaw(item.key, v?.let(::prefValue))
+            "later" -> com.mero.data.NotNow.set(settings, item.key, v?.optLong("until") ?: 0)
             "nope" -> if (v == null) com.mero.data.Nopes.clear(settings, item.key)
             else com.mero.data.Nopes.mark(settings, item.key, v.optString("a"), v.optLong("at").takeIf { it > 0 } ?: System.currentTimeMillis())
         }

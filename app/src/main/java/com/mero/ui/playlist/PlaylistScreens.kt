@@ -27,6 +27,8 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Notes
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.HeartBroken
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.GroupRemove
 import androidx.compose.material.icons.rounded.PersonAdd
@@ -308,6 +310,9 @@ fun PlaylistDetailScreen(
     onMakeGroup: (() -> Unit)? = null,
     onInvite: () -> Unit = {},
     onLeave: () -> Unit = {},
+    /** Kept out of what Mero learns this person likes; null where that makes no sense (smart playlists). */
+    quiet: Boolean = false,
+    onQuiet: ((Boolean) -> Unit)? = null,
     order: com.mero.data.SongOrder,
     orders: List<com.mero.data.SongOrder> = com.mero.data.SongOrder.added,
     /** The first track added, whichever is on top: the same cover the Library shows. */
@@ -450,6 +455,13 @@ fun PlaylistDetailScreen(
                             text = { Text("Use the first track's cover") },
                             leadingIcon = { Icon(Icons.Rounded.Refresh, null) },
                             onClick = { menuOpen = false; onClearCover() },
+                        )
+                    }
+                    if (onQuiet != null) {
+                        DropdownMenuItem(
+                            text = { Text(if (quiet) "Use for my taste again" else "Don't use for my taste") },
+                            leadingIcon = { Icon(if (quiet) Icons.Rounded.Favorite else Icons.Rounded.HeartBroken, null) },
+                            onClick = { menuOpen = false; onQuiet(!quiet) },
                         )
                     }
                     DropdownMenuItem(

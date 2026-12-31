@@ -116,6 +116,7 @@ import com.mero.data.titleCase
 import kotlinx.coroutines.sync.withPermit
 import com.mero.domain.RepeatMode
 import com.mero.domain.SearchItem
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import com.mero.domain.asClock
 import com.mero.domain.SearchResultType
@@ -330,6 +331,7 @@ fun MeroApp(
                         if (toggles[k] != v) settings.putToggle(k, v)
                     }
                     toggles = updated
+                    if (key == "infinite" && value) (appContext.applicationContext as com.mero.MeroApplication).container.queueNews.tryEmit(Unit)
                 },
             )
             }
@@ -627,6 +629,14 @@ private fun MeroContent(
     LaunchedEffect(menuSong) { if (menuSong == null) menuFrom = null }
     var importUrl by remember { mutableStateOf("") }
     var importState by remember { mutableStateOf<ImportState>(ImportState.Idle) }
+    /** The same, with a way back. */
+    fun sayWithUndo(message: String, undo: () -> Unit) {
+        scope.launch {
+            snackbars.currentSnackbarData?.dismiss()
+            if (snackbars.showSnackbar(message, "Undo", duration = SnackbarDuration.Long) == androidx.compose.material3.SnackbarResult.ActionPerformed) undo()
+        }
+    }
+
     fun toast(text: String) {
         android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
     }
@@ -813,8 +823,6 @@ private fun MeroContent(
         }
     }
 
-    var radioRequests by remember { mutableStateOf(emptySet<String>()) }
-
     /**
      * Opens one of the bottom bar's own destinations from somewhere else.
      *
@@ -847,44 +855,6 @@ private fun MeroContent(
         if (cameFromPlayer) {
             cameFromPlayer = false
             expanded = true
-        }
-    }
-
-    fun refillInfinitePlayback() {
-        val controller = connection.controller ?: return
-        if (toggles["infinite"] != true || controller.mediaItemCount == 0) return
-        // Listening along, the friend's player chooses what comes next: adding songs here would move on
-        // ahead of them and end it.
-        if (friendsOverview?.following?.accepted == true) return
-        // hasNextMediaItem, not an index comparison: with shuffle on, the last
-        // track of the shuffled order is usually somewhere in the middle of the
-        // timeline, so comparing indices meant the queue never looked finished
-        // and the refill never ran. Pressing next then did nothing at all, with
-        // no next track and no explanation.
-        if (controller.hasNextMediaItem()) return
-        val seed = controller.currentMediaItem?.mediaId ?: return
-        if (seed in radioRequests) return
-        radioRequests = radioRequests + seed
-        scope.launch {
-            // A week's memory: infinite playback follows what is being played now.
-            container.radioRepository.radioFor(seed, library.taste(tauDays = 7.0)).onSuccess { more ->
-                // Radio only excludes its own seed, so across refills it will
-                // hand back tracks already sitting in the timeline — including
-                // the one now playing, which then showed up under "next up" as
-                // well. Read the timeline live rather than from `queue`: the
-                // player may have advanced while the request was in flight.
-                val queued = buildSet {
-                    for (i in 0 until controller.mediaItemCount) {
-                        add(controller.getMediaItemAt(i).mediaId)
-                    }
-                }
-                val fresh = more.filterNot { it.id in queued }
-                if (fresh.isEmpty()) return@onSuccess
-                songsById = songsById + fresh.associateBy { it.id }
-                connection.addToQueue(fresh)
-                queue = queue + fresh
-                scope.launch { library.setQueue(queue) }
-            }
         }
     }
 
@@ -940,7 +910,6 @@ private fun MeroContent(
                 // changing the timeline, so onTimelineChanged never fired and
                 // Next Up kept listing the song now playing at the top.
                 queue = upcomingFrom(controller, songsById)
-                refillInfinitePlayback()
             }
 
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
@@ -950,7 +919,6 @@ private fun MeroContent(
                 // stored queue — the one a headset button resumes from —
                 // silently disagreed with what was actually playing.
                 scope.launch { library.setQueue(queue) }
-                refillInfinitePlayback()
             }
 
             override fun onRepeatModeChanged(repeatMode: Int) {
@@ -997,11 +965,11 @@ private fun MeroContent(
         if (homeSections.isEmpty()) {
             homeLoading = true
         }
-        val fresh = container.homeRepository.seeds.shuffled()
+        val fresh = container.homeRepository.shuffledSeeds()
         val batch = fresh.take(FIRST_BATCH)
         seedQueue = fresh.drop(FIRST_BATCH)
         scope.launch {
-            container.homeRepository.sectionsFor(batch).fold(
+            container.homeRepository.sectionsFor(batch, library.taste()).fold(
                 onSuccess = { sections ->
                     homeSections = sections
                     homeError = null
@@ -1011,6 +979,8 @@ private fun MeroContent(
             homeLoading = false
         }
     }
+
+    LaunchedEffect(Unit) { container.homeRepository.languages.drop(1).collect { loadHome() } }
 
     /**
      * The shelves built from this phone's own listening.
@@ -1079,7 +1049,7 @@ private fun MeroContent(
         val batch = seedQueue.take(NEXT_BATCH)
         seedQueue = seedQueue.drop(NEXT_BATCH)
         scope.launch {
-            container.homeRepository.sectionsFor(batch)
+            container.homeRepository.sectionsFor(batch, library.taste())
                 .onSuccess { homeSections = homeSections + it }
             homeLoadingMore = false
         }
@@ -1207,14 +1177,20 @@ private fun MeroContent(
         // A song tapped on its own was chosen, whatever list it was shown in.
         val picked = song.copy(origin = com.mero.domain.Origin.USER_CHOSE)
         if (askedFirst(song) { playWithSimilar(song, source) }) return
+        // A mix (source ends in "Mix") is a list of its own, and holds back what mixes showed this week.
+        if (source.endsWith(" Mix") && song.isYouTube) {
+            scope.launch {
+                val similar = container.radioRepository.radioFor(song.id, library.taste(), servedSongs()).getOrNull().orEmpty().map { it.copy(origin = com.mero.domain.Origin.MIX) }
+                rememberServed(similar)
+                playFrom(picked, listOf(picked) + similar, source)
+            }
+            return
+        }
         playFrom(picked, listOf(picked), source)
-        if (!song.isYouTube) return
-        radioRequests = radioRequests + song.id
+        // Endless play brings the rest (QueueKeeper). With it off, a song tapped on its own still gets one list of music like it.
+        if (!song.isYouTube || toggles["infinite"] == true) return
         scope.launch {
-            // A mix (source ends in "Mix") holds back what mixes showed this week; plain "play similar" does not.
-            val mix = source.endsWith(" Mix")
-            val similar = container.radioRepository.radioFor(song.id, library.taste(), if (mix) servedSongs() else emptyMap()).getOrNull().orEmpty()
-            if (mix) rememberServed(similar)
+            val similar = container.radioRepository.radioFor(song.id, library.taste()).getOrNull().orEmpty()
             val controller = connection.controller ?: return@launch
             // Only if that song is still the one playing: a second tap while
             // this was loading has started something else.
@@ -1291,6 +1267,17 @@ private fun MeroContent(
         }
         scope.launch { say(friends.want("add", com.mero.data.friends.Queued.of(song)) ?: "${song.title} added to ${host.name}'s queue") }
         return true
+    }
+
+    /** A song just hidden: out of what is still to come, and skipped if it is playing. */
+    fun takeOut(song: Song) {
+        connection.controller?.let { c ->
+            for (i in c.mediaItemCount - 1 downTo c.currentMediaItemIndex + 1) {
+                if (c.getMediaItemAt(i).mediaId == song.id) c.removeMediaItem(i)
+            }
+            if (current?.id == song.id) c.seekToNext()
+        }
+        container.queueNews.tryEmit(Unit)
     }
 
     // "Play next" with nothing loaded used to drop the song into the empty
@@ -1737,12 +1724,6 @@ private fun MeroContent(
     }
     LaunchedEffect(endedTick) { if (endedTick > 0) container.sleepTimer.trackEnded() }
 
-    // Infinite playback is refilled from the controller's actual timeline by
-    // the listener above, so it also works after Media3 advances tracks.
-    LaunchedEffect(toggles["infinite"], current?.id, queue.size) {
-        if (toggles["infinite"] == true) refillInfinitePlayback()
-    }
-
     // Stop playing to an empty room. Any touch resets the clock; the check runs
     // once a minute rather than on a timer per interaction.
     LaunchedEffect(toggles["autopause"]) {
@@ -1829,14 +1810,6 @@ private fun MeroContent(
                 val backdrop = com.mero.ui.components.rememberBackdrop()
                 val page = MaterialTheme.colorScheme.background
                 val offered = updateState.release()?.takeIf { it.versionName != putOff }
-                androidx.compose.animation.AnimatedVisibility(
-                    offered != null,
-                    Modifier.align(Alignment.TopCenter),
-                    enter = androidx.compose.animation.expandVertically(),
-                    exit = androidx.compose.animation.shrinkVertically(),
-                ) {
-                    com.mero.ui.components.UpdatePill(updateState, onOpen = { updateSheet = true }, onDownload = ::downloadUpdate, onInstall = ::installUpdate)
-                }
                 NavHost(
                     navController = navController,
                     startDestination = Home,
@@ -2582,6 +2555,7 @@ private fun MeroContent(
                         }
                         val songs = remember(stored, order, playCounts) { stored.inOrder(order, SongOrder.OldestFirst, playCounts) }
                         val notSynced by container.groupSync.failed.collectAsStateWithLifecycle()
+                        var quiet by remember(orderKey) { mutableStateOf(route.playlistId in com.mero.data.QuietPlaylists.all(container.settings)) }
                         val groupCode = meta?.groupCode
                         // Opening a group playlist brings it up to date.
                         LaunchedEffect(groupCode) { if (groupCode != null) container.groupSync.sync(route.playlistId) }
@@ -2591,6 +2565,12 @@ private fun MeroContent(
                             description = meta?.description,
                             coverUri = meta?.coverUri,
                             songs = songs,
+                            quiet = quiet,
+                            onQuiet = {
+                                quiet = it
+                                com.mero.data.QuietPlaylists.set(container.settings, route.playlistId, it)
+                                say(if (it) "Songs here no longer shape your suggestions" else "Songs here shape your suggestions again")
+                            },
                             firstCover = stored.firstOrNull()?.thumbnailUrl,
                             order = order,
                             onOrder = {
@@ -2929,6 +2909,15 @@ private fun MeroContent(
                         )
                     }
                 }
+                // After the screens: in the Glass look they paint their colours up to the top edge, over anything before them.
+                androidx.compose.animation.AnimatedVisibility(
+                    offered != null,
+                    Modifier.align(Alignment.TopCenter),
+                    enter = androidx.compose.animation.expandVertically(),
+                    exit = androidx.compose.animation.shrinkVertically(),
+                ) {
+                    com.mero.ui.components.UpdatePill(updateState, onOpen = { updateSheet = true }, onDownload = ::downloadUpdate, onInstall = ::installUpdate)
+                }
 
             // Floats over the content: nothing is painted behind the bar except a fade from the
             // content into the page colour (BottomScrim), the way Bhagavatam does it.
@@ -2996,10 +2985,6 @@ private fun MeroContent(
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                     )
             }
-            SnackbarHost(
-                snackbars,
-                Modifier.align(Alignment.BottomCenter).padding(bottom = overlayHeight),
-            ) { message -> com.mero.ui.friends.FriendNote(null, message.visuals.message, null, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
             }
         }
 
@@ -3220,7 +3205,7 @@ private fun MeroContent(
                 host, if (leftHost != null) 0 else endedWith?.songs ?: 0, left = leftHost != null, canGoBack = ownKept,
                 onKeep = {
                     connection.controller?.play()
-                    current?.let { now -> scope.launch { container.radioRepository.radioFor(now.id, library.taste()).getOrNull()?.let { if (current?.id == now.id) connection.addToQueue(it) } } }
+                    if (toggles["infinite"] != true) current?.let { now -> scope.launch { container.radioRepository.radioFor(now.id, library.taste()).getOrNull()?.let { if (current?.id == now.id) connection.addToQueue(it) } } }
                     done()
                 },
                 onBack = {
@@ -3229,6 +3214,12 @@ private fun MeroContent(
                 },
             ) { done() }
         }
+
+        // Over the player too: "Not now" is mostly said from its menu, and this is where the way back is.
+        SnackbarHost(
+            snackbars,
+            Modifier.align(Alignment.BottomCenter).padding(bottom = if (expanded || overlay != null) 28.dp else overlayHeight),
+        ) { message -> com.mero.ui.friends.FriendNote(null, message.visuals.message, message.visuals.actionLabel?.let { { message.performAction() } }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
 
         menuSong?.let { song ->
             SongMenuSheet(
@@ -3317,16 +3308,21 @@ private fun MeroContent(
                 },
                 onClose = { menuSong = null },
                 shown = menuShown,
+                onNotNow = if (song.origin == com.mero.domain.Origin.AUTO_QUEUE || song.origin == com.mero.domain.Origin.MIX) {
+                    {
+                        val until = System.currentTimeMillis() + com.mero.data.NotNow.DAYS * 86_400_000L
+                        com.mero.data.NotNow.set(container.settings, song.id, until)
+                        takeOut(song)
+                        val day = java.text.SimpleDateFormat("d MMMM", java.util.Locale.getDefault()).format(java.util.Date(until))
+                        sayWithUndo(song.title.substringBefore(" (") + " is hidden from suggestions until " + day) { com.mero.data.NotNow.set(container.settings, song.id, 0) }
+                    }
+                } else {
+                    null
+                },
                 onNotInterested = if (song.origin == com.mero.domain.Origin.AUTO_QUEUE || song.origin == com.mero.domain.Origin.MIX) {
                     {
                         com.mero.data.Nopes.mark(container.settings, song.id, com.mero.data.primaryArtist(song), System.currentTimeMillis())
-                        // Out of what is still to come, and skipped if it is playing.
-                        connection.controller?.let { c ->
-                            for (i in c.mediaItemCount - 1 downTo c.currentMediaItemIndex + 1) {
-                                if (c.getMediaItemAt(i).mediaId == song.id) c.removeMediaItem(i)
-                            }
-                        }
-                        if (current?.id == song.id) connection.controller?.seekToNext()
+                        takeOut(song)
                         say("Mero won't suggest this again")
                     }
                 } else {

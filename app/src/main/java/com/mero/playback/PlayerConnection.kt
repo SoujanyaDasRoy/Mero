@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.mero.domain.Origin
 import com.mero.domain.Song
 import kotlinx.coroutines.guava.await
 
@@ -54,10 +55,14 @@ class PlayerConnection {
         c.play()
     }
 
-    /** Appends without disturbing what is playing. */
+    /** Adds without disturbing what is playing: the person's own songs before Mero's suggestions, suggestions at the end. */
     fun addToQueue(songs: List<Song>) {
         val c = controller ?: return
-        c.addMediaItems(songs.map(::mediaItemFor))
+        val items = songs.map(::mediaItemFor)
+        // With shuffle on the order is dealt anyway, so the end will do.
+        if (songs.any { it.origin != Origin.USER_CHOSE } || c.shuffleModeEnabled) return c.addMediaItems(items)
+        val base = (c.currentMediaItemIndex + 1).coerceAtMost(c.mediaItemCount)
+        c.addMediaItems(base + ownSpot((base until c.mediaItemCount).map { originOf(c.getMediaItemAt(it)) }), items)
     }
 
     /** Inserts immediately after the current track. */

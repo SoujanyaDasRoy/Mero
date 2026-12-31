@@ -41,7 +41,7 @@ class TasteTest {
     @Test
     fun `a song you keep skipping is left out`() {
         val radio = listOf(song("1"), song("2"))
-        val ranked = rankForTaste(radio, Taste(skips = mapOf("1" to 2)))
+        val ranked = rankForTaste(radio, Taste(skips = mapOf("1" to 2.0)))
         assertFalse(ranked.any { it.id == "1" })
     }
 
@@ -49,13 +49,13 @@ class TasteTest {
     @Test
     fun `a liked song is never dropped for skips`() {
         val radio = listOf(song("1"), song("2"))
-        assertTrue(rankForTaste(radio, Taste(likedIds = setOf("1"), skips = mapOf("1" to 5))).any { it.id == "1" })
+        assertTrue(rankForTaste(radio, Taste(likedIds = setOf("1"), skips = mapOf("1" to 5.0))).any { it.id == "1" })
     }
 
     @Test
     fun `an artist you skip a lot sinks`() {
         val radio = listOf(song("1", "Noisy"), song("2", "Calm"))
-        val taste = Taste(artistSkips = mapOf("noisy" to 4))
+        val taste = Taste(artistSkips = mapOf("noisy" to 4.0))
         assertEquals("2", rankForTaste(radio, taste).first().id)
     }
 
@@ -64,6 +64,14 @@ class TasteTest {
         val radio = listOf(song("1", "Same"), song("2", "Same"), song("3", "Same"), song("4", "Other"))
         val order = rankForTaste(radio, Taste.None).map { it.id }
         assertEquals(listOf("1", "2", "4", "3"), order)
+    }
+
+    @Test
+    fun `a song turned down starts no shelf or mix`() {
+        val log = listOf("a", "b").map { PlayRow(it, "x$it", 1_000, 200_000, 200_000, "USER_CHOSE", false) }
+        val known = listOf(song("a"), song("b")).associateBy { it.id }
+        val taste = tasteOf(log, emptyList(), known, emptyList(), listOf("a" to "xa"), 2_000)
+        assertEquals(listOf("b"), taste.seeds.map { it.song.id })
     }
 
     @Test

@@ -76,7 +76,7 @@ private val GENERIC_CREDITS = setOf(
     "various artists", "various", "unknown", "unknown artist", "topic", "dj",
 )
 
-class HomeRepository {
+class HomeRepository(private val settings: SettingsStore) {
 
     /**
      * Discovery seeds. YouTube Music's anonymous home feed is almost entirely
@@ -88,12 +88,53 @@ class HomeRepository {
      * from YouTube. The pool is deliberately large so the feed differs between
      * refreshes rather than cycling the same four shelves.
      */
-    private companion object {
+    companion object {
         /** Below this a shelf is a gap with two things in it. */
-        const val MIN_SHELF = 4
+        private const val MIN_SHELF = 4
+        private const val LANGUAGES_KEY = "home_languages"
+
+        /** The shelves that are in one language; every other shelf suits any. */
+        val LANGUAGES: Map<String, List<String>> = linkedMapOf(
+            "Hindi" to listOf("bollywood hits", "90s bollywood", "arijit singh", "romantic hits", "sufi songs", "ghazals", "old is gold", "monsoon songs"),
+            "English" to listOf("top hits", "pop anthems", "indie rock", "classic rock", "2000s pop", "80s classics", "soft rock", "rap classics", "r&b", "indie pop", "metal classics", "blues", "hip hop", "trap"),
+            "Punjabi" to listOf("punjabi hits"),
+            "Bengali" to listOf("bengali hits", "bengali classics"),
+            "Odia" to listOf("odia hits", "sambalpuri songs"),
+            "Tamil" to listOf("tamil hits"),
+            "Telugu" to listOf("telugu hits"),
+            "Malayalam" to listOf("malayalam hits"),
+            "Kannada" to listOf("kannada hits"),
+            "Marathi" to listOf("marathi hits"),
+            "Korean" to listOf("k-pop"),
+            "Spanish" to listOf("reggaeton"),
+        )
+
+        /** [all] without the shelves in other languages, and with every shelf of the [languages] picked; as it is when none are. */
+        fun seedsIn(languages: Set<String>, all: List<String>): List<String> {
+            if (languages.isEmpty()) return all
+            val picked = LANGUAGES.filterKeys { it in languages }.values.flatten()
+            return picked + (all - LANGUAGES.values.flatten().toSet())
+        }
     }
 
-    val seeds: List<String> = listOf(
+    private val _languages = kotlinx.coroutines.flow.MutableStateFlow(settings.string(LANGUAGES_KEY, "").split(',').filter { it in LANGUAGES }.toSet())
+    /** "Languages you listen to"; none means all. */
+    val languages: kotlinx.coroutines.flow.StateFlow<Set<String>> = _languages
+
+    fun setLanguages(names: Set<String>) {
+        settings.putString(LANGUAGES_KEY, names.joinToString(","))
+        _languages.value = names
+    }
+
+    val seeds: List<String> get() = seedsIn(_languages.value, allSeeds)
+
+    /** Home's shelves in a new order every time; with languages picked, two of theirs come first. */
+    fun shuffledSeeds(): List<String> {
+        val own = LANGUAGES.filterKeys { it in _languages.value }.values.flatten().shuffled().take(2)
+        return own + (seeds - own.toSet()).shuffled()
+    }
+
+    private val allSeeds: List<String> = listOf(
         "top hits", "bollywood hits", "lo-fi beats", "indie rock", "hip hop",
         "punjabi hits", "classic rock", "electronic", "jazz", "r&b",
         "acoustic covers", "90s bollywood", "tamil hits", "pop anthems",
@@ -142,18 +183,18 @@ class HomeRepository {
             val seeds = dailyPick(taste.seeds, day, slot = 40, n = 3) { it.weight }
             val pool = seeds.map { s -> async { radio.similar(s.song.id) } }.awaitAll().flatten().shuffled(kotlin.random.Random(day))
             val played = taste.plays.keys + recentlyPlayed.map { it.id }
-            discoverFilter(pool, played, taste.artistAffinity.keys, limit = 15)
+            discoverFilter(wanted(pool, taste), played, taste.artistAffinity.keys, limit = 15)
                 .map { it.copy(origin = com.mero.domain.Origin.MIX) }
                 .takeIf { it.size >= MIN_SHELF }
                 ?.let { HomeSection("Discover for you", it, "New to you, close to what you play") }
         }
-        val rediscovered = rediscover(stats, System.currentTimeMillis(), day)
+        val rediscovered = rediscover(stats.filter { it.song.id !in taste.nope }, System.currentTimeMillis(), day)
             .takeIf { it.size >= MIN_SHELF }
             ?.let { HomeSection("Rediscover", it, "Songs you loved and haven't heard in a while") }
 
         val moreLikeThis = seed?.let { song ->
             async {
-                radio.radioFor(song.id).getOrNull()
+                radio.radioFor(song.id, taste).getOrNull()
                     ?.filter { it.id != song.id }
                     ?.map { it.copy(origin = com.mero.domain.Origin.MIX) }
                     ?.take(15)
@@ -175,6 +216,7 @@ class HomeRepository {
                     ?.filterIsInstance<SongItem>()
                     ?.filter { it.id.isNotBlank() }
                     ?.map { it.toDomain() }
+                    ?.let { wanted(it, taste) }
                     ?.take(15)
                     ?.takeIf { it.size >= MIN_SHELF }
                     ?.let {
@@ -187,7 +229,7 @@ class HomeRepository {
             }
         }
 
-        val onRepeat = mostPlayed
+        val onRepeat = mostPlayed.filter { it.id !in taste.nope }
             .take(15)
             .takeIf { it.size >= MIN_SHELF }
             ?.let { HomeSection("On repeat", it, "What you keep coming back to") }
@@ -199,7 +241,7 @@ class HomeRepository {
     }
 
     /** Fetches one shelf per seed, in parallel. Seeds that return nothing are dropped. */
-    suspend fun sectionsFor(seedBatch: List<String>): Result<List<HomeSection>> = runCatchingCancellable {
+    suspend fun sectionsFor(seedBatch: List<String>, taste: Taste = Taste.None): Result<List<HomeSection>> = runCatchingCancellable {
         coroutineScope {
             seedBatch
                 .map { seed ->
@@ -210,6 +252,7 @@ class HomeRepository {
                             ?.filterIsInstance<SongItem>()
                             ?.filter { it.id.isNotBlank() }
                             ?.map { it.toDomain() }
+                            ?.let { wanted(it, taste) }
                             ?.shuffled()
                             ?.take(15)
                             .orEmpty()

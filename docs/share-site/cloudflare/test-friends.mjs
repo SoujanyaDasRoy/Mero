@@ -124,6 +124,24 @@ try {
   check((await req("GET", `/api/listen/${aId}`, undefined, b)).st === 404, "a can put b out");
   await req("PUT", "/api/friends/me", { open: false }, a);
 
+  // taste: "Help suggest songs to friends"
+  const taste = (who, body, method = body ? "PUT" : "GET") => req(method, "/api/friends/taste", body, who);
+  const [s1, s2, s3, s4] = ["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc", "ddddddddddd"];
+  check((await taste(undefined)).st === 401, "taste needs a session");
+  check((await taste(b, { songs: [[s1, 1], [s2, 0.5]], pairs: [[s1, s2, 0.5]] })).st === 204, "b shares");
+  r = await taste(a);
+  check(r.st === 200 && r.b.songs.length === 0 && r.b.pairs.length === 0, "a, who does not share, gets nothing");
+  check((await taste(a, { songs: "x" })).st === 400, "nonsense is refused");
+  await taste(a, { songs: [[s1, 1], ["short", 1], [s4, -1], [s4, "9"]], pairs: [] });
+  r = (await taste(a)).b;
+  check(JSON.stringify(r) === JSON.stringify({ songs: [[s1, 1], [s2, 0.5]], pairs: [[s1, s2, 1]] }), "a, sharing, gets b's, with no word of whose");
+  await taste(c, { songs: [[s3, 1]], pairs: [] });
+  r = (await taste(a)).b;
+  check(r.songs[0][0] === s1 && r.songs.some((s) => s[0] === s3 && s[1] < 0.5), "c, who plays nothing a does, counts less");
+  check(!(await taste(b)).b.songs.some((s) => s[0] === s3), "b, not c's friend, gets nothing of c's");
+  check((await taste(b, undefined, "DELETE")).st === 204 && !(await taste(a)).b.songs.some((s) => s[0] === s2), "b stops: gone from a's at once");
+  await taste(b, { songs: [[s2, 1]], pairs: [] });
+
   // ending
   await req("POST", `/api/listen/${aId}`, undefined, b);
   check((await req("DELETE", `/api/listen/${bId}`, undefined, a)).st === 204, "host declines");
@@ -131,6 +149,7 @@ try {
   check((await req("DELETE", `/api/friends/${aId}`, undefined, b)).st === 204, "b removes a");
   check(!(await req("GET", "/api/friends", undefined, a)).b.friends.some((f) => f.id === bId), "gone from a's list too");
   check((await req("POST", `/api/listen/${aId}`, undefined, b)).st === 404, "no listening along after removing");
+  check(!(await taste(a)).b.songs.some((s) => s[0] === s2), "nor anything of b's taste");
 } finally {
   for (const t of [a, b, c]) await req("DELETE", "/api/id", undefined, t);
 }

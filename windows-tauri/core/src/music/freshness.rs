@@ -118,7 +118,7 @@ pub fn rediscover(stats: &[SongStats], now: i64, day: i64, limit: usize) -> Vec<
     let loved: Vec<&SongStats> = stats
         .iter()
         .filter(|s| !local_songs::is_not_youtube(&s.song.id) && s.last_played_at.is_some_and(|at| at > 0 && at <= month_ago))
-        .filter(|s| s.liked || (s.plays >= 3 && skip_rate(s.skips, s.plays) < 0.4))
+        .filter(|s| s.liked || (s.plays >= 3 && skip_rate(s.skips as f64, s.plays) < 0.4))
         .collect();
     daily_pick(&loved, day, 50, limit, |s| 1. + if s.liked { 2. } else { 0. } + (1. + s.plays as f64).ln()).into_iter().map(|s| s.song.clone()).collect()
 }

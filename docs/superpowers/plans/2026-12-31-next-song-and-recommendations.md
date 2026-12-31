@@ -30,10 +30,27 @@ only if it does not lower the measured score.
 | R5 | `LibraryRepository.taste(tauDays)` | Endless play asks for one week's taste; v2 ignores it. |
 | R6 | `weigh` | Songs put in a playlist, or a whole imported playlist, say nothing about taste. |
 
+## As built (Android 1.21.0)
+
+Everything ships in one release, not three. What differs from the tasks below:
+
+- **Measuring:** the owner's copy of the library held 13 plays, too few to score. All ranking changes went in on the owner's
+  yes, and none has a before-and-after number yet. "Score my suggestions" is in Settings (seven taps on "How updating works").
+- **Task 7 is not built:** it was allowed only if the score improved, and there is no score yet.
+- **`Mood` is `SessionMood`.** `QueueKeeper` (playback service) keeps 15 songs ahead and picks again after an early skip,
+  a like, "Not now" or "Not interested". The next song and the listener's own songs always stay.
+- **Reasons:** "Often after X", "Popular with your friends", "Like X". "New to you" was dropped. A queue restored after
+  a restart shows no reasons.
+- **Songs a friend put on** are logged as `LISTEN_ALONG` and count 0 for taste.
+- **"Not now"** syncs as the new kind `later`; older versions skip it. A turned-down song starts no shelf or mix either.
+- **Friends' taste is mutual:** only people who share get anything back. With a single sharing friend, whose songs they are
+  can be guessed.
+- The Rust core has the same rules and passes the same vectors; Windows gets the queue keeper and the screens later.
+
 ## Global constraints
 
 - No Google sign-in; every YouTube request anonymous. Never edit `innertube/`. Never persist a stream URL.
-- Listening history stays on the listener's devices (synced only encrypted, as today).
+- Listening history stays on the listener's devices (synced only encrypted, as today). The one exception is Task 8, only for people who switch it on.
 - Songs the person queued are never moved, removed or put behind suggestions.
 - While following a friend, this phone adds nothing to the queue.
 - Rules in `docs/recommender-vectors/` are shared: a rule change edits the vector and passes in Kotlin and Rust in one commit. No Windows release is part of this plan.
@@ -126,12 +143,26 @@ only if it does not lower the measured score.
 - **A little new in endless play:** one song by a new artist in every 10 suggestions, dropped for the session if skipped.
 - [ ] Score each alone. Remove what does not help.
 
+### Task 8: Learn from friends (asked for by the owner, 2026-12-31)
+
+Each phone that switches on **"Help suggest songs to friends"** (off at first) sends a small summary the site can read:
+its 200 most-played song IDs with a weight, and up to 300 "B after A" pairs. No times, no skips, no searches, no local
+files. Switching it off deletes it from the site. Deleting the Mero ID deletes it too.
+
+- Only accepted friends' summaries count, for each other. A friend's history is never shown as theirs: the phone gets
+  song weights added together, with no names.
+- On the phone, friends who play what you play count more. Their songs join the candidates and add to the ranking; they
+  never replace your own taste.
+- Needs site changes (one table, two routes, a migration) and the owner's yes before they go live.
+- [ ] Tests: a switched-off account sends and contributes nothing; a non-friend's summary never appears; switching off
+  removes the row.
+- [ ] Score with and without it (Task 1); drop it if it does not help.
+
 ## Left out on purpose
 
-Large models, audio analysis, a server that learns from everyone's listening (too few listeners, and it breaks "history
-stays with you"), and a friends' mix until Listening together has shipped.
+Large models, audio analysis, a server that learns from all Mero users, friends or not.
 
 ## Release
 
-Tasks 1 to 4 make one Android release (queue and faults). Tasks 5 to 7 make the next, once there are two weeks of plays to
-score. Success: skip share of suggestions falls against Task 1's baseline, and next@10 rises.
+All of it in Android 1.21.0, with `migrate-006.sql` and the `friends/taste` route live first. Success: the skip share of
+suggestions falls and next@10 rises once there are two weeks of plays to score.

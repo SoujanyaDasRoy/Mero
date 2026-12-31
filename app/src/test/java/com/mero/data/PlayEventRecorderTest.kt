@@ -56,6 +56,19 @@ class PlayEventRecorderTest {
         assertTrue(store.rows[0].finalized)
     }
 
+    /** By the time a song is moved on from, the player already answers for the next one. */
+    @Test
+    fun `a song keeps its own length when it ends`() = runTest {
+        val store = FakeStore()
+        val r = recorder(store)
+        r.onPlaying(track(durationMs = 204_000), 0)
+        r.onTrackEnded(203_000, 300_000)
+        r.onPlaying(track("t2", durationMs = 0), 0)
+        r.onTrackEnded(10_000, 180_000)
+        settle()
+        assertEquals(listOf(204_000L, 180_000L), store.rows.map { it.durationMs })
+    }
+
     @Test
     fun `a pause never creates a second row`() = runTest {
         val store = FakeStore()

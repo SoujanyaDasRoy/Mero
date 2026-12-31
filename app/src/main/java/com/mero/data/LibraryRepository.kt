@@ -12,10 +12,12 @@ import com.mero.data.db.QueueEntity
 import com.mero.data.db.SongEntity
 import com.mero.domain.Origin
 import com.mero.domain.Song
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 private fun SongEntity.toDomain() = Song(
     id = id,
@@ -38,6 +40,17 @@ private fun Song.toEntity() = SongEntity(
     sourceUri = sourceUri,
 )
 
+/** What the listener told Mero about its suggestions, and what friends lend to them. */
+data class Wishes(
+    /** "Not interested": video id to (when, artist key). */
+    val nopes: Map<String, Pair<Long, String>> = emptyMap(),
+    /** "Not now", while it lasts. */
+    val notNow: Set<String> = emptySet(),
+    /** Playlists marked "Don't use for my taste". */
+    val quietPlaylists: Set<String> = emptySet(),
+    val friends: FriendsTaste = FriendsTaste(),
+)
+
 /**
  * M2's persistence: liked songs, listening history, and the queue survive
  * process death. Everything the UI reads is a Flow so the DB is the single
@@ -46,8 +59,7 @@ private fun Song.toEntity() = SongEntity(
 class LibraryRepository(
     private val dao: MeroDao,
     private val useV2: () -> Boolean = { true },
-    /** Songs marked "not interested": video id to (when, artist key). */
-    private val nopes: () -> Map<String, Pair<Long, String>> = { emptyMap() },
+    private val wishes: () -> Wishes = { Wishes() },
 ) {
 
     /** Called after a change to a group playlist, so it can be sent soon (set by AppContainer). */
@@ -116,41 +128,46 @@ class LibraryRepository(
      * Everything the queue needs to know about this listener's taste: likes,
      * the artists behind likes and plays, what was heard lately, and skips.
      * [tauDays] is how fast unheard songs fade as seeds: short for "what I am into
-     * this week" (infinite playback), long for a mix. The 1.13 ranker ignores it.
+     * this week" (endless play), long for a mix.
      */
-    suspend fun taste(tauDays: Double = 45.0, seedLimit: Int = 6): Taste {
+    suspend fun taste(tauDays: Double = 45.0, seedLimit: Int = 6): Taste = withContext(Dispatchers.Default) {
+        val wishes = wishes()
         val liked = liked.first()
-        val skipped = dao.skipped()
         val now = System.currentTimeMillis()
-        val plays = dao.playEventsSince(now - 180 * 86_400_000L).map {
-            PlayRow(it.trackId, it.artistKey, it.startedAtMs, it.listenedMs, it.durationMs, it.origin, it.restarted)
-        }
-        val (songWeight, weighed) = weigh(plays, liked.map { it.id to primaryArtist(it) }, now)
-        val marked = nopes()
-        val affinity = nopeAffinity(weighed, marked.map { (id, n) -> id to n.second })
-        val known = dao.tasteSongs().associate { it.id to it.toDomain() }
-        val session = plays.filter { now - it.startedAtMs <= 3_600_000L }.sortedByDescending { it.startedAtMs }
-            .map { it.trackId }.distinct().mapNotNull { known[it] }
-        val artistSkips = HashMap<String, Int>()
-        skipped.forEach { artistSkips.merge(primaryArtist(it.toDomain()), it.skipCount, Int::plus) }
         val felt = dao.tasteSongs()
-        return Taste(
-            likedIds = liked.mapTo(HashSet()) { it.id },
-            artistAffinity = affinity,
-            songWeight = songWeight,
-            knownSongs = known,
-            session = session,
-            nope = marked.keys,
-            recentIds = recentlyPlayed.first().take(RECENT_WINDOW).mapTo(HashSet()) { it.id },
-            skips = skipped.associate { it.id to it.skipCount },
-            artistSkips = artistSkips,
-            seeds = felt.map { SongStats(it.toDomain(), it.liked, it.playCount, it.lastPlayedAt, it.skipCount) }.let { stats ->
-                if (useV2()) seedsByWeight(songWeight, stats.associate { it.song.id to it.song }, seedLimit) else tasteSeedsLegacy(stats, now)
-            },
+        val entries = dao.playlistEntriesNow().filter { it.song.title != UNAVAILABLE_SONG }
+        val known = (entries.map { it.song } + felt).associate { it.id to it.toDomain() }
+        val quiet = entries.filter { it.playlistId in wishes.quietPlaylists }.mapTo(HashSet()) { it.song.id }
+        val taste = tasteOf(
+            log = playRows(now).filter { it.trackId !in quiet },
+            liked = liked,
+            known = known + wishes.friends.known,
+            playlists = entries.filter { it.playlistId !in wishes.quietPlaylists }.groupBy { it.playlistId }.values.map { l -> l.map { it.song.id } },
+            nopes = wishes.nopes.map { (id, n) -> id to n.second },
+            nowMs = now, tauDays = tauDays, seedLimit = seedLimit,
+        ).copy(
+            // The songs table remembers further back than the log's 180 days.
             plays = felt.associate { it.id to it.playCount },
             lastPlayedAt = felt.mapNotNull { e -> e.lastPlayedAt?.let { e.id to it } }.toMap(),
+            recentIds = recentlyPlayed.first().take(RECENT_WINDOW).mapTo(HashSet()) { it.id },
+            friends = wishes.friends.songs,
+            friendPairs = wishes.friends.pairs,
+        )
+        if (useV2()) return@withContext taste.copy(nope = taste.nope + wishes.notNow)
+        // The 1.13 ranker counts skips over a lifetime.
+        val skipped = dao.skipped()
+        return@withContext taste.copy(
+            skips = skipped.associate { it.id to it.skipCount.toDouble() },
+            artistSkips = skipped.groupingBy { primaryArtist(it.toDomain()) }.fold(0.0) { sum, e -> sum + e.skipCount },
+            seeds = tasteSeedsLegacy(felt.map { SongStats(it.toDomain(), it.liked, it.playCount, it.lastPlayedAt, it.skipCount) }, now),
         )
     }
+
+    /** The listening log (180 days of it unless asked for less), from every device, as the recommender reads it. */
+    suspend fun playRows(nowMs: Long = System.currentTimeMillis(), sinceMs: Long = nowMs - EVENT_KEEP_DAYS * 86_400_000L): List<PlayRow> =
+        dao.playEventsSince(sinceMs).map {
+            PlayRow(it.trackId, it.artistKey, it.startedAtMs, it.listenedMs, it.durationMs, it.origin, it.restarted)
+        }
 
     /** Every song with a like or a play, and how it went: the material for Rediscover. */
     suspend fun songStats(): List<SongStats> =
@@ -172,6 +189,13 @@ class LibraryRepository(
         dao.finalizeStalePlayEvents()
         dao.deletePlayEventsBefore(nowMs - EVENT_KEEP_DAYS * 86_400_000L)
         dao.keepNewestPlayEvents(EVENT_KEEP_ROWS)
+    }
+
+    /** How the suggestions would have done over the last 28 days ([replay]). */
+    suspend fun scoreSuggestions(rank: suspend (Taste, Long) -> List<Song>): Score {
+        val taste = taste()
+        val likes = dao.tasteSongs().mapNotNull { e -> e.likedAt?.takeIf { e.liked }?.let { e.toDomain() to it } }
+        return replay(taste.log, likes, taste.knownSongs, taste.playlists, wishes().nopes.map { (id, n) -> id to n.second }, rank = rank)
     }
 
     suspend fun playEventCount(): Int = dao.playEventCount()
@@ -309,7 +333,5 @@ class LibraryRepository(
     }
 }
 
-/** Songs heard this recently are kept back from the queue for a while. */
-private const val RECENT_WINDOW = 25
 private const val EVENT_KEEP_DAYS = 180L
 private const val EVENT_KEEP_ROWS = 20_000

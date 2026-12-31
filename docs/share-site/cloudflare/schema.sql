@@ -120,3 +120,9 @@ CREATE TABLE IF NOT EXISTS wants (
   at       INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS wants_host ON wants (host);
+-- What a person who turned on "Help suggest songs to friends" plays most (JSON); friends get it added together, without names.
+CREATE TABLE IF NOT EXISTS tastes (
+  account INTEGER PRIMARY KEY,
+  body    TEXT NOT NULL,
+  at      INTEGER NOT NULL
+);
