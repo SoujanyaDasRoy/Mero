@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Download
@@ -81,6 +82,7 @@ fun SongMenuSheet(
     onRemoveFromPlaylist: (() -> Unit)? = null,
     /** Set only for a song Mero chose (autoplay, a mix): "Not interested" (spec v2). A song the person picked is theirs. */
     onNotInterested: (() -> Unit)? = null,
+    onNotNow: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     HideKeyboardWhen()
@@ -169,8 +171,11 @@ fun SongMenuSheet(
         onRemoveFromPlaylist?.let { remove ->
             MenuRow(Icons.Rounded.RemoveCircleOutline, "Remove from this playlist") { close(); remove() }
         }
+        onNotNow?.let { later ->
+            MenuRow(Icons.Rounded.Snooze, "Not now", "Stop suggesting it for 30 days") { close(); later() }
+        }
         onNotInterested?.let { nope ->
-            MenuRow(Icons.Rounded.ThumbDown, "Not interested") { close(); nope() }
+            MenuRow(Icons.Rounded.ThumbDown, "Not interested", "Never suggest it") { close(); nope() }
         }
         MenuRow(
             if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -196,17 +201,20 @@ fun SongMenuSheet(
 }
 
 @Composable
-private fun MenuRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun MenuRow(icon: ImageVector, label: String, about: String? = null, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .height(if (about == null) 52.dp else 60.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(label, fontSize = 15.sp)
+        Column {
+            Text(label, fontSize = 15.sp)
+            if (about != null) Text(about, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }

@@ -174,6 +174,8 @@ class SettingsStore(context: Context, name: String = "settings") {
         const val RESUME_POSITION_MS = "resume_position_ms"
         /** The track that was playing; the saved queue holds only what comes after it. */
         const val RESUME_SONG_ID = "resume_song_id"
+        /** Who had put that song on (Origin), so a suggestion is not taken for a pick after a restart. */
+        const val RESUME_ORIGIN = "resume_origin"
         const val STREAM_CODEC = "stream_codec"
         const val DOWNLOAD_CODEC = "download_codec"
     }

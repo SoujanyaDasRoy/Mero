@@ -107,7 +107,7 @@ class RecommenderTest {
     @Test
     fun `heard lately goes back and skipped twice is dropped`() {
         val radio = listOf(song("1"), song("2"), song("3"))
-        val out = blendRadios(listOf(3.0 to radio), Taste(recentIds = setOf("1"), skips = mapOf("2" to 2))).map { it.id }
+        val out = blendRadios(listOf(3.0 to radio), Taste(recentIds = setOf("1"), skips = mapOf("2" to 2.0))).map { it.id }
         assertEquals(listOf("3", "1"), out)
     }
 }

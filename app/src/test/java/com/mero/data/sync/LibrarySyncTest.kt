@@ -295,6 +295,21 @@ class LibrarySyncTest {
         assertEquals(mapOf("dQw4w9WgXcQ" to (1_000L to "rick astley")), com.mero.data.Nopes.all(b.settings))
     }
 
+    @Test fun `not now travels with its end, and taking it back does too`() = runBlocking {
+        val a = phone("a")
+        a.id.ensureAndSync().getOrThrow()
+        val b = phone("b")
+        b.id.logInWithRecoveryCode(a.id.recoveryCode()!!).getOrThrow()
+        val until = System.currentTimeMillis() + 30 * 86_400_000L
+        com.mero.data.NotNow.set(a.settings, "dQw4w9WgXcQ", until)
+        com.mero.data.NotNow.set(a.settings, "expired1234", 1_000L)
+        a.sync.sync().getOrThrow(); b.sync.sync().getOrThrow()
+        assertEquals(mapOf("dQw4w9WgXcQ" to until), com.mero.data.NotNow.all(b.settings))
+        com.mero.data.NotNow.set(b.settings, "dQw4w9WgXcQ", 0)
+        b.sync.sync().getOrThrow(); a.sync.sync().getOrThrow()
+        assertEquals(emptyMap<String, Long>(), com.mero.data.NotNow.all(a.settings))
+    }
+
     @Test fun `preferences of the account win when a phone joins`() = runBlocking {
         val a = phone("a"); val b = phone("b")
         a.settings.putString(SettingsStore.ACCENT, "peach")

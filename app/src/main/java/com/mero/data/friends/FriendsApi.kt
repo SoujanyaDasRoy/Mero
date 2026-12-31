@@ -88,6 +88,11 @@ class FriendsApi(private val base: String = com.mero.BuildConfig.MERO_SITE) {
         Unit
     }
 
+    /** "Help suggest songs to friends": this phone's own, friends' added together, and nothing any more. */
+    suspend fun putTaste(token: String, mine: com.mero.data.FriendsTaste) = io { request("PUT", "/api/friends/taste", token, mine.toJson().apply { remove("known") }); Unit }
+    suspend fun friendsTaste(token: String) = io { com.mero.data.FriendsTaste.parse(request("GET", "/api/friends/taste", token, null)) }
+    suspend fun deleteTaste(token: String) = io { request("DELETE", "/api/friends/taste", token, null); Unit }
+
     /** By friend link (a code) or by username; bare text tries the username first, then the same text as a code. */
     suspend fun ask(token: String, codeOrUsername: String): Boolean = io {
         val text = codeOrUsername.trim().removePrefix("@")

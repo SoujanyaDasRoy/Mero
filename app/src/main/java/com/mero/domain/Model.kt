@@ -25,6 +25,8 @@ data class Song(
     val sourceUri: String? = null,
     /** Who put this in the queue; travels with the song so the listening log can tell a pick from a suggestion. */
     val origin: Origin = Origin.USER_CHOSE,
+    /** Why Mero suggested it, in a line for the queue; null for the listener's own. */
+    val why: String? = null,
 ) {
     /** A YouTube track, which the extraction, radio and lyrics paths assume. */
     val isYouTube: Boolean get() = sourceUri == null
@@ -41,8 +43,9 @@ data class Song(
  * playlist, own queue) and anything added to the queue by hand.
  * AUTO_QUEUE: appended by "a song, then music like it" and by infinite playback.
  * MIX: Your Mix, the mood shelves and Home's "More like X".
+ * LISTEN_ALONG: a friend's song, heard along with them; it says nothing about this listener.
  */
-enum class Origin { USER_CHOSE, AUTO_QUEUE, MIX;
+enum class Origin { USER_CHOSE, AUTO_QUEUE, MIX, LISTEN_ALONG;
 
     companion object {
         fun from(name: String?): Origin = entries.firstOrNull { it.name == name } ?: USER_CHOSE

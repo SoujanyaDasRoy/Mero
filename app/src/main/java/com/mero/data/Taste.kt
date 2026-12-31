@@ -16,16 +16,22 @@ data class Taste(
     val songWeight: Map<String, Double> = emptyMap(),
     /** The songs behind [songWeight], by id: where rediscover seeds come from. */
     val knownSongs: Map<String, Song> = emptyMap(),
-    /** Songs played in the last hour, newest first: what this session is about. */
+    /** What the last hour was about ([sessionOf]): own picks first, nothing skipped. */
     val session: List<Song> = emptyList(),
-    /** Songs marked "not interested": never suggested again. */
+    /** Songs the listener hid: "Not interested" for good, "Not now" for 30 days. */
     val nope: Set<String> = emptySet(),
     /** Heard lately; worth hearing again, just not straight away. */
     val recentIds: Set<String> = emptySet(),
-    /** Song id to times skipped in its first seconds. */
-    val skips: Map<String, Int> = emptyMap(),
-    /** Primary artist (lowercase) to total skips of their songs. */
-    val artistSkips: Map<String, Int> = emptyMap(),
+    /** Song id to times skipped in its first seconds, each counting less as it ages ([fadedSkips]). */
+    val skips: Map<String, Double> = emptyMap(),
+    /** Primary artist (lowercase) to total skips of their songs, fading the same way. */
+    val artistSkips: Map<String, Double> = emptyMap(),
+    /** The listening log and the song ids of each playlist: what goes with what ([together]). */
+    val log: List<PlayRow> = emptyList(),
+    val playlists: List<List<String>> = emptyList(),
+    /** What friends who share it play, added up without names: song id to 0..1, and what they play after what. */
+    val friends: Map<String, Double> = emptyMap(),
+    val friendPairs: List<Triple<String, String, Double>> = emptyList(),
     /** The songs that best stand for this taste: what recommendations grow from. */
     val seeds: List<Seed> = emptyList(),
     /** Song id to times it was started, skipped ones included (SongEntity.playCount). */
@@ -37,6 +43,39 @@ data class Taste(
         val None = Taste()
     }
 }
+
+/**
+ * Taste as it was at [nowMs], from the listening log, the likes and the playlists. Nothing here touches the database, so a
+ * past day can be looked at again (Replay.kt). Plays halve every [tauDays], 30 at most: endless play asks for a week.
+ */
+fun tasteOf(
+    log: List<PlayRow>, liked: List<Song>, known: Map<String, Song>, playlists: List<List<String>>, nopes: List<Pair<String, String>>,
+    nowMs: Long, tauDays: Double = 30.0, seedLimit: Int = 6,
+): Taste {
+    val (played, playedArtists) = weigh(log, liked.map { it.id to primaryArtist(it) }, nowMs, min(30.0, tauDays))
+    val (songs, artists) = weighKept(played, playedArtists, playlists.flatten().mapNotNull { known[it] }.map { it.id to primaryArtist(it) })
+    val (skips, artistSkips) = fadedSkips(log, nowMs)
+    val newestFirst = log.sortedByDescending { it.startedAtMs }
+    return Taste(
+        likedIds = liked.mapTo(HashSet()) { it.id },
+        artistAffinity = nopeAffinity(artists, nopes),
+        songWeight = songs,
+        knownSongs = known,
+        session = sessionOf(log, nowMs).mapNotNull { known[it] },
+        nope = nopes.mapTo(HashSet()) { it.first },
+        recentIds = newestFirst.map { it.trackId }.distinct().take(RECENT_WINDOW).toSet(),
+        skips = skips,
+        artistSkips = artistSkips,
+        log = log,
+        playlists = playlists,
+        seeds = seedsByWeight(songs - nopes.map { it.first }.toSet(), known, seedLimit),
+        plays = log.groupingBy { it.trackId }.eachCount(),
+        lastPlayedAt = newestFirst.asReversed().associate { it.trackId to it.startedAtMs },
+    )
+}
+
+/** Songs heard this recently are kept back from the queue for a while. */
+internal const val RECENT_WINDOW = 25
 
 /** The id new code uses for an artist: there is no artist id on Song, so it is the name. */
 fun artistKey(song: Song): String = primaryArtist(song)
@@ -55,10 +94,9 @@ internal fun primaryArtist(song: Song): String =
  */
 fun rankForTaste(candidates: List<Song>, taste: Taste): List<Song> {
     val n = candidates.size.coerceAtLeast(1)
-    val scored = candidates.mapIndexedNotNull { index, song ->
+    val scored = wanted(candidates, taste).mapIndexed { index, song ->
         val liked = song.id in taste.likedIds
-        val skips = taste.skips[song.id] ?: 0
-        if (!liked && skips >= 2) return@mapIndexedNotNull null
+        val skips = taste.skips[song.id] ?: 0.0
         val artist = primaryArtist(song)
         // Half weight: everything here is already similar, so YouTube's order
         // breaks ties between songs this listener feels the same about. At
@@ -69,7 +107,7 @@ fun rankForTaste(candidates: List<Song>, taste: Taste): List<Song> {
         score += 0.5 * min(1.0, (taste.artistAffinity[artist] ?: 0.0) / 3.0)
         if (song.id in taste.recentIds) score -= 0.8
         score -= 0.4 * skips
-        if (!liked && (taste.artistSkips[artist] ?: 0) >= 3) score -= 0.5
+        if (!liked && (taste.artistSkips[artist] ?: 0.0) >= 3) score -= 0.5
         song to score
     }
     val ordered = scored.sortedByDescending { it.second }.map { it.first }.toMutableList()

@@ -468,6 +468,7 @@ fun SettingsScreen(
                         )
                     }
                 }
+                SettingsGroup("Suggestions") { SuggestionRows() }
                 SettingsGroup("Quality") {
                     PreferenceRow(
                         Icons.Rounded.Hd,
@@ -625,7 +626,7 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    // Debug builds only: seven taps open the listening log.
+                    // Seven taps open the listening log.
                     var debugTaps by remember { mutableStateOf(0) }
                     var showEvents by remember { mutableStateOf(false) }
                     if (showEvents) PlayEventDebugDialog(onDismiss = { showEvents = false })
@@ -633,9 +634,7 @@ fun SettingsScreen(
                         Icons.Rounded.HelpOutline,
                         "How updating works",
                         "New versions download by themselves on Wi-Fi. You tap Install.",
-                        onClick = if (com.mero.BuildConfig.DEBUG) {
-                            { if (++debugTaps >= 7) { debugTaps = 0; showEvents = true } }
-                        } else null,
+                        onClick = { if (++debugTaps >= 7) { debugTaps = 0; showEvents = true } },
                     )
                     PreferenceRow(
                         Icons.Rounded.Code,

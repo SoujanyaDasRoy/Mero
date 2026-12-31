@@ -131,6 +131,8 @@ class MeroPlaybackService : MediaLibraryService() {
         // whatever the setting said.
         player.setPlaybackSpeed(settings.float(SettingsStore.PLAYBACK_SPEED, 1f))
 
+        val keeper = QueueKeeper(player, library, container.radioRepository, container.friends, serviceScope) { settings.boolean("toggle_infinite", true) }
+
         // Here rather than on the screen: the screen stops listening once the phone is locked,
         // which is when headphones tend to get unplugged.
         serviceScope.launch {
@@ -140,10 +142,10 @@ class MeroPlaybackService : MediaLibraryService() {
             container.audioEffects.skipSilence.collect { player.skipSilenceEnabled = it }
         }
 
-        recovery = PlaybackRecovery(this, player) { id ->
+        recovery = PlaybackRecovery(this, player, invalidate = { id ->
             container.streamRepository.invalidate(id)
             MediaCache.invalidateStreaming(id)
-        }.also { it.start() }
+        }, networkBack = { keeper.networkBack() }).also { it.start() }
 
         // Read when the interruption happens, so flipping the setting applies
         // straight away without restarting the service.
@@ -216,7 +218,7 @@ class MeroPlaybackService : MediaLibraryService() {
                     // Ended, skipped, or replaced by another queue (or the same song tapped again).
                     reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION ||
                         reason == Player.DISCONTINUITY_REASON_REMOVE || !sameItem ->
-                        events.onTrackEnded(oldPosition.positionMs, durationNow())
+                        events.onTrackEnded(oldPosition.positionMs, oldPosition.mediaItem?.let { songFrom(it).durationSec * 1000L } ?: 0L) // the player already answers for the next song
                     reason == Player.DISCONTINUITY_REASON_SEEK ->
                         events.onSeek(oldPosition.positionMs, newPosition.positionMs)
                 }
@@ -226,6 +228,7 @@ class MeroPlaybackService : MediaLibraryService() {
                 if (!player.shuffleModeEnabled && newPosition.mediaItemIndex < oldPosition.mediaItemIndex) return
                 val item = oldPosition.mediaItem ?: return
                 serviceScope.launch { library.onSkipped(songFrom(item)) }
+                keeper.songSkipped()
             }
         })
 
@@ -251,6 +254,7 @@ class MeroPlaybackService : MediaLibraryService() {
         ListeningTogether(player, container.friends, container.live, serviceScope) { id ->
             serviceScope.launch(Dispatchers.IO) { container.streamRepository.prefetch(id) }
         }.start()
+        keeper.start(container.queueNews)
         FriendNotes(this, settings, container.friends, container.live, serviceScope).start()
         val calls = PlayThroughCalls(this, player, music).also { playThroughCalls = it }
         val sessionPlayer = SkipIgnoresRepeatOne(player, calls::beforePlay)
@@ -327,6 +331,7 @@ class MeroPlaybackService : MediaLibraryService() {
     private fun saveResumePoint(player: Player) {
         if (player.mediaItemCount == 0) return
         settings.putString(SettingsStore.RESUME_SONG_ID, player.currentMediaItem?.mediaId.orEmpty())
+        player.currentMediaItem?.let { settings.putString(SettingsStore.RESUME_ORIGIN, originOf(it).name) }
         settings.putLong(SettingsStore.RESUME_POSITION_MS, player.currentPosition)
     }
 

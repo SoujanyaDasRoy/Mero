@@ -145,7 +145,7 @@ class ListeningTogether(
 
     private fun carryOut(want: Want) {
         when (want.kind) {
-            "add" -> want.song?.let { add(it.song().copy(origin = Origin.AUTO_QUEUE), want) }
+            "add" -> want.song?.let { add(it.song().copy(origin = Origin.LISTEN_ALONG), want) }
             "remove" -> placeOf(want.video)?.let(player::removeMediaItem)
             "move" -> placeOf(want.video)?.let { player.moveUpcoming(it, want.to) }
             "next" -> player.seekToNextMediaItem()
@@ -192,7 +192,7 @@ class ListeningTogether(
             get() = MyPlayback(player.currentMediaItem?.mediaId, player.currentPosition, player.playWhenReady, player.playbackState == Player.STATE_BUFFERING)
 
         override fun play(host: Presence, positionMs: Long) {
-            val song = Song(id = host.video, title = host.title, artist = host.artist, durationSec = (host.durationMs / 1000).toInt(), thumbnailUrl = host.thumb, origin = Origin.AUTO_QUEUE)
+            val song = Song(id = host.video, title = host.title, artist = host.artist, durationSec = (host.durationMs / 1000).toInt(), thumbnailUrl = host.thumb, origin = Origin.LISTEN_ALONG)
             keepOwn()
             lastPut = song.id
             player.setMediaItem(mediaItemFor(song), positionMs)

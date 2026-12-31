@@ -22,13 +22,14 @@ private const val DAY_MS = 86_400_000.0
 private const val HOUR_MS = 3_600_000.0
 
 /**
- * How much one play says about this listener's taste (spec v2): chosen and heard past 80% = 1.0, auto-queued, a mix or
- * listening along = 0.6; left before min(30 s, 25% of the song) = -0.3 when chosen (usually a wrong tap), -1.0 otherwise;
- * anything in between half the heard weight; a restart adds 0.5; the whole halves every 30 days. Same as the Windows app:
- * docs/recommender-vectors/play-weight.json.
+ * How much one play says about this listener's taste (spec v2): chosen and heard past 80% = 1.0, auto-queued or a mix = 0.6;
+ * left before min(30 s, 25% of the song) = -0.3 when chosen (usually a wrong tap), -1.0 otherwise; anything in between half
+ * the heard weight; a restart adds 0.5; the whole halves every [halfLifeDays]. A friend's song, heard along, says nothing.
+ * Same as the Windows app: docs/recommender-vectors/play-weight.json.
  */
-fun playWeight(origin: String, listenedMs: Long, durationMs: Long, restarted: Boolean, ageDays: Double): Double {
-    val chosen = origin !in setOf("AUTO_QUEUE", "MIX", "LISTEN_ALONG")
+fun playWeight(origin: String, listenedMs: Long, durationMs: Long, restarted: Boolean, ageDays: Double, halfLifeDays: Double = 30.0): Double {
+    if (origin == "LISTEN_ALONG") return 0.0
+    val chosen = isOwn(origin)
     val heardWeight = if (chosen) 1.0 else 0.6
     val skipLine = if (durationMs > 0) min(30_000L, durationMs / 4) else 30_000L
     val base = when {
@@ -36,7 +37,7 @@ fun playWeight(origin: String, listenedMs: Long, durationMs: Long, restarted: Bo
         durationMs <= 0 || listenedMs * 5 >= durationMs * 4 -> heardWeight
         else -> heardWeight / 2.0
     }
-    return (base + if (restarted) 0.5 else 0.0) * Math.pow(0.5, max(0.0, ageDays) / 30.0)
+    return (base + if (restarted) 0.5 else 0.0) * Math.pow(0.5, max(0.0, ageDays) / halfLifeDays)
 }
 
 /** One play as the recommender reads it: a row of play_events. */
@@ -54,11 +55,11 @@ data class PlayRow(
  * Song weights and artist affinity from plays and likes (spec v2): each play's [playWeight] at its age, plus 2.0 for a
  * like, summed per song and per artist. Likes are (song id, artist key). Same as the Windows app: taste.json.
  */
-fun weigh(plays: List<PlayRow>, likes: List<Pair<String, String>>, nowMs: Long): Pair<Map<String, Double>, Map<String, Double>> {
+fun weigh(plays: List<PlayRow>, likes: List<Pair<String, String>>, nowMs: Long, halfLifeDays: Double = 30.0): Pair<Map<String, Double>, Map<String, Double>> {
     val songs = HashMap<String, Double>()
     val artists = HashMap<String, Double>()
     for (p in plays) {
-        val w = playWeight(p.origin, p.listenedMs, p.durationMs, p.restarted, max(0L, nowMs - p.startedAtMs) / DAY_MS)
+        val w = playWeight(p.origin, p.listenedMs, p.durationMs, p.restarted, max(0L, nowMs - p.startedAtMs) / DAY_MS, halfLifeDays)
         songs.merge(p.trackId, w, Double::plus)
         artists.merge(p.artistKey, w, Double::plus)
     }
@@ -228,8 +229,8 @@ fun pickSeeds(taste: Taste, session: List<Song>, nowMs: Long): List<Pair<Double,
  * Skips as a RATE, not a count. A favourite with 50 plays and 4 skips is fine; a song
  * started twice and skipped twice is not. The +3 is a prior so one data point proves little.
  */
-internal fun skipRate(skips: Int, plays: Int): Double =
-    (skips / (plays + 3.0)).coerceIn(0.0, 1.0)
+internal fun skipRate(skips: Number, plays: Int): Double =
+    (skips.toDouble() / (plays + 3.0)).coerceIn(0.0, 1.0)
 
 /**
  * The songs that best stand for this listener's taste right now.
@@ -276,6 +277,21 @@ fun tasteSeeds(
 private const val RANK_K = 8.0
 internal fun rankCredit(index: Int): Double = (RANK_K + 1.0) / (RANK_K + 1.0 + index)
 
+/** How many songs that go with the one playing, or that friends play, join the candidates. */
+private const val JOINING = 10
+
+private fun strongest(of: Map<String, Double>, where: (String) -> Boolean): List<String> =
+    of.entries.filter { where(it.key) }.sortedWith(compareByDescending<Map.Entry<String, Double>> { it.value }.thenBy { it.key }).take(JOINING).map { it.key }
+
+/**
+ * What may be suggested at all: not what the listener hid, and not a song skipped again and again and never liked. Every
+ * list Mero makes, a shelf, a mood or a queue, goes through here.
+ */
+fun wanted(songs: List<Song>, taste: Taste): List<Song> = songs.filter { s ->
+    val skips = taste.skips[s.id] ?: 0.0
+    s.id !in taste.nope && (s.id in taste.likedIds || skips < 2 || skipRate(skips, taste.plays[s.id] ?: 0) < 0.4)
+}
+
 /**
  * Merges several "more like this" lists into one queue.
  *
@@ -307,6 +323,8 @@ fun blendRadios(
     day: Long = today(nowMs),
     /** A mix: every 7th slot from the 4th goes to an artist this listener has never played (spec v2). */
     explore: Boolean = false,
+    /** How strongly songs go with the one playing ([together]): up to +0.25, and the strongest join the candidates. */
+    together: Map<String, Double> = emptyMap(),
 ): List<Song> {
     val total = radios.sumOf { it.first }.coerceAtLeast(1e-9)
     val songs = LinkedHashMap<String, Song>()
@@ -317,16 +335,21 @@ fun blendRadios(
             mass.merge(song.id, weight * rankCredit(index), Double::plus)
         }
     }
-    val scored = songs.values.filter { it.id !in exclude && it.id !in taste.nope }.mapNotNull { song ->
+    // What goes with the song playing, and what friends play, though no radio brought it.
+    val joining = strongest(together) { isYouTubeIdForSeeds(it) } + strongest(taste.friends) { it !in taste.plays }
+    for (id in joining) taste.knownSongs[id]?.let {
+        songs.putIfAbsent(id, it)
+        mass.putIfAbsent(id, 0.0)
+    }
+    val scored = wanted(songs.values.filter { it.id !in exclude }, taste).map { song ->
         val liked = song.id in taste.likedIds
-        val skips = taste.skips[song.id] ?: 0
-        val rate = skipRate(skips, taste.plays[song.id] ?: 0)
-        if (!liked && skips >= 2 && rate >= 0.4) return@mapNotNull null
+        val rate = skipRate(taste.skips[song.id] ?: 0.0, taste.plays[song.id] ?: 0)
 
         val artist = primaryArtist(song)
         var score = mass.getValue(song.id) / total
         if (liked) score += 0.3
         score += 0.15 * min(1.0, (taste.artistAffinity[artist] ?: 0.0) / 3.0)
+        score += 0.25 * (together[song.id] ?: 0.0) + 0.15 * (taste.friends[song.id] ?: 0.0)
 
         val last = taste.lastPlayedAt[song.id]
         score -= when {
@@ -339,7 +362,7 @@ fun blendRadios(
         score -= servedPenalty(served[song.id]?.let { day - it })
 
         if (!liked) {
-            val aSkips = taste.artistSkips[artist] ?: 0
+            val aSkips = taste.artistSkips[artist] ?: 0.0
             val aLove = max(0.0, taste.artistAffinity[artist] ?: 0.0)
             val aRate = aSkips / (aSkips + aLove + 3.0)
             if (aSkips >= 3 && aRate > 0.3) score -= 0.4

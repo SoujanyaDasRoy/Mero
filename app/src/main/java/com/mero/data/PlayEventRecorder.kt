@@ -119,10 +119,10 @@ class PlayEventRecorder(
         if (wasPlaying) playback.anchor = toMs
     }
 
-    /** The track ended, was skipped or was replaced, [endPositionMs] into it. */
+    /** The track ended, was skipped or was replaced, [endPositionMs] into it. [durationMs] counts only if its length was never known. */
     fun onTrackEnded(endPositionMs: Long, durationMs: Long = 0) {
         val playback = current ?: return
-        if (durationMs > 0) playback.durationMs = durationMs
+        if (playback.durationMs <= 0) playback.durationMs = durationMs
         playback.closeStretch(endPositionMs)
         end(playback)
         current = null

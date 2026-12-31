@@ -23,20 +23,23 @@ class RecommenderVectorsTest {
     private fun JsonObject.double(k: String) = getValue(k).jsonPrimitive.double
     private fun JsonObject.bool(k: String) = getValue(k).jsonPrimitive.boolean
 
+    private fun same(got: Map<String, Double>, want: JsonObject) =
+        got.size == want.size && want.all { (k, v) -> got[k]?.let { close(it, v.jsonPrimitive.double) } == true }
+    private fun plays(i: JsonObject) = i.getValue("plays").jsonArray.map { it.jsonObject }.map { p ->
+        PlayRow(p.str("track_id"), p.str("artist_key"), p.long("started_at_ms"), p.long("listened_ms"), p.long("duration_ms"), p.str("origin"), p.bool("restarted"))
+    }
+    private fun numbers(o: JsonObject) = o.mapValues { it.value.jsonPrimitive.double }
+
     private fun check(name: String, i: JsonObject, out: JsonElement): String? = when (name) {
         "play-weight" -> {
-            val got = playWeight(i.str("origin"), i.long("listened_ms"), i.long("duration_ms"), i.bool("restarted"), i.double("age_days"))
+            val got = playWeight(i.str("origin"), i.long("listened_ms"), i.long("duration_ms"), i.bool("restarted"), i.double("age_days"), i["half_life_days"]?.jsonPrimitive?.double ?: 30.0)
             if (close(got, out.jsonPrimitive.double)) null else "got $got"
         }
         "taste" -> {
-            val plays = i.getValue("plays").jsonArray.map { it.jsonObject }.map { p ->
-                PlayRow(p.str("track_id"), p.str("artist_key"), p.long("started_at_ms"), p.long("listened_ms"), p.long("duration_ms"), p.str("origin"), p.bool("restarted"))
-            }
+            val plays = plays(i)
             val likes = i.getValue("likes").jsonArray.map { it.jsonObject }.map { it.str("id") to it.str("artist_key") }
             val (songs, artists) = weigh(plays, likes, i.long("now"))
             val o = out.jsonObject
-            fun same(got: Map<String, Double>, want: JsonObject) =
-                got.size == want.size && want.all { (k, v) -> got[k]?.let { close(it, v.jsonPrimitive.double) } == true }
             val known = (plays.map { it.trackId to it.artistKey } + likes).associate { (id, artist) ->
                 id to com.mero.domain.Song(id = id, title = id, artist = artist, album = "", durationSec = 200, thumbnailUrl = null)
             }
@@ -96,6 +99,23 @@ class RecommenderVectorsTest {
             val got = nopeAffinity(affinity, nopes)
             val want = out.jsonObject.mapValues { it.value.jsonPrimitive.double }
             if (got.size == want.size && want.all { (k, v) -> got[k]?.let { close(it, v) } == true }) null else "got $got"
+        }
+        "skip-decay" -> {
+            val (songs, artists) = fadedSkips(plays(i), i.long("now"))
+            if (same(songs, out.jsonObject.getValue("songs").jsonObject) && same(artists, out.jsonObject.getValue("artists").jsonObject)) null else "got $songs $artists"
+        }
+        "session" -> {
+            val got = sessionOf(plays(i), i.long("now"))
+            if (got == out.jsonArray.map { it.jsonPrimitive.content }) null else "got $got"
+        }
+        "together" -> {
+            val got = together(i.str("of"), plays(i), i.getValue("playlists").jsonArray.map { l -> l.jsonArray.map { it.jsonPrimitive.content } }, i.long("now"))
+            if (same(got, out.jsonObject)) null else "got $got"
+        }
+        "kept" -> {
+            val kept = i.getValue("kept").jsonArray.map { it.jsonObject }.map { it.str("id") to it.str("artist_key") }
+            val (songs, artists) = weighKept(numbers(i.getValue("song_weight").jsonObject), numbers(i.getValue("artist_affinity").jsonObject), kept)
+            if (same(songs, out.jsonObject.getValue("song_weight").jsonObject) && same(artists, out.jsonObject.getValue("artist_affinity").jsonObject)) null else "got $songs $artists"
         }
         else -> "no checker for $name"
     }

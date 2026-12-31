@@ -13,7 +13,7 @@ use super::{
     freshness::{daily_pick, today},
     innertube::{InnerTube, YtError},
     models::{ItemKind, Song},
-    recommender::{Blend, TASTE_SEEDS, Taste, artists_missing, blend_radios, pick_seeds},
+    recommender::{Blend, TASTE_SEEDS, Taste, artists_missing, blend_radios, pick_seeds, together},
 };
 use crate::data::library::now_ms;
 
@@ -138,7 +138,8 @@ impl Radio {
         let mut radios = vec![(CURRENT_WEIGHT, current?)];
         radios.extend(others);
         let not_again = [video_id.to_owned()].into();
-        Ok(blend_radios(&radios, taste, Blend { exclude: Some(&not_again), served, ..Default::default() }))
+        let together = together(video_id, &taste.log, &taste.playlists, now_ms());
+        Ok(blend_radios(&radios, taste, Blend { exclude: Some(&not_again), served, together: Some(&together), ..Default::default() }))
     }
 
     /// A queue made only from taste, for "Your Mix" (spec v2): this session, today's draw of the favourites (stronger more
